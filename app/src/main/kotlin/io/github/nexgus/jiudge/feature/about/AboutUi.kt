@@ -118,7 +118,7 @@ fun AboutDialog(
                         style = MaterialTheme.typography.headlineSmall,
                     )
                     Text(
-                        text = "極簡風格路徑規劃與軌跡錄製應用程式",
+                        text = "極簡路徑規劃與軌跡錄製",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
