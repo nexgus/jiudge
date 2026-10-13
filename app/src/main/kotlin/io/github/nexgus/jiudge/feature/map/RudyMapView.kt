@@ -113,6 +113,9 @@ object RudyMapView {
             ).apply {
                 setXmlRenderTheme(ExternalRenderTheme(File(mapDir, THEME_NAME), styleMenuCallback))
             }
+        // Keep unfiltered labels in the store so LabelOverlayView decides every clash itself (and
+        // can pin a searched place's labels). Must precede adding the layer: render jobs start then.
+        RawLabelStore.install(tileRendererLayer, tileCache)
         mapView.layerManager.layers.add(tileRendererLayer)
 
         mapView.model.mapViewPosition.mapPosition =

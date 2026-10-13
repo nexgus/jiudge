@@ -80,11 +80,12 @@
   未跟隨時按下即置中並開啟跟隨. 只有錄製中 (開始錄製, 回到 App, 手勢結束時標記仍在畫面內)
   自動開啟跟隨, 非錄製時啟動與回到 App 只置中一次. 開啟或匯入路徑, 搜尋山頭, 進入編輯,
   以及手勢把標記拖出畫面時關閉跟隨
-- 山頭位置索引 (`core/index`): 將底圖的 `man_made=summit_board` POI 一次掃描成一個放在 `.map`
-  旁的小 TSV, 缺漏 / 過期時重建 (以底圖大小 + mtime 標記). 每次進入地圖都會檢查;
-  以不阻斷的建置 banner 顯示進度
-- 山名搜尋 (`feature/search`): 左側控制列的 "🔍" 開啟一個依子字串即時過濾索引的對話框;
-  點選命中項會將地圖置中於該山頭 (若縮放太遠則拉近)
+- 地點位置索引 (`core/index`): 以 zoom 15 將底圖的 11 類具名 POI (山頭 `man_made=summit_board`,
+  泥火山, 谷, 鞍部, 瀑布, 湧泉, 溫泉, 登山口, 景點, 觀景點, 遺址) 一次掃描成一個放在 `.map`
+  旁的小 TSV (`places.index`, 每筆含類別), 缺漏 / 過期時重建 (以底圖大小 + mtime 標記).
+  每次進入地圖都會檢查; 以不阻斷的建置 banner 顯示進度
+- 地點搜尋 (`feature/search`): 左側控制列的 "🔍" 開啟一個依子字串即時過濾索引的對話框 (不分類別);
+  每列顯示名稱, 類別與鄰近地名; 點選命中項會將地圖置中於該地點 (若縮放太遠則拉近)
 - 背景軌跡錄製 (`core/recording`, `feature/recording`, `data/route`): foreground service GPS
   (`FOREGROUND_SERVICE_LOCATION`) + partial wake lock + 電池最佳化豁免詢問 (advisory)
   + 錄製中螢幕恆亮; fix gating 規則 (`FixGate`);

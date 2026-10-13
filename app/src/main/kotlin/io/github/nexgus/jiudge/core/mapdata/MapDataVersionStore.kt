@@ -10,7 +10,7 @@ import java.io.IOException
  * is a mirror-independent version identifier) plus the byte size as a secondary check.
  *
  * Lives beside the assets it describes (`map/mapdata_versions.tsv`), sharing their lifecycle. The
- * format is the same magic-header TSV as `PeakIndexStore`, not JSON: the only JSON codec available
+ * format is the same magic-header TSV as `PlaceIndexStore`, not JSON: the only JSON codec available
  * is Android's framework org.json, which pure-JVM unit tests cannot load.
  *
  * File layout:

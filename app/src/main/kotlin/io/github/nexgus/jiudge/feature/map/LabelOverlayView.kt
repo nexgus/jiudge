@@ -5,6 +5,7 @@ import android.view.Choreographer
 import android.view.View
 import org.mapsforge.core.mapelements.MapElementContainer
 import org.mapsforge.core.model.BoundingBox
+import org.mapsforge.core.model.LatLong
 import org.mapsforge.core.model.Point
 import org.mapsforge.core.model.Rotation
 import org.mapsforge.core.util.MercatorProjection
@@ -14,6 +15,7 @@ import org.mapsforge.map.layer.labels.LabelStore
 import org.mapsforge.map.layer.renderer.TileRendererLayer
 import org.mapsforge.map.model.common.Observer
 import org.mapsforge.map.util.LayerUtil
+import kotlin.math.abs
 import kotlin.math.pow
 import android.graphics.Canvas as AndroidCanvas
 
@@ -36,9 +38,10 @@ import android.graphics.Canvas as AndroidCanvas
  * fall through to [MapView] below.
  *
  * Caveats:
- * - mapsforge populates the label store with **unfiltered raw labels** when `renderLabels = false`
- *   on the tile renderer; we run `LayerUtil.collisionFreeOrdered` here to mirror what the built-in
- *   `LabelLayer` does.
+ * - mapsforge's own `TileBasedLabelStore` collision-filters each tile's labels at store time; the
+ *   map installs [RawLabelStore] instead so the store holds every label, and we run
+ *   `LayerUtil.collisionFreeOrdered` here over the visible set (as the built-in `LabelLayer` does)
+ *   with the search target's labels pinned first.
  * - The collision rects are computed at the integer zoom level; in fractional zoom the apparent
  *   label spacing grows, so some labels that visually have room may still be rejected. Matches the
  *   built-in `LabelLayer` behaviour.
@@ -60,6 +63,22 @@ class LabelOverlayView(
             ?.labelStore
 
     private val matrix = AndroidGraphicFactory.INSTANCE.createMatrix()
+
+    // Position whose theme labels (name caption + symbol) must survive collision filtering: the
+    // place just picked in the search dialog. Null when no search target is pending. See [onDraw].
+    @Volatile
+    private var pinnedTarget: LatLong? = null
+
+    /**
+     * Pins (or, with null, unpins) the labels at [position]. While pinned, whatever the theme
+     * produced at that exact point wins every clash, so a searched place's name is not dropped in
+     * favour of a neighbouring label. The theme still decides whether a label exists at all.
+     */
+    fun setPinnedTarget(position: LatLong?) {
+        if (pinnedTarget == position) return
+        pinnedTarget = position
+        postInvalidateOnAnimation()
+    }
 
     private val observer =
         object : Observer {
@@ -157,7 +176,7 @@ class LabelOverlayView(
 
         val raw = store.getVisibleItems(upperLeft, lowerRight) ?: return
         if (raw.isEmpty()) return
-        val ordered = LayerUtil.collisionFreeOrdered(raw, Rotation.NULL_ROTATION, false)
+        val ordered = orderWithPinned(raw, pinnedTarget, mapSize)
         if (ordered.isEmpty()) return
 
         val mapsforgeCanvas = AndroidGraphicFactory.createGraphicContext(canvas)
@@ -174,6 +193,38 @@ class LabelOverlayView(
         } finally {
             mapsforgeCanvas.destroy()
         }
+    }
+
+    /**
+     * Collision-free drawing order that keeps every label sitting on [target] (absolute pixel
+     * distance within [PIN_TOLERANCE_PX]): those are taken as-is, any other label that clashes with
+     * them is discarded, and the remainder goes through the usual priority-based filtering. With no
+     * target this is exactly mapsforge's own ordering.
+     */
+    private fun orderWithPinned(
+        raw: List<MapElementContainer>,
+        target: LatLong?,
+        mapSize: Long,
+    ): List<MapElementContainer> {
+        if (target == null) return LayerUtil.collisionFreeOrdered(raw, Rotation.NULL_ROTATION, false)
+        val tx = MercatorProjection.longitudeToPixelX(target.longitude, mapSize)
+        val ty = MercatorProjection.latitudeToPixelY(target.latitude, mapSize)
+        val pinned =
+            raw.filter { element ->
+                val p = element.point
+                abs(p.x - tx) <= PIN_TOLERANCE_PX && abs(p.y - ty) <= PIN_TOLERANCE_PX
+            }
+        if (pinned.isEmpty()) return LayerUtil.collisionFreeOrdered(raw, Rotation.NULL_ROTATION, false)
+        val others =
+            raw.filter { element ->
+                element !in pinned && pinned.none { element.clashesWith(it, Rotation.NULL_ROTATION) }
+            }
+        return pinned + LayerUtil.collisionFreeOrdered(others, Rotation.NULL_ROTATION, false)
+    }
+
+    private companion object {
+        // A POI's caption and symbol share the POI's own pixel position; sub-pixel drift only.
+        const val PIN_TOLERANCE_PX = 1.5
     }
 }
 

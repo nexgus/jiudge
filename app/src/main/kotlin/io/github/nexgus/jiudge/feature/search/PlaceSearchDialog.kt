@@ -25,26 +25,26 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
-import io.github.nexgus.jiudge.core.index.Peak
+import io.github.nexgus.jiudge.core.index.Place
 
 /**
- * Peak-name search: a single dialog that filters the loaded index live as the user types and lists
- * the matches; tapping a row hands the chosen [Peak] back via [onPick] (the caller centres the map).
- * Same-named neighbours (前峰/主峰...) are common, so the user picks from the hit list rather than
+ * Place-name search: a single dialog that filters the loaded index live as the user types and lists
+ * the matches; tapping a row hands the chosen [Place] back via [onPick] (the caller centres the map).
+ * Same-named entries (前峰/主峰...) are common, so the user picks from the hit list rather than
  * the search guessing one.
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun PeakSearchDialog(
-    peaks: List<Peak>,
+fun PlaceSearchDialog(
+    places: List<Place>,
     initialQuery: String,
     onQueryChange: (String) -> Unit,
-    onPick: (Peak) -> Unit,
+    onPick: (Place) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var query by remember { mutableStateOf(initialQuery) }
-    val results = remember(query) { PeakSearch.search(peaks, query) }
-    val shown = results.take(PeakSearch.MAX_RESULTS)
+    val results = remember(query) { PlaceSearch.search(places, query) }
+    val shown = results.take(PlaceSearch.MAX_RESULTS)
 
     // Focus the field and raise the keyboard as soon as the dialog appears, so the user can type
     // straight away without an extra tap.
@@ -57,7 +57,7 @@ fun PeakSearchDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("搜尋山頭") },
+        title = { Text("搜尋地點") },
         text = {
             Column {
                 OutlinedTextField(
@@ -66,26 +66,26 @@ fun PeakSearchDialog(
                         query = it
                         onQueryChange(it)
                     },
-                    label = { Text("山名關鍵字") },
+                    label = { Text("地點名稱關鍵字") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                 )
                 when {
                     query.isBlank() ->
-                        Hint("請輸入山名關鍵字, 例如 \"玉山\"")
+                        Hint("請輸入地點名稱關鍵字, 例如 \"玉山\"")
 
                     shown.isEmpty() ->
-                        Hint("找不到符合的山頭")
+                        Hint("找不到符合的地點")
 
                     else ->
                         LazyColumn(modifier = Modifier.heightIn(max = 320.dp)) {
-                            items(shown) { peak ->
-                                PeakRow(peak = peak, onClick = { onPick(peak) })
+                            items(shown) { place ->
+                                PlaceRow(place = place, onClick = { onPick(place) })
                                 HorizontalDivider()
                             }
                             if (results.size > shown.size) {
                                 item {
-                                    Hint("符合的山頭超過 ${PeakSearch.MAX_RESULTS} 筆, 請輸入更精確的關鍵字")
+                                    Hint("符合的地點超過 ${PlaceSearch.MAX_RESULTS} 筆, 請輸入更精確的關鍵字")
                                 }
                             }
                         }
@@ -98,8 +98,8 @@ fun PeakSearchDialog(
 }
 
 @Composable
-private fun PeakRow(
-    peak: Peak,
+private fun PlaceRow(
+    place: Place,
     onClick: () -> Unit,
 ) {
     Column(
@@ -109,15 +109,15 @@ private fun PeakRow(
                 .clickable(onClick = onClick)
                 .padding(vertical = 10.dp),
     ) {
-        Text(peak.name, style = MaterialTheme.typography.bodyLarge)
-        peak.locality?.let { locality ->
-            // Approximate nearby place (直轄市/鄉鎮/村里) - tells same-named peaks apart without coords.
-            Text(
-                "鄰近 $locality",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(place.name, style = MaterialTheme.typography.bodyLarge)
+        // Category, plus the approximate nearby settlement (直轄市/鄉鎮/村里) that tells same-named
+        // entries apart without showing coordinates.
+        val detail = place.locality?.let { "${place.kind.label} · 鄰近 $it" } ?: place.kind.label
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

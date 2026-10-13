@@ -89,9 +89,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import io.github.nexgus.jiudge.core.elevation.DemElevation
 import io.github.nexgus.jiudge.core.geo.simplifyPolyline
-import io.github.nexgus.jiudge.core.index.Peak
-import io.github.nexgus.jiudge.core.index.PeakIndex
-import io.github.nexgus.jiudge.core.index.PeakIndexState
+import io.github.nexgus.jiudge.core.index.Place
+import io.github.nexgus.jiudge.core.index.PlaceIndex
+import io.github.nexgus.jiudge.core.index.PlaceIndexState
 import io.github.nexgus.jiudge.core.location.GpsSource
 import io.github.nexgus.jiudge.core.location.HeadingProvider
 import io.github.nexgus.jiudge.core.location.LocationFix
@@ -166,7 +166,7 @@ import io.github.nexgus.jiudge.feature.recording.DiscardRecordingDialog
 import io.github.nexgus.jiudge.feature.recording.PausedBottomBar
 import io.github.nexgus.jiudge.feature.recording.Recorder
 import io.github.nexgus.jiudge.feature.recording.RecordingBottomBar
-import io.github.nexgus.jiudge.feature.search.PeakSearchDialog
+import io.github.nexgus.jiudge.feature.search.PlaceSearchDialog
 import io.github.nexgus.jiudge.feature.stats.StatsScreen
 import io.github.nexgus.jiudge.feature.stats.rememberChartColors
 import io.github.nexgus.jiudge.feature.stats.renderProfileChartBitmap
@@ -455,11 +455,6 @@ private enum class ScreenMode {
 // (feature/settings, not yet built) will expose this as a user toggle.
 private const val SHOW_ACCURACY_CIRCLE = true
 
-// Centring on a searched peak keeps the current zoom, unless it is below MIN (too far out to see the
-// summit), in which case it pulls in to PEAK_VIEW.
-private const val PEAK_VIEW_MIN_ZOOM: Byte = 14
-private const val PEAK_VIEW_ZOOM: Byte = 15
-
 // On ON_RESUME, a fix older than this is treated as too stale to snap the map to (e.g. mid-tunnel
 // where GPS has been silent for a while - centring on the pre-tunnel spot would mislead). Short
 // signal shadows (traffic lights, dense urban canyons) commonly last well under this window and
@@ -580,12 +575,12 @@ private fun MapScreen(
     var mapUpdateDialogOpen by rememberSaveable { mutableStateOf(false) }
     val launchMapUpdate = startMapUpdate()
 
-    // Peak-position index backing the (future) name search. Checked on every entry to the map and
+    // Place-position index backing the name search. Checked on every entry to the map and
     // rebuilt off the main thread when missing or stale (basemap re-installed/updated); the progress
     // drives a non-blocking banner so the few-second build never reads as a frozen UI.
-    val peakIndexState by PeakIndex.state.collectAsState()
+    val placeIndexState by PlaceIndex.state.collectAsState()
     LaunchedEffect(mapDir) {
-        withContext(Dispatchers.IO) { PeakIndex.ensureUpToDate(mapDir) }
+        withContext(Dispatchers.IO) { PlaceIndex.ensureUpToDate(mapDir) }
     }
 
     // Symbol-identify mode: "?" toggles a centre crosshair; "辨識" names the symbol under it. Aiming
@@ -619,9 +614,9 @@ private fun MapScreen(
         }
     }
 
-    // Peak-name search index, loaded lazily on first search and then kept in memory for the rest of
+    // Place-name search index, loaded lazily on first search and then kept in memory for the rest of
     // this run, so returning to the result list never re-reads it from disk.
-    var peakIndex by remember { mutableStateOf<List<Peak>?>(null) }
+    var placeIndex by remember { mutableStateOf<List<Place>?>(null) }
 
     // Whether the search dialog is shown. Separate from the index so the cached list can outlive the
     // dialog being closed.
@@ -631,37 +626,37 @@ private fun MapScreen(
     // restores the same result list); gone when the app exits.
     var lastSearchQuery by remember { mutableStateOf("") }
 
-    // Peak jumped to from the search dialog, awaiting 確認 / 回到搜尋結果. Non-null = the yellow marker
+    // Place jumped to from the search dialog, awaiting 確認 / 回到搜尋結果. Non-null = the yellow marker
     // is shown and the bottom controls are taken over by the confirm/back pair.
-    var pendingPeak by remember { mutableStateOf<Peak?>(null) }
+    var pendingPlace by remember { mutableStateOf<Place?>(null) }
 
     fun openSearch() {
-        if (peakIndexState is PeakIndexState.Building) {
-            scope.launch { snackbarHostState.showSnackbar("山頭索引建立中, 請稍候") }
+        if (placeIndexState is PlaceIndexState.Building) {
+            scope.launch { snackbarHostState.showSnackbar("地點索引建立中, 請稍候") }
             return
         }
-        if (peakIndex != null) {
+        if (placeIndex != null) {
             searchDialogOpen = true
             return
         }
         scope.launch {
-            val peaks = withContext(Dispatchers.IO) { PeakIndex.load(mapDir) }
-            if (peaks.isNullOrEmpty()) {
-                snackbarHostState.showSnackbar("山頭索引尚未就緒, 請稍候")
+            val places = withContext(Dispatchers.IO) { PlaceIndex.load(mapDir) }
+            if (places.isNullOrEmpty()) {
+                snackbarHostState.showSnackbar("地點索引尚未就緒, 請稍候")
             } else {
-                peakIndex = peaks
+                placeIndex = places
                 searchDialogOpen = true
             }
         }
     }
 
-    fun centerOnPeak(peak: Peak) {
+    fun centerOnPlace(place: Place) {
         val mapView = map.value ?: return
         val position = mapView.model.mapViewPosition
-        // Keep the user's current zoom unless they are zoomed too far out to see the summit, in which
-        // case pull in to a peak-viewing level. Set centre + zoom together so the move is one jump.
-        val targetZoom = if (position.zoomLevel < PEAK_VIEW_MIN_ZOOM) PEAK_VIEW_ZOOM else position.zoomLevel
-        position.setMapPosition(MapPosition(peak.position, targetZoom))
+        // Keep the user's current zoom when the place's name already renders there; otherwise pull in
+        // just far enough for it to appear. Set centre + zoom together so the move is one jump.
+        val targetZoom = maxOf(position.zoomLevel, place.kind.labelMinZoom)
+        position.setMapPosition(MapPosition(place.position, targetZoom))
     }
 
     var showSave by remember { mutableStateOf(false) }
@@ -1162,7 +1157,7 @@ private fun MapScreen(
     // the recording becomes live, on ON_RESUME, and at the end of a map gesture that leaves the
     // marker inside the viewport. In any state, a gesture that ends with the marker outside the
     // viewport turns it off (the user's signal they want to look elsewhere), as do opening or
-    // importing a path, centring on a search peak and loading a plan to edit. A pause or the end
+    // importing a path, centring on a search place and loading a plan to edit. A pause or the end
     // of a recording leaves it as it is.
     var followUser by remember { mutableStateOf(false) }
 
@@ -1199,7 +1194,7 @@ private fun MapScreen(
             }
         }
 
-    // Highlight for a peak jumped to from the search dialog: a translucent yellow disc that stays
+    // Highlight for a place jumped to from the search dialog: a translucent yellow disc that stays
     // until the user confirms the target or returns to the result list.
     val searchPeakLayer =
         remember(pathOverlays) {
@@ -1296,9 +1291,9 @@ private fun MapScreen(
         }
     }
 
-    LaunchedEffect(searchPeakLayer, pendingPeak) {
-        val peak = pendingPeak
-        if (peak != null) searchPeakLayer?.show(peak.position) else searchPeakLayer?.clear()
+    LaunchedEffect(searchPeakLayer, pendingPlace) {
+        val place = pendingPlace
+        if (place != null) searchPeakLayer?.show(place.position) else searchPeakLayer?.clear()
     }
 
     val locationPermissionLauncher =
@@ -1343,12 +1338,12 @@ private fun MapScreen(
                     headingProvider.start()
                     // Only refocus when the current UI context is one where following makes sense
                     // (the plain map state, or recording on top of it - all with no search / path
-                    // work in progress). In the edit state, or with a pending search peak
+                    // work in progress). In the edit state, or with a pending search place
                     // / open search dialog, the user is deliberately looking at something else -
                     // keep the map where they left it and let followUser retain its prior value.
                     // The refocus centres once; it turns the persistent follow on only while
                     // recording (read from the controller so the value is current at resume time).
-                    if (mode == ScreenMode.MAP && pendingPeak == null && !searchDialogOpen && !suppressResumeRefocus) {
+                    if (mode == ScreenMode.MAP && pendingPlace == null && !searchDialogOpen && !suppressResumeRefocus) {
                         if (RecordingController.state.value == Recorder.State.RECORDING) followUser = true
                         // Snap the map onto the last known position now if it is fresh; a stale
                         // fix (typically inside a long tunnel where GPS has been silent) would
@@ -1481,14 +1476,14 @@ private fun MapScreen(
                 recenterOnFix = false
                 mv.model.mapViewPosition.center = LatLong(fix.latitude, fix.longitude)
             } else if (mode == ScreenMode.MAP &&
-                pendingPeak == null &&
+                pendingPlace == null &&
                 !searchDialogOpen &&
                 !userTouching &&
                 followUser
             ) {
-                // The mode / pendingPeak / searchDialogOpen trio is the context gate: follow only
+                // The mode / pendingPlace / searchDialogOpen trio is the context gate: follow only
                 // in the plain map state (recording sits on top of it so it is included) with no
-                // search dialog and no pending search peak. The edit state and the search flow are
+                // search dialog and no pending search place. The edit state and the search flow are
                 // cases where the user is deliberately looking at something other than their own
                 // location, so an incoming fix must not drag the map away.
                 // followUser gates every automatic pan below. It is only true once the user turned
@@ -1551,7 +1546,7 @@ private fun MapScreen(
             }
     }
 
-    // Measured height of the top banner stack (peak-index build), used to push the top controls below
+    // Measured height of the top banner stack (place-index build), used to push the top controls below
     // whatever is currently shown.
     var topBannersHeightPx by remember { mutableStateOf(0) }
 
@@ -1741,11 +1736,13 @@ private fun MapScreen(
 
         // Labels drawn in screen space on top of the MapView, decoupled from the frame buffer's
         // matrix scale so they keep their theme-defined size during fractional zoom. The overlay
-        // is non-clickable, so touches fall through to MapView below.
+        // is non-clickable, so touches fall through to MapView below. While a search target is
+        // pending, its own theme labels are pinned so a neighbour cannot crowd its name out.
         map.value?.let { mv ->
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
                 factory = { ctx -> LabelOverlayView(ctx, mv) },
+                update = { overlay -> overlay.setPinnedTarget(pendingPlace?.position) },
             )
         }
 
@@ -1754,7 +1751,7 @@ private fun MapScreen(
         val controlsTopOffset = with(LocalDensity.current) { topBannersHeightPx.toDp() }
 
         // Top-start controls, opposite the zoom column: the main menu (hamburger) on top, then the
-        // identify ("?") toggle, then the peak search ("🔍"). All persist across all modes.
+        // identify ("?") toggle, then the place search ("🔍"). All persist across all modes.
         Column(
             modifier =
                 Modifier
@@ -1789,9 +1786,9 @@ private fun MapScreen(
             ) {
                 Icon(imageVector = Icons.Filled.QuestionMark, contentDescription = "辨識地圖符號")
             }
-            // Peak-name search: opens a dialog to look up a summit and centre the map on it.
+            // Place-name search: opens a dialog to look up a place and centre the map on it.
             SmallFloatingActionButton(onClick = { openSearch() }) {
-                Icon(imageVector = Icons.Filled.Search, contentDescription = "搜尋山名")
+                Icon(imageVector = Icons.Filled.Search, contentDescription = "搜尋地點")
             }
         }
 
@@ -1870,7 +1867,7 @@ private fun MapScreen(
         }
 
         // Top banner stack, flush below the status bar and measured as one column so the top controls
-        // and identify hint drop below whatever is showing. Holds the transient peak-index
+        // and identify hint drop below whatever is showing. Holds the transient place-index
         // build/failure banner and the persistent coarse-location warning.
         Column(
             modifier =
@@ -1879,11 +1876,11 @@ private fun MapScreen(
                     .fillMaxWidth()
                     .onSizeChanged { topBannersHeightPx = it.height },
         ) {
-            when (val state = peakIndexState) {
-                is PeakIndexState.Building ->
-                    PeakIndexBanner(fraction = state.fraction, failed = false, modifier = Modifier.fillMaxWidth())
-                PeakIndexState.Failed ->
-                    PeakIndexBanner(fraction = null, failed = true, modifier = Modifier.fillMaxWidth())
+            when (val state = placeIndexState) {
+                is PlaceIndexState.Building ->
+                    PlaceIndexBanner(fraction = state.fraction, failed = false, modifier = Modifier.fillMaxWidth())
+                PlaceIndexState.Failed ->
+                    PlaceIndexBanner(fraction = null, failed = true, modifier = Modifier.fillMaxWidth())
                 else -> Unit
             }
             // Map-data update: progress while the service runs, then a tap-to-apply prompt once the
@@ -2032,11 +2029,11 @@ private fun MapScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!identifyMode && identifyResult == null && pendingPeak != null) {
+            if (!identifyMode && identifyResult == null && pendingPlace != null) {
                 SearchTargetControls(
-                    onConfirm = { pendingPeak = null },
+                    onConfirm = { pendingPlace = null },
                     onBackToResults = {
-                        pendingPeak = null
+                        pendingPlace = null
                         openSearch()
                     },
                 )
@@ -2668,15 +2665,15 @@ private fun MapScreen(
     }
 
     if (searchDialogOpen) {
-        peakIndex?.let { peaks ->
-            PeakSearchDialog(
-                peaks = peaks,
+        placeIndex?.let { places ->
+            PlaceSearchDialog(
+                places = places,
                 initialQuery = lastSearchQuery,
                 onQueryChange = { lastSearchQuery = it },
-                onPick = { peak ->
+                onPick = { place ->
                     searchDialogOpen = false
-                    pendingPeak = peak
-                    centerOnPeak(peak)
+                    pendingPlace = place
+                    centerOnPlace(place)
                     // User asked to look at a specific summit: stop following so the next fix does
                     // not drag the map back onto the current-location marker. The follow button
                     // re-arms follow when tapped.
@@ -2727,21 +2724,21 @@ private fun MyLocationButton(
 }
 
 /**
- * Banner for the peak-index build. While building it shows a determinate progress bar with the
+ * Banner for the place-index build. While building it shows a determinate progress bar with the
  * percentage so the user sees forward motion (never a frozen-looking pause); on [failed] it states
  * the failure and that the next launch retries. Non-blocking - the map stays usable throughout.
  */
 @Composable
-private fun PeakIndexBanner(
+private fun PlaceIndexBanner(
     fraction: Float?,
     failed: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val text =
         if (failed) {
-            "山頭索引建立失敗, 下次啟動時會自動重試"
+            "地點索引建立失敗, 下次啟動時會自動重試"
         } else {
-            "正在建立山頭索引... ${((fraction ?: 0f) * 100).toInt()}%"
+            "正在建立地點索引... ${((fraction ?: 0f) * 100).toInt()}%"
         }
     Surface(
         modifier = modifier,
@@ -2799,7 +2796,7 @@ private fun FineLocationMissingBanner(
 }
 
 /**
- * Progress banner while a map-data update run is in flight. Mirrors [PeakIndexBanner]'s layout;
+ * Progress banner while a map-data update run is in flight. Mirrors [PlaceIndexBanner]'s layout;
  * its own colour so the two never read as one when stacked. The inline "取消" stops the service
  * (partial downloads stay in staging for a later resume).
  */
