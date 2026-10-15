@@ -1152,8 +1152,8 @@ private fun MapScreen(
     // Persistent marker-follow toggle. While true, the map keeps the marker in sight on every fix -
     // safe-zone push while it is inside the viewport, hard recenter once it drifts out (typical of
     // GPS jumps out of a tunnel or on public transport). The bottom-end follow button toggles it
-    // directly. Outside a recording it is never turned on automatically: launch and ON_RESUME only
-    // centre once (through [recenterOnFix] or a direct snap). While RECORDING it is turned on when
+    // directly. Outside a recording it is never turned on automatically: launch centres once
+    // (through [recenterOnFix]) and ON_RESUME leaves the view alone. While RECORDING it is turned on when
     // the recording becomes live, on ON_RESUME, and at the end of a map gesture that leaves the
     // marker inside the viewport. In any state, a gesture that ends with the marker outside the
     // viewport turns it off (the user's signal they want to look elsewhere), as do opening or
@@ -1326,6 +1326,7 @@ private fun MapScreen(
                 // nothing left to subscribe to (e.g. all location permissions were just revoked).
                 GpsSource.refreshPermissionState(context)
                 val granted = GpsSource.hasPermission(context)
+                val wasGranted = locationGranted
                 locationGranted = granted
                 if (granted) {
                     // Spec G: the service keeps its Strict-lease Recording ownership through a pause
@@ -1336,15 +1337,24 @@ private fun MapScreen(
                         gpsOwnership = GpsSource.acquire(context, GpsSource.Mode.Foreground)
                     }
                     headingProvider.start()
-                    // Only refocus when the current UI context is one where following makes sense
-                    // (the plain map state, or recording on top of it - all with no search / path
-                    // work in progress). In the edit state, or with a pending search place
-                    // / open search dialog, the user is deliberately looking at something else -
-                    // keep the map where they left it and let followUser retain its prior value.
-                    // The refocus centres once; it turns the persistent follow on only while
-                    // recording (read from the controller so the value is current at resume time).
-                    if (mode == ScreenMode.MAP && pendingPlace == null && !searchDialogOpen && !suppressResumeRefocus) {
-                        if (RecordingController.state.value == Recorder.State.RECORDING) followUser = true
+                    // Refocus only while recording, and only when the current UI context is one
+                    // where following makes sense (the plain map state with no search / path work
+                    // in progress). Outside a recording the user is browsing the map, looking at an
+                    // opened path or at an unsaved plan, and a switch to another app and back must
+                    // not move the view - keep the map where they left it and let followUser retain
+                    // its prior value. The one exception is a location permission that was just
+                    // granted from the system settings page (no fix was ever shown): arm the
+                    // one-shot centring so the user lands on their position as at launch.
+                    // The refocus centres once and turns the persistent follow on (read from the
+                    // controller so the value is current at resume time).
+                    if (!wasGranted) recenterOnFix = true
+                    if (RecordingController.state.value == Recorder.State.RECORDING &&
+                        mode == ScreenMode.MAP &&
+                        pendingPlace == null &&
+                        !searchDialogOpen &&
+                        !suppressResumeRefocus
+                    ) {
+                        followUser = true
                         // Snap the map onto the last known position now if it is fresh; a stale
                         // fix (typically inside a long tunnel where GPS has been silent) would
                         // jump the map to an outdated spot, so fall back to the one-shot
@@ -1468,8 +1478,8 @@ private fun MapScreen(
             }
             if (recenterOnFix && !userTouching) {
                 // One-shot land-on-marker; takes priority over safe-zone logic since centring was
-                // asked for explicitly (launch, ON_RESUME, the follow button or a recording becoming
-                // live). Guarded
+                // asked for explicitly (launch, ON_RESUME while recording, the follow button or a
+                // recording becoming live). Guarded
                 // by !userTouching so a fix arriving mid-gesture cannot fight the user's pan; if
                 // the gesture turns out to be a real pan, the touch listener clears recenterOnFix
                 // on release and this branch never fires.
