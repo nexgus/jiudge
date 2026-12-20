@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 畫面由 Compose 繪製; 此佈景只負責啟動視窗與系統列. -->
+    <style name="Theme.JiudgeMockup" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

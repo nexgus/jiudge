@@ -1,0 +1,1013 @@
+package io.github.nexgus.jiudge.mockup.screens.map
+
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
+import io.github.nexgus.jiudge.mockup.data.MapPoint
+import io.github.nexgus.jiudge.mockup.data.PathKind
+import io.github.nexgus.jiudge.mockup.data.PathRecord
+import io.github.nexgus.jiudge.mockup.data.SampleData
+import io.github.nexgus.jiudge.mockup.flows.GlobalDialog
+import io.github.nexgus.jiudge.mockup.flows.PermissionItem
+import io.github.nexgus.jiudge.mockup.nav.Screen
+import io.github.nexgus.jiudge.mockup.nav.StatsFrom
+import io.github.nexgus.jiudge.mockup.nav.StatsTarget
+import io.github.nexgus.jiudge.mockup.state.FailureKind
+import io.github.nexgus.jiudge.mockup.state.FixSource
+import io.github.nexgus.jiudge.mockup.state.GuidancePhase
+import io.github.nexgus.jiudge.mockup.state.ImportFailure
+import io.github.nexgus.jiudge.mockup.state.LocationPermission
+import io.github.nexgus.jiudge.mockup.state.MockController
+import io.github.nexgus.jiudge.mockup.state.MockState
+import io.github.nexgus.jiudge.mockup.state.RecordingPhase
+import io.github.nexgus.jiudge.mockup.state.RouteFailure
+import io.github.nexgus.jiudge.mockup.text.Format
+import io.github.nexgus.jiudge.mockup.text.Labels
+import io.github.nexgus.jiudge.mockup.text.Msg
+import io.github.nexgus.jiudge.mockup.text.Snack
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.sin
+
+/** 路線計算期間的長度 (空殼的模擬). */
+private const val ROUTING_MS = 600L
+
+/** 準心 "落在" 點或路線上的距離: 畫面上 2 mm (PES §5.1), 1 dp 約 0.15875 mm. */
+private const val SNAP_DP = 2.0 / 0.15875
+
+/** 地圖上標記的點選範圍半徑 (UX §4.10 的 48 dp). */
+private const val HIT_DP = 24.0
+
+/**
+ * 地圖畫面的行為. 局部狀態放在 [uiState] 與 [camState] (由畫面以 rememberSaveable 保存),
+ * 全域狀態經 [mock] 讀寫. 畫面每次組合時更新視窗的尺寸與現在位置.
+ */
+internal class MapLogic(
+    val mock: MockController,
+    private val uiState: MutableState<MapLocal>,
+    private val camState: MutableState<MapCamera?>,
+    private val scope: CoroutineScope,
+) {
+    var ui: MapLocal
+        get() = uiState.value
+        set(v) {
+            uiState.value = v
+        }
+
+    val s: MockState get() = mock.state
+
+    val camera: MapCamera get() = camState.value ?: MapCamera.Initial
+
+    /** 地圖元件的大小 (dp), 頂端與底部被遮住的高度 (dp), 每 dp 的像素數. */
+    var widthDp = 400f
+    var heightDp = 800f
+    var topOccDp = 80f
+    var bottomOccDp = 120f
+    var density = 2.75f
+    var animations = true
+    var loc: SimFix? = null
+    var copy: (String) -> Unit = {}
+
+    /** 手勢移動了地圖 (自手勢開始). */
+    var gestureMoved = false
+
+    /** 卡片開啟後要移到卡片上方可見區域的目標 (PES 表 11-4); 使用者拖曳地圖或卡片變更時失效. */
+    val focusState = mutableStateOf<FocusReq?>(null)
+
+    /** 在此時刻之前的移動不使用動畫 (情境開啟時直接呈現移動後的結果). */
+    var focusInstantUntil = 0L
+
+    private var animJob: Job? = null
+    private var busyJob: Job? = null
+
+    // 視角.
+
+    fun setCamera(c: MapCamera) {
+        animJob?.cancel()
+        camState.value = c
+    }
+
+    /** 以 300 毫秒的動畫移到 [target] (UX §3.9); 系統要求移除動畫時直接移到. */
+    fun animateTo(target: MapCamera) {
+        animJob?.cancel()
+        val from = camera
+        if (!animations) {
+            camState.value = target
+            return
+        }
+        animJob =
+            scope.launch {
+                val db = ((target.bearingDeg - from.bearingDeg + 540f) % 360f) - 180f
+                animate(0f, 1f, animationSpec = tween(300)) { f, _ ->
+                    camState.value =
+                        MapCamera(
+                            MapPoint(from.center.x + (target.center.x - from.center.x) * f, from.center.y + (target.center.y - from.center.y) * f),
+                            exp(ln(from.metersPerDp) + (ln(target.metersPerDp) - ln(from.metersPerDp)) * f),
+                            from.bearingDeg + db * f,
+                        )
+                }
+                camState.value = target
+            }
+    }
+
+    /** 框住 [points], 使其落在按鍵與卡片以外的可見範圍中央. */
+    fun framed(points: List<MapPoint>): MapCamera {
+        val visH = (heightDp - topOccDp - bottomOccDp).coerceAtLeast(120f)
+        val c = MapCamera.framing(points, widthDp, visH, 40f, camera.bearingDeg)
+        val off = (bottomOccDp - topOccDp) / 2.0 * c.metersPerDp
+        val b = Math.toRadians(c.bearingDeg.toDouble())
+        return c.copy(center = MapPoint(c.center.x - off * sin(b), c.center.y - off * cos(b)))
+    }
+
+    /**
+     * 把 [req] 的對象移到可見區域 (單位 dp, 相對於地圖元件的左上角) 的中央. 只有一點時保持 [FocusReq.mpd] 的比例,
+     * 否則以該區域框住全部的點.
+     */
+    fun applyFocus(
+        req: FocusReq,
+        left: Float,
+        top: Float,
+        right: Float,
+        bottom: Float,
+    ) {
+        val w = (right - left).coerceAtLeast(120f)
+        val h = (bottom - top).coerceAtLeast(120f)
+        val base = MapCamera.framing(req.points, w, h, 40f, camera.bearingDeg)
+        val mpd = req.mpd ?: base.metersPerDp
+        // 可見區域的中央相對於地圖元件中央的偏移 (dp), 換算為地圖座標的位移.
+        val rx = (left + right) / 2.0 - widthDp / 2.0
+        val ry = (top + bottom) / 2.0 - heightDp / 2.0
+        val b = Math.toRadians(camera.bearingDeg.toDouble())
+        val dxM = rx * cos(b) - ry * sin(b)
+        val dyS = rx * sin(b) + ry * cos(b)
+        val target = MapCamera(MapPoint(base.center.x - dxM * mpd, base.center.y + dyS * mpd), mpd, camera.bearingDeg)
+        if (System.currentTimeMillis() < focusInstantUntil) setCamera(target) else animateTo(target)
+    }
+
+    fun frame(points: List<MapPoint>) {
+        if (points.isNotEmpty()) animateTo(framed(points))
+    }
+
+    fun framePath(id: String) {
+        s.path(id)?.let { frame(it.allPoints.map { p -> p.p }) }
+    }
+
+    private fun centerOn(
+        p: MapPoint,
+        mpd: Double = camera.metersPerDp,
+    ) = animateTo(camera.copy(center = p, metersPerDp = mpd))
+
+    /** 畫面上 [a] 與 [b] 相距幾 dp. */
+    private fun dpBetween(
+        a: MapPoint,
+        b: MapPoint,
+    ): Double = a.distanceTo(b) / camera.metersPerDp
+
+    // 跟隨 (PES 表 4-2, 表 4-3).
+
+    private fun setFollowing(on: Boolean) {
+        if (ui.following != on) ui = ui.copy(following = on)
+    }
+
+    /** 每秒: 跟隨中, 標記移近畫面邊緣時地圖隨之平移; 行進方向朝上時地圖旋轉. */
+    fun followTick() {
+        val l = loc ?: return
+        if (!ui.following || ui.mode != MapMode.MAP || gestureMoved) return
+        val bearing = if (s.headingUp) (l.travelDeg ?: camera.bearingDeg) else 0f
+        val p = MapProjectionLite(camera)
+        val (sx, sy) = p.screenDp(l.at)
+        val nearEdge = abs(sx) > widthDp * 0.35 || abs(sy) > heightDp * 0.35
+        if (nearEdge || bearing != camera.bearingDeg) {
+            animateTo(camera.copy(center = if (nearEdge) l.at else camera.center, bearingDeg = bearing))
+        }
+    }
+
+    /** 開始跟隨: 地圖置中於現在位置. */
+    private fun startFollowing() {
+        setFollowing(true)
+        val l = loc ?: return
+        val bearing = if (s.headingUp) (l.travelDeg ?: camera.bearingDeg) else 0f
+        animateTo(camera.copy(center = l.at, bearingDeg = bearing))
+    }
+
+    /** 錄製開始或繼續錄製時 (以及情境指定時) 開始跟隨; 編輯, 量測與符號說明模式中不生效. */
+    fun onRecordingStarted() {
+        if (ui.mode == MapMode.MAP) startFollowing()
+    }
+
+    fun onLocationKey() {
+        when {
+            s.locationPermission == LocationPermission.DENIED -> {
+                ui = ui.copy(followAfterPermission = ui.mode == MapMode.MAP)
+                mock.requestPermission(PermissionItem.PRECISE_LOCATION)
+            }
+            !s.locationService -> mock.requestPermission(PermissionItem.LOCATION_SERVICE)
+            ui.mode == MapMode.EDIT || ui.mode == MapMode.MEASURE -> loc?.let { centerOn(it.at) }
+            s.effectiveFix == FixSource.NONE -> {
+                setFollowing(true)
+                mock.showMessage(Msg.Location.locating)
+            }
+            ui.following -> setFollowing(false)
+            else -> startFollowing()
+        }
+    }
+
+    /** 授予位置權限或取得第一個定位後: 置中並開始跟隨. */
+    fun onPermissionMaybeGranted() {
+        if (ui.followAfterPermission && s.locationPermission != LocationPermission.DENIED) {
+            ui = ui.copy(followAfterPermission = false)
+            startFollowing()
+        }
+    }
+
+    fun onFirstFix() {
+        if (ui.following && ui.mode == MapMode.MAP) startFollowing()
+    }
+
+    fun onDirectionKey() {
+        val up = !s.headingUp
+        mock.update { it.copy(headingUp = up) }
+        val l = loc
+        if (!up) {
+            animateTo(camera.copy(bearingDeg = 0f))
+        } else if (ui.following && l?.travelDeg != null) {
+            animateTo(camera.copy(bearingDeg = l.travelDeg))
+        }
+    }
+
+    fun onSlopeKey() {
+        val on = !s.slopeOn
+        mock.update { it.copy(slopeOn = on) }
+        if (on && !s.demAvailable) mock.showMessage(Msg.MapRoutes.noDemForSlope)
+    }
+
+    fun onMileageKey() = mock.update { it.copy(mileageOn = !it.mileageOn) }
+
+    // 手勢.
+
+    fun onCameraChange(c: MapCamera) {
+        animJob?.cancel()
+        focusState.value = null
+        gestureMoved = true
+        camState.value = c
+    }
+
+    fun onGestureEnd() {
+        if (!gestureMoved) return
+        gestureMoved = false
+        if (ui.mode != MapMode.MAP) return
+        val l = loc ?: return
+        val (sx, sy) = MapProjectionLite(camera).screenDp(l.at)
+        val inside = abs(sx) <= widthDp / 2 && abs(sy) <= heightDp / 2
+        if (!inside) {
+            setFollowing(false)
+        } else if (s.recording.isRecording) {
+            setFollowing(true)
+        }
+    }
+
+    fun onTap(p: MapPoint) {
+        when (ui.mode) {
+            MapMode.EDIT, MapMode.MEASURE -> Unit
+            MapMode.IDENTIFY -> if (ui.symbol == null && ui.dialog == null) identifyAt(p)
+            MapMode.MAP -> tapMap(p)
+        }
+    }
+
+    private fun tapMap(p: MapPoint) {
+        if (ui.hidden) {
+            ui = ui.copy(hidden = false)
+            return
+        }
+        val l = loc
+        if (l != null && dpBetween(p, l.at) <= HIT_DP) {
+            ui = ui.copy(dialog = MapDialog.LocationInfo)
+            return
+        }
+        photoAt(p)?.let { (pathId, index) ->
+            mock.navigate(Screen.Photo(pathId, index))
+            return
+        }
+        val hits = s.openedPaths.filter { r -> r.parts.any { part -> (nearestOnPolyline(p, part.map { it.p })?.second ?: Double.MAX_VALUE) / camera.metersPerDp <= HIT_DP } }
+        when {
+            hits.size == 1 -> ui = ui.copy(card = MapCard.Route(hits[0].id, false), pin = null, pinLabel = null)
+            hits.size > 1 -> ui = ui.copy(dialog = MapDialog.ChooseRoute(hits.reversed().map { it.id }))
+            ui.card != null -> closeCard()
+            else -> hideButtons()
+        }
+    }
+
+    /** 隱藏地圖畫面上的按鍵; 第一次隱藏時說明再點一下地圖即可恢復 (只出現一次). */
+    fun hideButtons() {
+        ui = ui.copy(hidden = true, card = null, menuOpen = false)
+        if (!s.hideTipShown) {
+            mock.update { it.copy(hideTipShown = true) }
+            mock.showMessage(Msg.MapRoutes.firstHide)
+        }
+    }
+
+    /** 點選處的照片標記: (錄製軌跡, 依拍攝時間排列的索引). */
+    private fun photoAt(p: MapPoint): Pair<String, Int>? {
+        val live = s.livePhotos.sortedBy { it.time }
+        live.forEachIndexed { i, ph -> if (dpBetween(p, ph.at) <= HIT_DP) return Screen.CURRENT_RECORDING to i }
+        for (path in s.openedPaths.reversed()) {
+            path.photos.sortedBy { it.time }.forEachIndexed { i, ph -> if (dpBetween(p, ph.at) <= HIT_DP) return path.id to i }
+        }
+        return null
+    }
+
+    fun onLongPress(p: MapPoint) {
+        if (ui.mode != MapMode.MAP) return
+        val l = loc
+        if (l != null && dpBetween(p, l.at) <= HIT_DP) return
+        val card = MapCard.CoordCard(p)
+        focusState.value = FocusReq(card, listOf(p), camera.metersPerDp)
+        ui = ui.copy(hidden = false, card = card, pin = p, pinLabel = null)
+    }
+
+    // 卡片與面板.
+
+    fun collapseCard() {
+        val c = ui.card
+        ui =
+            if (c is MapCard.Route && c.fromList && s.openedPaths.isNotEmpty()) {
+                ui.copy(card = MapCard.RouteList)
+            } else {
+                ui.copy(card = null, pin = if (c is MapCard.PlaceCard || c is MapCard.CoordCard) null else ui.pin, pinLabel = null)
+            }
+    }
+
+    /** 卡片的對象已不在地圖上 (例如開始接續錄製, 在檔案管理畫面刪除) 或錄製已結束時, 收起該卡片. */
+    fun validateCard() {
+        val c = ui.card ?: return
+        val stale =
+            when (c) {
+                is MapCard.Route -> c.pathId !in s.openedPathIds
+                MapCard.RouteList -> s.openedPathIds.isEmpty()
+                MapCard.RecordingPanel -> !s.recording.isRecordingPeriod
+                else -> false
+            }
+        if (stale) collapseCard()
+    }
+
+    fun closeCard() {
+        ui = ui.copy(card = null, pin = null, pinLabel = null)
+    }
+
+    fun openRouteFromList(id: String) {
+        val card = MapCard.Route(id, true)
+        ui = ui.copy(card = card)
+        setFollowing(false)
+        s.path(id)?.let { focusState.value = FocusReq(card, it.allPoints.map { p -> p.p }, null) }
+    }
+
+    fun closeRoute(
+        id: String,
+        fromList: Boolean,
+    ) {
+        mock.update { it.copy(openedPathIds = it.openedPathIds - id) }
+        ui = ui.copy(card = if (fromList && s.openedPathIds.isNotEmpty()) MapCard.RouteList else null)
+    }
+
+    fun closeAllRoutes() {
+        mock.update { it.copy(openedPathIds = emptyList()) }
+        ui = ui.copy(card = null)
+    }
+
+    fun routeStats(id: String) = mock.navigate(Screen.Stats(StatsTarget.Saved(id), StatsFrom.MAP))
+
+    fun toggleCard(card: MapCard) {
+        ui = ui.copy(card = if (ui.card == card) null else card, pin = null, pinLabel = null)
+    }
+
+    // 按鍵列 (地圖狀態).
+
+    fun onRecord() = mock.startRecording(null)
+
+    fun onFiles() = mock.openFiles()
+
+    private fun routingUnreadable(): Boolean {
+        if (s.routingDataReadable) return false
+        mock.showDialog(GlobalDialog.Failure(Msg.Routing.routingDataUnreadable))
+        return true
+    }
+
+    // 規劃路線的編輯 (PES §5.2).
+
+    fun enterEdit(
+        id: String?,
+        draft: PlanDoc? = null,
+    ) {
+        if (routingUnreadable()) return
+        val rec = id?.let { s.path(it) }
+        val doc = draft ?: rec?.let { PlanDoc.from(it) } ?: PlanDoc()
+        val idx = if (id == null) -1 else s.openedPathIds.indexOf(id)
+        if (id != null) mock.update { it.copy(openedPathIds = it.openedPathIds - id) }
+        ui =
+            ui.copy(
+                mode = MapMode.EDIT,
+                edit = EditSession(id, doc, changed = draft != null, originalIndex = idx),
+                card = null,
+                pin = null,
+                pinLabel = null,
+                hidden = false,
+                following = false,
+                moving = null,
+                menuOpen = false,
+            )
+        if (rec != null) frame(doc.flatWps.map { it.at } + doc.pathParts().flatten().map { it.p })
+    }
+
+    val doc: PlanDoc?
+        get() =
+            when (ui.mode) {
+                MapMode.EDIT -> ui.edit?.doc
+                MapMode.MEASURE -> ui.measure
+                else -> null
+            }
+
+    private fun setDoc(
+        d: PlanDoc,
+        changed: Boolean = true,
+    ) {
+        ui =
+            when (ui.mode) {
+                MapMode.EDIT -> ui.copy(edit = ui.edit?.copy(doc = d, changed = (ui.edit?.changed ?: false) || changed))
+                MapMode.MEASURE -> ui.copy(measure = d)
+                else -> ui
+            }
+    }
+
+    fun target(): CrossTarget = doc?.target(camera.center, SNAP_DP * camera.metersPerDp) ?: CrossTarget.None
+
+    private fun failureSnack(r: RouteFailure): Snack =
+        when (r) {
+            RouteFailure.NO_ROAD_NEARBY -> Msg.Routing.noRoadNearby
+            RouteFailure.NOT_FOUND -> Msg.Routing.notFound
+            RouteFailure.TIMEOUT -> Msg.Routing.timeout
+            RouteFailure.TOO_CLOSE -> Msg.Routing.tooClose
+        }
+
+    /** 路線計算: 計算中準心顯示處理中, 按鍵列停用; 失敗時該次操作不生效並顯示原因 (PES §5.1). */
+    private fun routing(
+        compute: () -> EditResult,
+        onOk: (PlanDoc) -> Unit,
+    ) {
+        busyJob?.cancel()
+        ui = ui.copy(busy = true)
+        busyJob =
+            scope.launch {
+                delay(ROUTING_MS)
+                val r = compute()
+                ui = ui.copy(busy = false)
+                when (r) {
+                    is EditResult.Ok -> onOk(r.doc)
+                    is EditResult.Fail -> mock.showMessage(failureSnack(r.reason))
+                }
+            }
+    }
+
+    /** 計算中按返回鍵: 停止計算, 該次操作不生效. */
+    private fun stopRouting() {
+        busyJob?.cancel()
+        ui = ui.copy(busy = false)
+    }
+
+    fun onAdd() {
+        val d = doc ?: return
+        val c = camera.center
+        val forced = s.routeFailure
+        if (d.isEmpty) {
+            when (val r = d.add(c, forced)) {
+                is EditResult.Ok -> {
+                    setDoc(r.doc)
+                    ui = ui.copy(pin = null, pinLabel = null)
+                }
+                is EditResult.Fail -> mock.showMessage(failureSnack(r.reason))
+            }
+            return
+        }
+        routing({ d.add(c, forced) }) {
+            setDoc(it)
+            ui = ui.copy(pin = null, pinLabel = null)
+        }
+    }
+
+    fun onRemoveLast() {
+        val d = doc ?: return
+        if (d.canRemoveLast) setDoc(d.removeLast())
+    }
+
+    fun onRemovePoint() {
+        val d = doc ?: return
+        val t = target() as? CrossTarget.OnPoint ?: return
+        val forced = s.routeFailure
+        val part = d.parts[t.part]
+        if (t.idx == 0 || t.idx == part.wps.lastIndex) {
+            (d.removePoint(t.part, t.idx, forced) as? EditResult.Ok)?.let { setDoc(it.doc) }
+        } else {
+            routing({ d.removePoint(t.part, t.idx, forced) }) { setDoc(it) }
+        }
+    }
+
+    fun onMovePoint() {
+        val d = doc ?: return
+        val t = target() as? CrossTarget.OnPoint ?: return
+        ui = ui.copy(moving = Moving(t.part, t.idx, d))
+        animateTo(camera.copy(center = d.parts[t.part].wps[t.idx].at))
+    }
+
+    fun onInsertPoint() {
+        val d = doc ?: return
+        val t = target() as? CrossTarget.OnLeg ?: return
+        val nd = d.insert(t.part, t.leg, t.at)
+        setDoc(nd, changed = false)
+        ui = ui.copy(moving = Moving(t.part, t.leg + 1, d))
+        animateTo(camera.copy(center = t.at))
+    }
+
+    fun onConfirmMove() {
+        val d = doc ?: return
+        val m = ui.moving ?: return
+        val c = camera.center
+        val forced = s.routeFailure
+        routing({ d.move(m.part, m.idx, c, forced) }) {
+            setDoc(it)
+            ui = ui.copy(moving = null)
+        }
+    }
+
+    fun onCancelMove() {
+        val m = ui.moving ?: return
+        setDoc(m.before, changed = false)
+        ui = ui.copy(moving = null)
+    }
+
+    fun onEditStats() {
+        val e = ui.edit ?: return
+        mock.navigate(Screen.Stats(StatsTarget.EditingPlan(e.originalId, e.doc.pathParts()), StatsFrom.MAP))
+    }
+
+    fun onEditCancel() {
+        val e = ui.edit ?: return
+        if (e.changed) ui = ui.copy(dialog = MapDialog.PlanDiscard) else discardEdit()
+    }
+
+    fun discardEdit() {
+        val e = ui.edit
+        if (e?.originalId != null && s.path(e.originalId) != null && e.originalId !in s.openedPathIds) {
+            mock.update {
+                val list = it.openedPathIds.toMutableList()
+                list.add(e.originalIndex.coerceIn(0, list.size), e.originalId)
+                it.copy(openedPathIds = list.toList())
+            }
+        }
+        leaveToMap()
+    }
+
+    fun savePlan(name: String) {
+        val e = ui.edit ?: return
+        if (s.isDuplicateName(name, e.originalId)) {
+            mock.showMessage(Msg.Common.duplicateName)
+            ui = ui.copy(dialog = MapDialog.PlanSave(error = true, name = name))
+            return
+        }
+        if (s.failing(FailureKind.SAVE)) {
+            ui = ui.copy(dialog = null)
+            mock.showDialog(GlobalDialog.Failure(Msg.Common.saveFailed(Labels.SampleReason.STORAGE_FULL)))
+            return
+        }
+        val original = e.originalId?.let { s.path(it) }
+        val id = newId()
+        val rec = e.doc.toRecord(id, name, original?.imported ?: false, original?.addedAt ?: SampleData.NOW)
+        mock.update {
+            it.copy(
+                addedPaths = it.addedPaths + rec,
+                deletedPathIds = if (original != null) it.deletedPathIds + original.id else it.deletedPathIds,
+                openedPathIds = it.openedPathIds - setOfNotNull(e.originalId) + id,
+            )
+        }
+        leaveToMap()
+        mock.showMessage(Msg.Plan.saved(name))
+    }
+
+    private fun leaveToMap() {
+        busyJob?.cancel()
+        ui = ui.copy(mode = MapMode.MAP, edit = null, measure = null, moving = null, pin = null, pinLabel = null, dialog = null, busy = false)
+    }
+
+    // 量測 (PES §5.3).
+
+    fun enterMeasure() {
+        if (routingUnreadable()) return
+        val l = loc
+        var d = PlanDoc()
+        if (l != null && s.hasUsableFix) (d.add(l.at, null) as? EditResult.Ok)?.let { d = it.doc }
+        ui = ui.copy(mode = MapMode.MEASURE, measure = d, card = null, pin = null, pinLabel = null, hidden = false, following = false, moving = null)
+    }
+
+    /** "量測到此": 以現在位置為第一點, 該處為第二點, 立即計算兩者之間的路線. */
+    fun measureTo(p: MapPoint) {
+        if (routingUnreadable()) return
+        val l = loc ?: return
+        var d = PlanDoc()
+        (d.add(l.at, null) as? EditResult.Ok)?.let { d = it.doc }
+        ui = ui.copy(mode = MapMode.MEASURE, measure = d, card = null, pin = null, pinLabel = null, hidden = false, following = false, moving = null)
+        val forced = s.routeFailure
+        routing({ d.add(p, forced) }) { setDoc(it) }
+    }
+
+    fun endMeasure() = leaveToMap()
+
+    // 符號說明模式 (PES §4.6).
+
+    fun onIdentifyKey() {
+        if (ui.mode == MapMode.IDENTIFY) {
+            exitIdentify()
+        } else {
+            ui = ui.copy(mode = MapMode.IDENTIFY, card = null, pin = null, pinLabel = null, following = false, hidden = false, menuOpen = false)
+        }
+    }
+
+    fun exitIdentify() {
+        ui = ui.copy(mode = MapMode.MAP, symbol = null, candidates = emptyList(), dialog = null)
+    }
+
+    fun identifyAt(p: MapPoint) {
+        val hits = Identify.find(p, Identify.radius(camera.metersPerDp, density), camera.metersPerDp)
+        ui =
+            when (hits.size) {
+                0 -> {
+                    mock.showMessage(Msg.Identify.noSymbol)
+                    ui
+                }
+                1 -> ui.copy(symbol = hits[0], candidates = emptyList())
+                else -> ui.copy(candidates = hits, dialog = MapDialog.Candidates(hits))
+            }
+    }
+
+    fun onQuery() = identifyAt(camera.center)
+
+    fun pickCandidate(h: SymbolHit) {
+        ui = ui.copy(symbol = h, candidates = emptyList(), dialog = null)
+    }
+
+    fun dismissCandidates() {
+        ui = ui.copy(candidates = emptyList(), dialog = null)
+    }
+
+    fun closeSymbol() {
+        ui = ui.copy(symbol = null)
+    }
+
+    // 搜尋 (PES §4.5).
+
+    fun openSearch() {
+        ui = ui.copy(searchOpen = true, menuOpen = false)
+    }
+
+    fun pickSearch(hit: PlaceHit) {
+        val mpd =
+            if (hit.coord != null) {
+                minOf(camera.metersPerDp, MapCamera.METERS_PER_DP_1_25000)
+            } else {
+                minOf(camera.metersPerDp, 6.0)
+            }
+        ui =
+            if (ui.mode == MapMode.MAP) {
+                val card = MapCard.PlaceCard(hit)
+                focusState.value = FocusReq(card, listOf(hit.point), mpd)
+                ui.copy(searchOpen = false, pin = hit.point, pinLabel = hit.label, card = card, following = false, hidden = false)
+            } else {
+                animateTo(camera.copy(center = hit.point, metersPerDp = mpd))
+                ui.copy(searchOpen = false, pin = hit.point, pinLabel = hit.label)
+            }
+    }
+
+    fun backToResults() {
+        ui = ui.copy(card = null, pin = null, pinLabel = null, searchOpen = true)
+    }
+
+    // 錄製 (PES §9.3).
+
+    fun onPauseConfirmed() {
+        mock.update { it.copy(recording = RecordingPhase.PAUSED) }
+        ui = ui.copy(dialog = null)
+    }
+
+    fun onResume() {
+        mock.update { it.copy(recording = RecordingPhase.RECORDING) }
+    }
+
+    /** 結束錄製的名稱欄預填: 新錄製為開始的時刻, 接續錄製為原名 (PES §9.3). */
+    fun endDefaultName(): String = s.path(s.continuingPathId)?.name ?: Format.recordingDefaultName(SampleData.liveRecordingStart)
+
+    fun saveRecording(name: String) {
+        if (s.isDuplicateName(name, s.continuingPathId)) {
+            mock.showMessage(Msg.Common.duplicateName)
+            ui = ui.copy(dialog = MapDialog.EndRecording(error = true, name = name))
+            return
+        }
+        if (s.failing(FailureKind.SAVE)) {
+            ui = ui.copy(dialog = null)
+            mock.showDialog(GlobalDialog.Failure(Msg.Common.saveFailed(Labels.SampleReason.STORAGE_FULL)))
+            return
+        }
+        val original = s.path(s.continuingPathId)
+        val parts = s.liveParts
+        val id = newId()
+        val rec =
+            PathRecord(
+                id = id,
+                name = name,
+                kind = PathKind.TRACK,
+                imported = original?.imported ?: false,
+                addedAt = original?.addedAt ?: SampleData.NOW,
+                activityAt = parts.first().first().time ?: SampleData.NOW,
+                parts = parts,
+                segmentEnds = parts.map { it.last().time },
+                photos = (original?.photos ?: emptyList()) + s.livePhotos,
+            )
+        val guided = s.guidance != GuidancePhase.NONE
+        mock.update {
+            it.copy(
+                recording = RecordingPhase.IDLE,
+                continuingPathId = null,
+                guidance = GuidancePhase.NONE,
+                guidanceTarget = null,
+                guidanceReversed = false,
+                addedPaths = it.addedPaths + rec,
+                deletedPathIds = if (original != null) it.deletedPathIds + original.id else it.deletedPathIds,
+                openedPathIds = it.openedPathIds - setOfNotNull(original?.id) + id,
+            )
+        }
+        ui = ui.copy(dialog = null, card = null)
+        messages(Msg.Recording.saved(name), if (guided) Msg.Guidance.ended else null)
+    }
+
+    fun discardRecording() {
+        val original = s.continuingPathId
+        val guided = s.guidance != GuidancePhase.NONE
+        mock.update {
+            it.copy(
+                recording = RecordingPhase.IDLE,
+                continuingPathId = null,
+                guidance = GuidancePhase.NONE,
+                guidanceTarget = null,
+                guidanceReversed = false,
+                openedPathIds = if (original != null && original !in it.openedPathIds) it.openedPathIds + original else it.openedPathIds,
+            )
+        }
+        ui = ui.copy(dialog = null, card = null)
+        if (guided) mock.showMessage(Msg.Guidance.ended)
+    }
+
+    /** 依序顯示兩則限時訊息. */
+    private fun messages(
+        first: Snack,
+        second: Snack?,
+    ) {
+        mock.showMessage(first)
+        if (second != null) {
+            scope.launch {
+                delay(4_200)
+                mock.showMessage(second)
+            }
+        }
+    }
+
+    // 導引 (PES §9.8).
+
+    fun pickGuideRoute(id: String) {
+        val p = s.path(id) ?: return
+        val l = loc
+        ui = ui.copy(dialog = null)
+        if (l != null && s.hasUsableFix && l.at.distanceTo(p.end.p) < l.at.distanceTo(p.start.p)) {
+            ui = ui.copy(dialog = MapDialog.GuidanceDirection(id))
+        } else {
+            setGuide(id, false)
+        }
+    }
+
+    fun setGuide(
+        target: String,
+        reversed: Boolean,
+    ) {
+        mock.update { it.copy(guidance = GuidancePhase.GUIDING, guidanceTarget = target, guidanceReversed = reversed) }
+        ui = ui.copy(dialog = null)
+    }
+
+    fun reverseGuide() {
+        mock.update { it.copy(guidanceReversed = !it.guidanceReversed) }
+        ui = ui.copy(dialog = null)
+    }
+
+    fun endGuide() {
+        mock.update { it.copy(guidance = GuidancePhase.NONE, guidanceTarget = null, guidanceReversed = false) }
+        ui = ui.copy(dialog = null)
+    }
+
+    /** 導引的路線被關閉, 刪除或進入編輯, 或錄製轉為未錄製時, 導引結束並告知 (PES §9.8). */
+    fun checkGuidance() {
+        if (s.guidance == GuidancePhase.NONE) return
+        val t = s.guidanceTarget
+        val recordingGone = !s.recording.isRecordingPeriod && s.recording != RecordingPhase.UNSAVED
+        val targetGone = t == null || (t != MockState.RETURN_TO_START && t !in s.openedPathIds)
+        if (recordingGone || targetGone) {
+            mock.update { it.copy(guidance = GuidancePhase.NONE, guidanceTarget = null, guidanceReversed = false) }
+            mock.showMessage(Msg.Guidance.ended)
+        }
+    }
+
+    // 未儲存的錄製與規劃 (PES §5.2, §9.4).
+
+    fun handleUnsaved() {
+        if (s.recording == RecordingPhase.UNSAVED) {
+            val plan = s.planDraftPending
+            val planOrig = s.planDraftOriginalId
+            mock.update { it.copy(recording = RecordingPhase.PAUSED, planDraftPending = false) }
+            ui =
+                ui.copy(
+                    dialog = MapDialog.UnsavedRecording,
+                    pendingUnsavedPlan = ui.pendingUnsavedPlan || plan,
+                    planDraftOriginalId = if (plan) planOrig else ui.planDraftOriginalId,
+                )
+            return
+        }
+        if (s.planDraftPending) {
+            val planOrig = s.planDraftOriginalId
+            mock.update { it.copy(planDraftPending = false) }
+            ui = ui.copy(pendingUnsavedPlan = true, planDraftOriginalId = planOrig)
+        }
+        showPendingPlan()
+    }
+
+    /** 未儲存的錄製的對話框處理完後, 接著顯示未儲存的規劃的對話框. */
+    fun showPendingPlan() {
+        if (ui.pendingUnsavedPlan && ui.dialog == null && mock.dialog == null) {
+            ui = ui.copy(pendingUnsavedPlan = false, dialog = MapDialog.UnsavedPlan)
+        }
+    }
+
+    fun continueDraft() {
+        val orig = ui.planDraftOriginalId
+        ui = ui.copy(dialog = null, planDraftOriginalId = null)
+        val draft = orig?.let { s.path(it) }?.let { PlanDoc.from(it) } ?: SampleDrafts.newPlanDraft
+        enterEdit(orig, draft)
+    }
+
+    fun discardDraft() {
+        val orig = ui.planDraftOriginalId
+        if (orig != null && s.path(orig) != null && orig !in s.openedPathIds) mock.update { it.copy(openedPathIds = it.openedPathIds + orig) }
+        mock.update { it.copy(planDraftOriginalId = null) }
+        ui = ui.copy(dialog = null, planDraftOriginalId = null)
+    }
+
+    // 匯入 GPX (PES §6.4, 表 11-5).
+
+    /** 收到其他 App 的 GPX 檔: 對話框與路線計算結束後, 依地圖畫面的狀態處理. */
+    fun handleIncoming() {
+        if (!s.incomingGpx) return
+        if (mock.dialog != null || ui.dialog != null || ui.busy || ui.reading || ui.searchOpen) return
+        when (ui.mode) {
+            MapMode.EDIT -> {
+                mock.update { it.copy(incomingGpx = false) }
+                mock.showMessage(Msg.Import.whileEditing)
+                return
+            }
+            MapMode.MEASURE -> leaveToMap()
+            MapMode.IDENTIFY -> exitIdentify()
+            MapMode.MAP -> Unit
+        }
+        if (!s.fileAccess) {
+            if (ui.askedFileForImport) {
+                mock.update { it.copy(incomingGpx = false) }
+                ui = ui.copy(askedFileForImport = false)
+            } else {
+                ui = ui.copy(askedFileForImport = true)
+                mock.requestPermission(PermissionItem.FILE_ACCESS)
+            }
+            return
+        }
+        mock.update { it.copy(incomingGpx = false) }
+        ui = ui.copy(reading = true, askedFileForImport = false, card = null, menuOpen = false)
+        scope.launch {
+            delay(ROUTING_MS)
+            ui = ui.copy(reading = false)
+            val f = s.importFailure
+            if (f != null && f != ImportFailure.WRITE) {
+                mock.showDialog(GlobalDialog.Failure(Msg.Import.failed(importReason(f))))
+            } else {
+                ui = ui.copy(dialog = MapDialog.ImportName(ui.importSample % SampleData.importableGpx.size))
+            }
+        }
+    }
+
+    private fun importReason(f: ImportFailure): String =
+        when (f) {
+            ImportFailure.TOO_LARGE -> Msg.Import.Reason.TOO_LARGE
+            ImportFailure.INVALID -> Msg.Import.Reason.INVALID
+            ImportFailure.TOO_FEW_POINTS -> Msg.Import.Reason.TOO_FEW_POINTS
+            ImportFailure.UNREADABLE -> Msg.Import.Reason.UNREADABLE
+            ImportFailure.WRITE -> Labels.SampleReason.STORAGE_FULL
+        }
+
+    fun importName(sample: Int): String {
+        val g = SampleData.importableGpx[sample]
+        return g.gpxName ?: g.fileName.substringBeforeLast('.')
+    }
+
+    fun confirmImport(
+        sample: Int,
+        name: String,
+    ) {
+        if (s.isDuplicateName(name)) {
+            mock.showMessage(Msg.Common.duplicateName)
+            ui = ui.copy(dialog = MapDialog.ImportName(sample, error = true, name = name))
+            return
+        }
+        ui = ui.copy(dialog = null, importSample = sample + 1)
+        if (s.importFailure == ImportFailure.WRITE) {
+            mock.showDialog(GlobalDialog.Failure(Msg.Import.failed(Labels.SampleReason.STORAGE_FULL)))
+            return
+        }
+        setFollowing(false)
+        mock.addImported(SampleData.importableGpx[sample].record, name)
+    }
+
+    /** 開啟或匯入的路線: 地圖框住它並結束跟隨 (PES §6.2). */
+    fun handleFrameRequest() {
+        val id = s.frameRequestPathId ?: return
+        mock.update { it.copy(frameRequestPathId = null) }
+        setFollowing(false)
+        ui = ui.copy(card = null, hidden = false)
+        framePath(id)
+    }
+
+    // 返回鍵 (PES 表 11-5).
+
+    val backEnabled: Boolean get() = ui.mode != MapMode.MAP || ui.card != null || ui.hidden
+
+    fun onBack() {
+        when (ui.mode) {
+            MapMode.MAP ->
+                when {
+                    ui.card != null -> collapseCard()
+                    ui.hidden -> ui = ui.copy(hidden = false)
+                }
+            MapMode.EDIT ->
+                when {
+                    ui.busy -> stopRouting()
+                    ui.moving != null -> onCancelMove()
+                    else -> onEditCancel()
+                }
+            MapMode.MEASURE ->
+                when {
+                    ui.busy -> stopRouting()
+                    ui.moving != null -> onCancelMove()
+                    else -> endMeasure()
+                }
+            MapMode.IDENTIFY -> if (ui.symbol != null) closeSymbol() else exitIdentify()
+        }
+    }
+
+    companion object {
+        private var counter = 0
+
+        fun newId(): String = "added-${System.currentTimeMillis()}-${counter++}"
+    }
+}
+
+/** 卡片開啟後的移動目標: [points] 要落在可見區域的中央; [mpd] 為 null 時改以框住全部的點決定比例. */
+internal class FocusReq(
+    val card: MapCard,
+    val points: List<MapPoint>,
+    val mpd: Double?,
+)
+
+/** 地圖座標換算為相對於地圖元件中央的 dp (不需畫面像素的簡化投影). */
+internal class MapProjectionLite(
+    private val c: MapCamera,
+) {
+    fun screenDp(p: MapPoint): Pair<Double, Double> {
+        val dx = (p.x - c.center.x) / c.metersPerDp
+        val dy = -(p.y - c.center.y) / c.metersPerDp
+        val b = Math.toRadians(c.bearingDeg.toDouble())
+        return (dx * cos(b) + dy * sin(b)) to (-dx * sin(b) + dy * cos(b))
+    }
+}
+
+/** 規劃草稿與情境的範例內容. */
+internal object SampleDrafts {
+    /** 未儲存的新規劃: 由小風口沿台14甲線到合歡東峰登山口, 再上合歡東峰. */
+    val newPlanDraft: PlanDoc by lazy {
+        PlanDoc.routed(listOf(MapPoint(3700.0, 2400.0), MapPoint(4000.0, 2250.0), MapPoint(4750.0, 2900.0)))
+    }
+}
