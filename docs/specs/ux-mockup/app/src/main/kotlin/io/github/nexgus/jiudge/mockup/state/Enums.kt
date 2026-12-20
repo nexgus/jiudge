@@ -148,6 +148,7 @@ enum class FailureKind(
     OPEN("無法開啟"),
     EXPORT("匯出失敗 (匯出 GPX, 分享 GPX, 存成圖片)"),
     STATS("統計計算失敗"),
+    PLACE_WRITE("地點寫入失敗 (剖面圖上加入, 改名, 移除地點)"),
     VIDEO("影片製作失敗"),
     MAP_UPDATE("地圖更新失敗"),
 }

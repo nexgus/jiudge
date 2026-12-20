@@ -250,7 +250,7 @@ fun MapScreen(args: Map<String, String>) {
         val sheetSize = Modifier.onSizeChanged { sheetPx = it.height }
         val rightModifier = Modifier.onSizeChanged { rightKeysPx = it.height }
 
-        // 座標卡, 地點卡與由路線清單開啟的路線卡: 把對象移到卡片上方 (landscape 為卡片右方), banner 與左上按鍵以外的可見區域中央.
+        // 座標卡, 地點卡, 由路線清單開啟的路線卡, 以及開啟或匯入路線後的路線卡: 把對象移到卡片上方 (landscape 為卡片右方), banner 與左上按鍵以外的可見區域中央.
         val focus = logic.focusState.value
         LaunchedEffect(focus, ui.card, sheetPx, barPx, bannerBottomPx, leftBottomPx, landscape, maxWidth, maxHeight) {
             val req = focus ?: return@LaunchedEffect
@@ -262,7 +262,8 @@ fun MapScreen(args: Map<String, String>) {
             val w = maxWidth.value
             val top = maxOf(bannerBottomDp, if (landscape) 0f else leftBottomDp) + 8f
             if (!landscape) {
-                logic.applyFocus(req, 0f, top, w, h - barDp - sheetPx / px - 8f)
+                // 右下角的按鍵直排在卡片上方, 寬約 72 dp; 對象避開這一欄, 不被按鍵蓋住.
+                logic.applyFocus(req, 8f, top, w - 72f, h - barDp - sheetPx / px - 8f)
             } else {
                 val left = 56f + minOf(CARD_MAX_WIDTH.value, w - 56f) + 8f
                 val right = w - 56f

@@ -57,6 +57,20 @@ object Labels {
     /** 統計畫面 (PES §11.6). */
     object Stats {
         const val SAVE_IMAGE = "存成圖片"
+
+        /** 剖面圖橫軸的分段按鍵 (PES §8.3). */
+        const val AXIS_DISTANCE = "距離"
+        const val AXIS_TIME = "時間"
+
+        /** 游標資訊的按鍵 (PES §8.4, 表 11-9), 文字按鍵, 不加圖示. */
+        const val ADD_PLACE = "加入地點"
+        const val RENAME_PLACE = "改名"
+        const val REMOVE_PLACE = "移除"
+
+        /** 統計畫面 "更多" 選單的項目, 以及它開啟的對話框 (PES §8.4, 表 11-9). */
+        const val REMOVED_PLACES = "已移除的地點"
+        const val RESTORE_PLACE = "恢復"
+        const val CLOSE = "關閉"
         const val GROUP_DISTANCE = "距離與高程"
         const val GROUP_TIME = "時間"
         const val GROUP_SPEED = "速度"
@@ -104,6 +118,12 @@ object Labels {
         const val CLOSE = "關閉"
         const val MORE = "更多"
         const val CLOSE_CURSOR = "關閉游標"
+
+        /** 剖面圖橫軸的分段按鍵 (UX 表 8-1). */
+        const val PROFILE_AXIS = "剖面圖的橫軸"
+
+        /** 剖面圖上的地點標記, 代入地點的名稱 (UX 表 8-1). */
+        fun placeMarker(name: String) = "地點, $name"
         const val RECORDING_STATUS = "錄製狀態, 點選開啟錄製面板"
         const val BADGE_RECORDING = "錄製中"
         const val BADGE_PAUSED = "已暫停"

@@ -111,6 +111,15 @@ object SampleData {
                 }
                 out += PathPoint(p.x, p.y, FakeMap.elevation(p), t)
             }
+            // 休息期間每分鐘記錄一點, 位置只有定位誤差的晃動, 使時間橫軸上停留不動的期間呈水平 (PES §8.3).
+            val rest = out.lastOrNull()
+            if (rest != null && leg.restMin > 0) {
+                for (k in 1 until leg.restMin) {
+                    val x = rest.x + 0.4 * sin(k * 1.3 + seed)
+                    val y = rest.y + 0.4 * sin(k * 0.9 + seed * 2)
+                    out += PathPoint(x, y, FakeMap.elevation(x, y), t + k * 60_000L)
+                }
+            }
             t += leg.restMin * 60_000L
         }
         return out
@@ -161,11 +170,18 @@ object SampleData {
         prefix: String,
         part: List<PathPoint>,
         vararg spec: Pair<Double, String>,
-    ): List<SamplePhoto> =
-        spec.mapIndexed { i, (f, subject) ->
-            val p = part[(part.lastIndex * f).toInt()]
+    ): List<SamplePhoto> {
+        // 以不含休息期間的點挑選位置, 使照片的位置不受休息期間記錄的點影響.
+        val moving = ArrayList<PathPoint>()
+        for (p in part) {
+            val last = moving.lastOrNull()
+            if (last == null || hypot(p.x - last.x, p.y - last.y) >= 1.5) moving += p
+        }
+        return spec.mapIndexed { i, (f, subject) ->
+            val p = moving[(moving.lastIndex * f).toInt()]
             SamplePhoto("$prefix-p$i", p.time!! + 20_000L, p.p, subject, (i * 67f + 140f) % 360f)
         }
+    }
 
     private val northPeakOutAndBack =
         walk(at(2026, 12, 14, 6, 40), 1, Leg(seg("t1"), restMin = 25), Leg(seg("t1", reversed = true)))
@@ -246,6 +262,18 @@ object SampleData {
                 importedAt = at(2026, 12, 2, 21, 14),
             ),
             track("trk-continuing", "合歡群峰三日行", listOf(threeDayDay1)),
+        )
+
+    /** 總時間為零的錄製軌跡 id (匯入的檔案, 各點的時間相同). 不在 [tracks] 之中, 由統計畫面的情境以 MockState.addedPaths 加入. */
+    const val ZERO_TIME_TRACK_ID = "trk-zero-time"
+
+    val zeroTimeTrack: PathRecord =
+        track(
+            ZERO_TIME_TRACK_ID,
+            "朋友分享的石門山軌跡",
+            listOf(densify(seg("t3"), 15.0).map { PathPoint(it.x, it.y, FakeMap.elevation(it), at(2025, 9, 6, 10, 0)) }),
+            imported = true,
+            importedAt = at(2026, 12, 5, 20, 30),
         )
 
     /** 接續錄製中的錄製軌跡 (錄製狀態為接續錄製時, 清單中註明 "錄製中"). */
@@ -332,6 +360,43 @@ object SampleData {
 
     /** 本次錄製的開始時刻 (新錄製), 結束錄製時名稱欄預填 `YYYY-MM-DD_HHMMSS`. */
     val liveRecordingStart: Long = liveNewPart.first().time!!
+
+    /** 路線上離 [fraction] (0 至 1, 沿全程距離) 最近的一點, 作為自行加入的地點. */
+    private fun customAlong(
+        path: PathRecord,
+        fraction: Double,
+        id: Int,
+        name: String,
+    ): CustomPlace {
+        val route = ProfilePlaces.routePoints(path.parts)
+        val target = route.last().dist * fraction
+        val p = route.minBy { abs(it.dist - target) }
+        return CustomPlace(id, name, MapPoint(p.x, p.y), p.dist)
+    }
+
+    private fun placeOf(name: String): Place = places.first { it.name == name }
+
+    /**
+     * 統計畫面情境用的地點增減 (PES §8.4), 依路線 id: 原路來回的錄製軌跡有兩個自行加入的地點 (其一名稱超過 8 字)
+     * 與一個移除的自動標示的地點; 另有編輯中的規劃路線與接續錄製中的錄製軌跡各一個自行加入的地點.
+     */
+    val sampleEdits: Map<String, PlaceEdits> by lazy {
+        fun path(id: String) = (tracks + plans).first { it.id == id }
+        mapOf(
+            OUT_AND_BACK_TRACK_ID to
+                PlaceEdits(
+                    custom =
+                        listOf(
+                            customAlong(path(OUT_AND_BACK_TRACK_ID), 0.3, 1, "岩壁下的休息點"),
+                            customAlong(path(OUT_AND_BACK_TRACK_ID), 0.78, 2, "北峰山屋預定地營區"),
+                        ),
+                    removedAuto = setOf(ProfilePlaces.placeKey(placeOf("北峰水源"))),
+                    nextId = 3,
+                ),
+            "pln-shimen-main" to PlaceEdits(custom = listOf(customAlong(path("pln-shimen-main"), 0.5, 1, "午餐點")), nextId = 2),
+            CONTINUING_TRACK_ID to PlaceEdits(custom = listOf(customAlong(path(CONTINUING_TRACK_ID), 0.4, 1, "第一晚紮營地")), nextId = 2),
+        )
+    }
 
     /** 全部範例路線, 錄製軌跡在前. */
     val paths: List<PathRecord> = tracks + plans

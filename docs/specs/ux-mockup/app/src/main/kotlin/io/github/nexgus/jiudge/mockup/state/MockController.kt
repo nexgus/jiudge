@@ -305,7 +305,7 @@ class MockController private constructor(
      * 開啟一條路線 (檔案管理畫面點選一列, PES §6.2, §6.3):
      * - 接續錄製中的錄製軌跡不開啟, 顯示訊息, 停留在檔案管理畫面.
      * - "無法開啟" 的模擬開啟時, 以對話框顯示, 停留在檔案管理畫面.
-     * - 否則成為已開啟 (已開啟者不改變上下順序), 設定 [MockState.frameRequestPathId] 請地圖畫面框住它並結束跟隨,
+     * - 否則成為已開啟 (已開啟者不改變上下順序), 設定 [MockState.frameRequestPathId] 請地圖畫面顯示它的路線卡, 框住它並結束跟隨,
      *   回到地圖畫面; 第一次開啟路線而坡度開關關閉時顯示坡度提示 (只出現一次).
      */
     fun openPath(id: String) {
@@ -324,7 +324,7 @@ class MockController private constructor(
 
     /**
      * 匯入完成 (檔案管理畫面的 "匯入 GPX", 或其他 App 開啟的 GPX 檔, PES 表 6-1 的步驟 3):
-     * 以 [name] 加入 [record] 為新的路線, 成為已開啟, 地圖框住它並結束跟隨, 回到地圖畫面, 顯示已匯入的訊息.
+     * 以 [name] 加入 [record] 為新的路線, 成為已開啟, 地圖顯示它的路線卡, 框住它並結束跟隨, 回到地圖畫面, 顯示已匯入的訊息.
      * 名稱對話框, 名稱重複與匯入失敗 (MockState.importFailure) 由呼叫端先行處理.
      * 回傳新路線的 id.
      */

@@ -530,6 +530,18 @@ object Msg {
 
         /** 對話框: 計算失敗. */
         fun calcFailed(reason: String) = DialogText(title = "無法計算統計資料", body = reason, confirm = "確定")
+
+        /** 對話框: 加入地點 (PES §8.4). */
+        val addPlace = DialogText(title = "加入地點", field = "名稱", confirm = "加入", dismiss = "取消")
+
+        /** 對話框: 地點改名 (PES §8.4). */
+        val renamePlace = DialogText(title = "地點改名", field = "名稱", confirm = "確定", dismiss = "取消")
+
+        /** 限時: 已移除地點, 附 "復原" 鍵 (PES §8.4). */
+        fun placeRemoved(name: String) = Snack("已移除「$name」。", action = "復原")
+
+        /** 對話框: 地點寫入失敗. */
+        fun placeWriteFailed(reason: String) = DialogText(title = "無法儲存地點", body = reason, confirm = "確定")
     }
 
     /** 功能: 錄製. */

@@ -942,13 +942,23 @@ internal class MapLogic(
         mock.addImported(SampleData.importableGpx[sample].record, name)
     }
 
-    /** 開啟或匯入的路線: 地圖框住它並結束跟隨 (PES §6.2). */
+    /**
+     * 開啟或匯入的路線: 結束跟隨, 顯示該路線的路線卡, 地圖把路線框在卡片以外的可見區域 (PES §6.2).
+     * 地圖不在地圖狀態時不顯示卡片, 只框住路線.
+     */
     fun handleFrameRequest() {
         val id = s.frameRequestPathId ?: return
         mock.update { it.copy(frameRequestPathId = null) }
         setFollowing(false)
-        ui = ui.copy(card = null, hidden = false)
-        framePath(id)
+        val path = s.path(id)
+        if (ui.mode != MapMode.MAP || path == null) {
+            ui = ui.copy(card = null, hidden = false)
+            framePath(id)
+            return
+        }
+        val card = MapCard.Route(id, false)
+        ui = ui.copy(card = card, hidden = false, pin = null, pinLabel = null)
+        focusState.value = FocusReq(card, path.allPoints.map { p -> p.p }, null)
     }
 
     // 返回鍵 (PES 表 11-5).

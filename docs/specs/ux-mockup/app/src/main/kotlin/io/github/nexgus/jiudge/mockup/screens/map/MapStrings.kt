@@ -60,7 +60,7 @@ internal object MapStrings {
     const val CLOSE = "關閉"
 
     /** "關於" 對話框的內容 (PES §11.4). 版本與衛星影像的來源為空殼的範例, PES 未規定其值. */
-    const val APP_VERSION = "0.1"
+    const val APP_VERSION = "0.2"
     const val SOURCE_MAP = "地圖資料：OpenStreetMap 貢獻者、RudyMap、BRouter"
     const val SOURCE_IMAGERY = "衛星影像：待定"
 }

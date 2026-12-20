@@ -4,6 +4,7 @@ import io.github.nexgus.jiudge.mockup.data.PathKind
 import io.github.nexgus.jiudge.mockup.data.PathPoint
 import io.github.nexgus.jiudge.mockup.data.PathRecord
 import io.github.nexgus.jiudge.mockup.data.PathStats
+import io.github.nexgus.jiudge.mockup.data.PlaceEdits
 import io.github.nexgus.jiudge.mockup.data.SampleData
 import io.github.nexgus.jiudge.mockup.data.SamplePhoto
 import java.io.Serializable
@@ -153,6 +154,12 @@ data class MockState(
     val addedPaths: List<PathRecord> = emptyList(),
     /** 已從軌跡移除的照片. */
     val removedPhotoIds: Set<String> = emptySet(),
+    // 統計畫面 (PES §8.3, §8.4).
+
+    /** 剖面圖的橫軸為時間; Jiudge 記住最後選擇的橫軸, 預設為距離 (PES §8.3). 空殼只在 App 執行期間記住. */
+    val profileAxisTime: Boolean = false,
+    /** 剖面圖上地點的增減, 依路線 id; 空殼只在 App 執行期間保存 (PES §8.4). */
+    val placeEdits: Map<String, PlaceEdits> = emptyMap(),
     // 使用者設定, Jiudge 記住其值 (PES §4.3, §7, §9.8, §11.2, §11.5).
 
     /** 坡度開關. */

@@ -22,10 +22,12 @@ import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.text.Format
 import io.github.nexgus.jiudge.mockup.theme.Jiudge
 import io.github.nexgus.jiudge.mockup.theme.SlopeGrade
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /** 疊圖上以 [Sym] 繪製的圖示 (取自 composition, 於 Canvas 內繪製). */
 internal class OverlayIcons(
@@ -468,11 +470,17 @@ internal class OverlayPainter(
         }
         val heading = loc.headingDeg
         if (heading != null) {
-            val radius = dp(40f)
-            val brush = Brush.radialGradient(listOf(tint.copy(alpha = 0.3f), tint.copy(alpha = 0f)), c, radius)
+            val radius = dp(48f)
+            val brush = Brush.radialGradient(listOf(tint.copy(alpha = 0.6f), tint.copy(alpha = 0.15f)), c, radius)
             // drawArc 的 0 度朝右, 順時針為正; 方位角 0 度朝上.
             val start = heading - bearingDeg - 90f - 30f
             scope.drawArc(brush, start, 60f, true, Offset(c.x - radius, c.y - radius), Size(2 * radius, 2 * radius))
+            // 兩側的邊線使扇形在淺色的地圖上仍有清楚的輪廓.
+            for (a in listOf(start, start + 60f)) {
+                val rad = Math.toRadians(a.toDouble())
+                val end = c + Offset((cos(rad) * radius).toFloat(), (sin(rad) * radius).toFloat())
+                scope.drawLine(tint.copy(alpha = 0.7f), c, end, strokeWidth = dp(1.5f), cap = StrokeCap.Round)
+            }
         }
         // M3 高度等級 1 的陰影.
         val shadowR = dp(13f)
