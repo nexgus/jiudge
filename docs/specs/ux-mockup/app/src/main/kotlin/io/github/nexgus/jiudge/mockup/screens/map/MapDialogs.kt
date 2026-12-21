@@ -100,7 +100,7 @@ internal fun SettingsDialog(
     )
 }
 
-/** "關於" 對話框 (PES §11.4): 版本, 地圖版本, 地圖資料與衛星影像的來源. */
+/** "關於" 對話框 (PES §11.4): 版本, 地圖版本, 地圖資料與地圖樣式的來源. */
 @Composable
 internal fun AboutDialog(
     s: MockState,
@@ -114,7 +114,7 @@ internal fun AboutDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AboutRow(m.ABOUT_VERSION, MapStrings.APP_VERSION)
                 AboutRow(m.ABOUT_MAP_VERSION, if (s.mapVersionReadable) MapUpdateSample.CURRENT_VERSION else Format.NONE)
-                AboutRow(m.ABOUT_SOURCES, "${MapStrings.SOURCE_MAP}\n${MapStrings.SOURCE_IMAGERY}")
+                AboutRow(m.ABOUT_SOURCES, "${MapStrings.SOURCE_MAP}\n${MapStrings.SOURCE_STYLE}")
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text(m.ABOUT_CLOSE, style = Jiudge.type.button) } },

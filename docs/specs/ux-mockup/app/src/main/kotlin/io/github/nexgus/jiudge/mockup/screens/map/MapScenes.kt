@@ -247,6 +247,9 @@ val mapScenes: List<Scene> =
         sc("map-unsaved-plan", "未儲存的規劃 (新規劃)") { it.copy(planDraftPending = true) },
         sc("map-unsaved-plan-existing", "未儲存的規劃 (編輯既有規劃路線)") { it.copy(planDraftPending = true, planDraftOriginalId = "pln-shimen-main") },
         sc("map-unsaved-both", "未儲存的錄製與規劃 (依序顯示)") { it.copy(recording = RecordingPhase.UNSAVED, planDraftPending = true) },
+        sc("map-plan-draft-unreadable", "規劃草稿無法讀取 (限時訊息, 不顯示未儲存的規劃對話框)") { it.copy(planDraftUnreadable = true) },
+        // 底圖或地圖樣式無法讀取.
+        sc("map-data-unreadable", "底圖或地圖樣式在使用中無法讀取 (對話框)") { it.copy(mapDataUnreadable = true) },
         // 橫式.
         sc("map-landscape-card", "橫式: 路線卡", mapOf("frame" to "all", "card" to "route", "path" to SampleData.PHOTO_TRACK_ID)) {
             it.copy(orientation = OrientationSetting.LANDSCAPE, openedPathIds = threeRoutes)

@@ -44,6 +44,8 @@ data class MockState(
     val demAvailable: Boolean = true,
     /** 路網資料可讀取. false 時不能進入規劃路線的編輯或量測 (PES §5.1). */
     val routingDataReadable: Boolean = true,
+    /** 底圖或地圖樣式在使用中無法讀取. 地圖畫面顯示對話框後設回 false (PES §3.1). */
+    val mapDataUnreadable: Boolean = false,
     /** 讀得到地圖版本 (地圖更新對話框的首行, PES 表 11-9). */
     val mapVersionReadable: Boolean = true,
     /** 地點索引 (PES §4.5). */
@@ -66,8 +68,6 @@ data class MockState(
     val videoPercent: Int = 35,
     /** 製作中的錄製軌跡. */
     val videoPathId: String? = null,
-    /** 有網路連線 (製作影片需要網路). */
-    val networkAvailable: Boolean = true,
     // 定位 (PES §4.2).
 
     /** 最近一次定位的來源. 實際顯示的狀態見 [effectiveFix]. */
@@ -138,6 +138,8 @@ data class MockState(
      * 處理後設回 false. 同時有未儲存的錄製時, 先顯示未儲存的錄製的對話框.
      */
     val planDraftPending: Boolean = false,
+    /** 上次未儲存的規劃草稿無法讀取. 地圖畫面進入時以限時訊息告知, 不顯示 "未儲存的規劃" 對話框, 處理後設回 false (PES §5.2). */
+    val planDraftUnreadable: Boolean = false,
     /** 草稿所編輯的既有規劃路線; 新規劃為 null. "放棄" 時該規劃路線以原內容恢復為已開啟. */
     val planDraftOriginalId: String? = null,
     // 範例資料與工作階段.

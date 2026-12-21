@@ -59,8 +59,8 @@ internal object MapStrings {
     /** "設定" 與 "導引" 對話框沒有規定按鍵, 以 UX 表 8-1 的關閉鍵名稱關閉. */
     const val CLOSE = "關閉"
 
-    /** "關於" 對話框的內容 (PES §11.4). 版本與衛星影像的來源為空殼的範例, PES 未規定其值. */
-    const val APP_VERSION = "0.2"
+    /** "關於" 對話框的內容 (PES §11.4). 版本依 PES §11.9 寫為 "版本號+提交識別碼", 此為範例值. */
+    const val APP_VERSION = "0.11.0+a1b2c3d"
     const val SOURCE_MAP = "地圖資料：OpenStreetMap 貢獻者、RudyMap、BRouter"
-    const val SOURCE_IMAGERY = "衛星影像：待定"
+    const val SOURCE_STYLE = "地圖樣式：OpenAndroMaps 的 Elevate 樣式"
 }

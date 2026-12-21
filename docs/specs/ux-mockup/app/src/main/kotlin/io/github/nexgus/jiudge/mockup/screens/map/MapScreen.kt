@@ -153,12 +153,14 @@ fun MapScreen(args: Map<String, String>) {
                 if (args["busy"] != "1") logic.ui = logic.ui.copy(busy = false, reading = false)
             } else {
                 logic.ui = logic.ui.copy(entryDone = true)
+                logic.handleUnreadable()
                 logic.handleUnsaved()
                 MapArgs.apply(args, logic)
                 if (logic.s.recording.isRecording && logic.ui.mode == MapMode.MAP && args["follow"] != "0") logic.onRecordingStarted()
             }
         }
         LaunchedEffect(s.recording) { if (s.recording == RecordingPhase.UNSAVED) logic.handleUnsaved() }
+        LaunchedEffect(s.mapDataUnreadable, s.planDraftUnreadable) { logic.handleUnreadable() }
         LaunchedEffect(s.planDraftPending) { if (s.planDraftPending) logic.handleUnsaved() }
         LaunchedEffect(ui.dialog, mock.dialog) { logic.showPendingPlan() }
         LaunchedEffect(s.incomingGpx, mock.dialog, ui.dialog, ui.busy, ui.reading, ui.mode, s.fileAccess, ui.searchOpen) { logic.handleIncoming() }

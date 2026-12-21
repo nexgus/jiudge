@@ -828,6 +828,18 @@ internal class MapLogic(
 
     // 未儲存的錄製與規劃 (PES §5.2, §9.4).
 
+    /** 進入地圖畫面時, 底圖或地圖樣式無法讀取以對話框告知, 規劃草稿無法讀取以限時訊息告知 (PES §3.1, §5.2). */
+    fun handleUnreadable() {
+        if (s.mapDataUnreadable) {
+            mock.update { it.copy(mapDataUnreadable = false) }
+            mock.showDialog(GlobalDialog.Failure(Msg.MapData.mapUnreadable))
+        }
+        if (s.planDraftUnreadable) {
+            mock.update { it.copy(planDraftUnreadable = false) }
+            mock.showMessage(Msg.Plan.draftUnreadable)
+        }
+    }
+
     fun handleUnsaved() {
         if (s.recording == RecordingPhase.UNSAVED) {
             val plan = s.planDraftPending

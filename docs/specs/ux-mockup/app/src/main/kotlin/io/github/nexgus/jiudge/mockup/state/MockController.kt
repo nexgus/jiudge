@@ -428,14 +428,10 @@ class MockController private constructor(
     }
 
     /**
-     * "更多" 選單的 "製作影片" (PES §10.4): 沒有網路時顯示訊息; 否則開始製作, 進度顯示於 banner.
+     * "更多" 選單的 "製作影片" (PES §10.4): 開始製作, 進度顯示於 banner.
      * 影片製作失敗的模擬開啟時, 製作到一半失敗並以對話框告知.
      */
     fun startVideo(pathId: String) {
-        if (!state.networkAvailable) {
-            showMessage(Msg.Video.noNetwork)
-            return
-        }
         if (state.videoMaking) return
         val fail = state.failing(FailureKind.VIDEO)
         update { it.copy(videoMaking = true, videoPathId = pathId, videoPercent = 0) }

@@ -279,6 +279,7 @@ private fun PanelContent(mock: MockController) {
             }
             Toggle("高程資料可讀取", s.demAvailable) { on -> set { it.copy(demAvailable = on) } }
             Toggle("路網資料可讀取", s.routingDataReadable) { on -> set { it.copy(routingDataReadable = on) } }
+            Toggle("底圖或地圖樣式在使用中無法讀取 (顯示對話框)", s.mapDataUnreadable) { on -> set { it.copy(mapDataUnreadable = on) } }
             Toggle("讀得到地圖版本", s.mapVersionReadable) { on -> set { it.copy(mapVersionReadable = on) } }
             Choice("地點索引", PlaceIndexState.entries, s.placeIndex, { it.label }) { v -> set { it.copy(placeIndex = v) } }
             Choice("地點索引的百分比", PERCENTS, s.placeIndexPercent, { "$it%" }) { v -> set { it.copy(placeIndexPercent = v) } }
@@ -296,7 +297,6 @@ private fun PanelContent(mock: MockController) {
                 set { it.copy(videoMaking = on, videoPathId = if (on) SampleData.PHOTO_TRACK_ID else null) }
             }
             Choice("製作的百分比", PERCENTS, s.videoPercent, { "$it%" }) { v -> set { it.copy(videoPercent = v) } }
-            Toggle("有網路連線", s.networkAvailable) { on -> set { it.copy(networkAvailable = on) } }
         }
 
         Section("操作失敗的模擬") {
@@ -317,6 +317,7 @@ private fun PanelContent(mock: MockController) {
                 mock.receiveGpx()
             }
             Toggle("有未儲存的規劃草稿 (進入地圖畫面時詢問)", s.planDraftPending) { on -> set { it.copy(planDraftPending = on) } }
+            Toggle("規劃草稿無法讀取 (進入地圖畫面時以限時訊息告知)", s.planDraftUnreadable) { on -> set { it.copy(planDraftUnreadable = on) } }
             ActionButton("照片未能加入 (限時訊息)") {
                 mock.panelOpen = false
                 mock.showMessage(Msg.Photo.notAdded(2, Labels.SampleReason.PHOTO_STORAGE_FULL))

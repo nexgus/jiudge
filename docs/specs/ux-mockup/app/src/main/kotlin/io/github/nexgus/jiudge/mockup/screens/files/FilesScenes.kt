@@ -113,9 +113,6 @@ val filesScenes: List<Scene> =
         Scene("files-import-write-failed", "檔案管理: 匯入失敗, 寫入失敗 (選檔後按 \"匯入\")", filesStack, mapOf("dialog" to "name:0")) {
             it.copy(importFailure = ImportFailure.WRITE)
         },
-        Scene("files-video-no-network", "檔案管理: 製作影片沒有網路 (選單中選 \"製作影片\")", filesStack, mapOf("menu" to SampleData.PHOTO_TRACK_ID)) {
-            it.copy(networkAvailable = false)
-        },
         Scene("files-video-start", "檔案管理: 開始製作影片 (選單中選 \"製作影片\", 進度顯示於地圖上方)", filesStack, mapOf("menu" to SampleData.PHOTO_TRACK_ID)),
         Scene("files-imported-plan-menu", "檔案管理: 匯入的規劃路線的選單", filesStack, mapOf("menu" to IMPORTED_PLAN_ID)) {
             it.copy(fileTabPlans = true)

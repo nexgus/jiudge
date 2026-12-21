@@ -386,6 +386,17 @@ object Msg {
         const val CANCEL_MOVE = "取消移動"
     }
 
+    /** 功能: 地圖資料. */
+    object MapData {
+        /** 對話框: 底圖或地圖樣式在使用中無法讀取. */
+        val mapUnreadable =
+            DialogText(
+                title = "無法讀取地圖",
+                body = "請重新開啟 Jiudge，再依畫面指示重新下載地圖資料。",
+                confirm = "確定",
+            )
+    }
+
     /** 功能: 規劃. */
     object Plan {
         /** 對話框: 放棄未儲存的變更. [DialogText.confirm] "放棄" 為危險操作. */
@@ -397,6 +408,9 @@ object Msg {
 
         /** 限時: 已儲存. */
         fun saved(name: String) = Snack("已儲存「$name」。")
+
+        /** 限時: 規劃草稿無法讀取. */
+        val draftUnreadable = Snack("上次未儲存的規劃無法讀取，已捨棄。")
 
         /** 對話框: 未儲存的規劃. [DialogText.confirm] "繼續編輯" 為主要操作. */
         val unsavedPlan =
@@ -729,9 +743,6 @@ object Msg {
 
     /** 功能: 影片. */
     object Video {
-        /** 限時: 沒有網路連線. */
-        val noNetwork = Snack("製作影片需要網路，請連上網路後再試。")
-
         /** banner: 製作中, 按鍵 "取消". */
         fun making(percent: String) = BannerText("正在製作影片…$percent", "取消")
 
