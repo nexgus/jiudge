@@ -69,7 +69,7 @@ data class RecordingStatusInfo(
     val remaining: String?,
     val offRoute: String?,
 ) {
-    /** 狀態文字 (PES 表 11-9 的錄製的狀態). */
+    /** 狀態文字 (PIS 表 6-3 的錄製的狀態). */
     val statusText: String
         get() =
             when (phase) {

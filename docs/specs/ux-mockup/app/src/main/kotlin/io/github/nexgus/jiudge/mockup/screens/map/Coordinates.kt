@@ -299,7 +299,7 @@ internal object Coordinates {
         return dv + mv / 60 + sv / 3600
     }
 
-    /** 由 [from] 看 [to] 的方位 (八方位, PES 表 11-9 的 {方位}). */
+    /** 由 [from] 看 [to] 的方位 (八方位, PIS 表 6-3 的 {方位}). */
     fun direction(
         from: MapPoint,
         to: MapPoint,

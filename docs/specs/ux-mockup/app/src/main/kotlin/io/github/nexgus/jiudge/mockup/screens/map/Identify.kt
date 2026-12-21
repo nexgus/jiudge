@@ -43,7 +43,7 @@ internal object Identify {
             else -> 100
         }
 
-    /** 搜尋範圍: 畫面上 32 像素換算的地面距離, 限制在 4 m 至 25 m 之間 (PES §4.6). */
+    /** 搜尋範圍: 畫面上 32 像素換算的地面距離, 限制在 4 m 至 25 m 之間 (PIS §5.7). */
     fun radius(
         metersPerDp: Double,
         density: Float,

@@ -131,7 +131,7 @@ class MockController private constructor(
         dialog = null
     }
 
-    /** 顯示限時訊息: 一般 4 秒, 附按鍵者 8 秒 (PES §11.2). [onAction] 為按下按鍵時的處理. */
+    /** 顯示限時訊息: 一般 4 秒, 附按鍵者 8 秒 (PIS §6.9). [onAction] 為按下按鍵時的處理. */
     fun showMessage(
         snack: Snack,
         onAction: (() -> Unit)? = null,
@@ -428,13 +428,14 @@ class MockController private constructor(
     }
 
     /**
-     * "更多" 選單的 "製作影片" (PES §10.4): 開始製作, 進度顯示於 banner.
+     * 開始製作影片 (PES §10.4): 以限時訊息告知, 進度顯示於 banner.
      * 影片製作失敗的模擬開啟時, 製作到一半失敗並以對話框告知.
      */
     fun startVideo(pathId: String) {
         if (state.videoMaking) return
         val fail = state.failing(FailureKind.VIDEO)
         update { it.copy(videoMaking = true, videoPathId = pathId, videoPercent = 0) }
+        showMessage(Msg.Video.started)
         videoJob?.cancel()
         videoJob =
             scope?.launch {
@@ -443,7 +444,7 @@ class MockController private constructor(
                     update { it.copy(videoPercent = p) }
                     if (fail && p >= 60) {
                         update { it.copy(videoMaking = false, videoPathId = null) }
-                        showDialog(GlobalDialog.Failure(Msg.Video.failed(Labels.SampleReason.NETWORK_LOST)))
+                        showDialog(GlobalDialog.Failure(Msg.Video.failed(Labels.SampleReason.STORAGE_FULL)))
                         return@launch
                     }
                     delay(200)

@@ -1,7 +1,7 @@
 package io.github.nexgus.jiudge.mockup.text
 
 /**
- * PES 表 11-9 以外, PES 其他章節規定的按鍵與項目名稱, 以及 UX 規格書表 8-1 的控制項名稱.
+ * PIS 表 6-3 以外, PES 規定的按鍵與項目名稱, 以及 UX 規格書表 8-1 的控制項名稱.
  * 本檔由第一階段擁有, 各畫面只讀取, 不修改.
  */
 object Labels {
@@ -62,12 +62,12 @@ object Labels {
         const val AXIS_DISTANCE = "距離"
         const val AXIS_TIME = "時間"
 
-        /** 游標資訊的按鍵 (PES §8.4, 表 11-9), 文字按鍵, 不加圖示. */
+        /** 游標資訊的按鍵 (PES §8.4, PIS 表 6-3), 文字按鍵, 不加圖示. */
         const val ADD_PLACE = "加入地點"
         const val RENAME_PLACE = "改名"
         const val REMOVE_PLACE = "移除"
 
-        /** 統計畫面 "更多" 選單的項目, 以及它開啟的對話框 (PES §8.4, 表 11-9). */
+        /** 統計畫面 "更多" 選單的項目, 以及它開啟的對話框 (PES §8.4, PIS 表 6-3). */
         const val REMOVED_PLACES = "已移除的地點"
         const val RESTORE_PLACE = "恢復"
         const val CLOSE = "關閉"
@@ -132,6 +132,10 @@ object Labels {
         /** 照片標記, 代入拍攝時刻. */
         fun photoMarker(time: String) = "照片, $time"
 
+        /** "製作影片" 對話框的照片是否選取 (另行朗讀). */
+        const val SELECTED = "已選取"
+        const val UNSELECTED = "未選取"
+
         /** 開關的開啟與關閉狀態 (另行朗讀). */
         const val ON = "開啟"
         const val OFF = "關閉"
@@ -141,7 +145,6 @@ object Labels {
     object SampleReason {
         const val STORAGE_FULL = "儲存空間已滿"
         const val FILE_DAMAGED = "檔案內容已損毀"
-        const val NETWORK_LOST = "網路連線中斷"
         const val PHOTO_STORAGE_FULL = "儲存空間不足"
     }
 }

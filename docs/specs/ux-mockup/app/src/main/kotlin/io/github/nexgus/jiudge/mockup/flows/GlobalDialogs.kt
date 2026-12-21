@@ -48,7 +48,7 @@ sealed interface After : Serializable {
  * 以 MockController.showDialog 顯示. 各畫面自己的對話框 (例如刪除的確認) 由各畫面自行繪製.
  */
 sealed interface GlobalDialog : Serializable {
-    /** 所有檔案存取權的說明 (PES 表 11-9). */
+    /** 所有檔案存取權的說明 (PIS 表 6-3). */
     data class AllFilesExplain(
         val then: After,
     ) : GlobalDialog

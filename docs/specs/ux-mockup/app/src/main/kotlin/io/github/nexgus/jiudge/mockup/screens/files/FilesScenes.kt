@@ -13,6 +13,7 @@ private val filesStack = listOf(Screen.Map, Screen.Files)
 private const val PLAN_ID = "pln-north-west"
 private const val IMPORTED_PLAN_ID = "pln-river-import"
 private const val IMPORTED_TRACK_ID = "trk-imported"
+private const val VIDEO_DIALOG = "video:${SampleData.PHOTO_TRACK_ID}"
 
 /**
  * 檔案管理畫面的情境清單. 代號一律以 "files-" 開頭; 由本檔維護, 登錄處 (scene/SceneRegistry.kt) 自動彙整.
@@ -113,7 +114,17 @@ val filesScenes: List<Scene> =
         Scene("files-import-write-failed", "檔案管理: 匯入失敗, 寫入失敗 (選檔後按 \"匯入\")", filesStack, mapOf("dialog" to "name:0")) {
             it.copy(importFailure = ImportFailure.WRITE)
         },
-        Scene("files-video-start", "檔案管理: 開始製作影片 (選單中選 \"製作影片\", 進度顯示於地圖上方)", filesStack, mapOf("menu" to SampleData.PHOTO_TRACK_ID)),
+        Scene("files-video-start", "檔案管理: 有照片的軌跡 (選單中選 \"製作影片\", 先選擇照片)", filesStack, mapOf("menu" to SampleData.PHOTO_TRACK_ID)),
+        Scene(
+            "files-video-no-photos",
+            "檔案管理: 沒有照片的軌跡 (選單中選 \"製作影片\", 直接開始製作)",
+            filesStack,
+            mapOf("menu" to SampleData.OUT_AND_BACK_TRACK_ID),
+        ),
+        Scene("files-video-photos", "製作影片: 選擇照片 (開啟時全部選取)", filesStack, mapOf("dialog" to VIDEO_DIALOG)),
+        Scene("files-video-photos-some", "製作影片: 選取部分照片", filesStack, mapOf("dialog" to VIDEO_DIALOG, "unselected" to "1,3")),
+        Scene("files-video-photos-none", "製作影片: 沒有選取任何照片", filesStack, mapOf("dialog" to VIDEO_DIALOG, "unselected" to "all")),
+        Scene("files-video-photos-many", "製作影片: 照片很多時 (25 張, 可捲動)", filesStack, mapOf("dialog" to VIDEO_DIALOG, "many" to "1")),
         Scene("files-imported-plan-menu", "檔案管理: 匯入的規劃路線的選單", filesStack, mapOf("menu" to IMPORTED_PLAN_ID)) {
             it.copy(fileTabPlans = true)
         },

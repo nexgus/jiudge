@@ -1,6 +1,6 @@
 package io.github.nexgus.jiudge.mockup.screens.stats
 
-/** 統計畫面用到, 而 Msg 與 Labels 沒有收錄的文字: 游標資訊方塊的項目名稱 (PES §8.2, 表 11-9). */
+/** 統計畫面用到, 而 Msg 與 Labels 沒有收錄的文字: 游標資訊方塊的項目名稱 (PES §8.2, PIS 表 6-3). */
 internal object StatsText {
     const val CURSOR_DISTANCE = "距離"
     const val CURSOR_ELEVATION = "海拔"

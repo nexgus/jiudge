@@ -3,7 +3,7 @@ package io.github.nexgus.jiudge.mockup.text
 import java.io.Serializable
 
 /*
- * PES 表 11-9 的全部訊息文字, 逐則照原文 (含全形標點) 寫成常數, 並以型別標明載體:
+ * PIS 表 6-3 的全部訊息文字, 逐則照原文 (含全形標點) 寫成常數, 並以型別標明載體:
  * [Snack] 為限時訊息, [BannerText] 為 banner, [DialogText] 為對話框, [NotificationText] 為系統通知,
  * 其餘畫面上的文字為 String, 載體寫在各常數的說明中.
  * PES 以 {} 括住的部分以函數參數代入. 本檔由第一階段擁有, 各畫面只讀取, 不修改.
@@ -11,7 +11,7 @@ import java.io.Serializable
  * 系統通知: 空殼 App 不宣告通知權限, 不發出系統通知; [NotificationText] 只為完整列出 PES 的文字.
  */
 
-/** 表 11-9 載體欄的各種載體. */
+/** PIS 表 6-3 載體欄的各種載體. */
 enum class Carrier(
     val label: String,
 ) {
@@ -32,7 +32,7 @@ enum class Carrier(
     BUTTON_BAR("按鍵列"),
 }
 
-/** 限時訊息. 一般顯示 4 秒, 附按鍵 ([action]) 者顯示 8 秒 (PES §11.2). */
+/** 限時訊息. 一般顯示 4 秒, 附按鍵 ([action]) 者顯示 8 秒 (PIS §6.9). */
 data class Snack(
     val text: String,
     val action: String? = null,
@@ -743,6 +743,24 @@ object Msg {
 
     /** 功能: 影片. */
     object Video {
+        /** 對話框: 選擇照片. */
+        const val CHOOSE_TITLE = "製作影片"
+        const val CHOOSE_GUIDE = "選擇要放進影片的照片。"
+        const val SELECT_ALL = "全選"
+        const val SELECT_NONE = "全部不選"
+        const val START = "開始製作"
+        const val CANCEL = "取消"
+
+        /** 對話框: 已選取的張數與影片的預估長度. */
+        fun chosen(
+            count: Int,
+            total: Int,
+            length: String,
+        ) = "已選 $count／$total 張，影片長度約 $length"
+
+        /** 限時: 開始製作. */
+        val started = Snack("已開始製作影片，進度顯示在地圖上方。")
+
         /** banner: 製作中, 按鍵 "取消". */
         fun making(percent: String) = BannerText("正在製作影片…$percent", "取消")
 

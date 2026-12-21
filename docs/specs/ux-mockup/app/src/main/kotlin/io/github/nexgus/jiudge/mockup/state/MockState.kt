@@ -46,7 +46,7 @@ data class MockState(
     val routingDataReadable: Boolean = true,
     /** 底圖或地圖樣式在使用中無法讀取. 地圖畫面顯示對話框後設回 false (PES §3.1). */
     val mapDataUnreadable: Boolean = false,
-    /** 讀得到地圖版本 (地圖更新對話框的首行, PES 表 11-9). */
+    /** 讀得到地圖版本 (地圖更新對話框的首行, PIS 表 6-3). */
     val mapVersionReadable: Boolean = true,
     /** 地點索引 (PES §4.5). */
     val placeIndex: PlaceIndexState = PlaceIndexState.READY,

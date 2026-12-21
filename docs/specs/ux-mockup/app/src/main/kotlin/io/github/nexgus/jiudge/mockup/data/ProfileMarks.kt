@@ -87,7 +87,7 @@ object ProfilePlaces {
     /** 經過後, 路線須離開地點超過此距離, 再回到 [PASS_M] 以內, 才算再次經過 (公尺). */
     const val LEAVE_M = 100.0
 
-    /** 自行加入的地點的類別名稱 (PES 表 11-9). */
+    /** 自行加入的地點的類別名稱 (PIS 表 6-3). */
     const val CATEGORY_CUSTOM = "自行加入"
 
     fun placeKey(p: Place): String = "${p.name}|${p.at.x.toLong()}|${p.at.y.toLong()}"

@@ -39,7 +39,7 @@ import kotlin.math.sin
 /** 路線計算期間的長度 (空殼的模擬). */
 private const val ROUTING_MS = 600L
 
-/** 準心 "落在" 點或路線上的距離: 畫面上 2 mm (PES §5.1), 1 dp 約 0.15875 mm. */
+/** 準心 "落在" 點或路線上的距離: 畫面上 2 mm (PIS §5.3), 1 dp 約 0.15875 mm. */
 private const val SNAP_DP = 2.0 / 0.15875
 
 /** 地圖上標記的點選範圍半徑 (UX §4.10 的 48 dp). */

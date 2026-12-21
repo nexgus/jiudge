@@ -105,6 +105,8 @@ private val SHORT_HEIGHT = 520.dp
  * - "dialog": 開啟中的對話框, 見 [FilesDialog].
  * - "text": 名稱對話框預填的名稱 (取代預設).
  * - "dup": 為 "1" 時名稱對話框以名稱重複的狀態開啟.
+ * - "unselected": "製作影片" 對話框開啟時未選取的照片, 以逗號分隔的順序 (由 0 起), 或 "all".
+ * - "many": 為 "1" 時 "製作影片" 對話框的照片重複為多張, 供檢視捲動.
  * - "hold": 為 "1" 時讀取 GPX 檔的處理中標示不結束.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -256,7 +258,8 @@ fun FilesScreen(
                                                         Msg.Export.exported(mock.exportLocation(p.name, "png"), withShare = true),
                                                     ) { dialogCode = FilesDialog.Share.code }
                                                 }
-                                            MenuAction.MAKE_VIDEO -> mock.startVideo(p.id)
+                                            MenuAction.MAKE_VIDEO ->
+                                                if (p.photos.isEmpty()) mock.startVideo(p.id) else dialogCode = FilesDialog.VideoPhotos(p.id).code
                                             MenuAction.DELETE -> dialogCode = FilesDialog.Delete(p.id).code
                                         }
                                     },
@@ -268,6 +271,28 @@ fun FilesScreen(
                 }
             }
             if (reading) ReadingOverlay()
+            if (dialog is FilesDialog.VideoPhotos) {
+                val own = state.path(dialog.id)?.photos.orEmpty().sortedBy { it.time }
+                val photos = if (args["many"] == "1") (0 until 5).flatMap { n -> own.map { it.copy(id = "${it.id}-$n", time = it.time + n * 60_000L) } }.sortedBy { it.time } else own
+                VideoPhotosView(
+                    photos = photos,
+                    initiallyUnselected =
+                        when (val u = args["unselected"].takeUnless { argsUsed }) {
+                            null -> emptySet()
+                            "all" -> photos.map { it.id }.toSet()
+                            else -> u.split(',').mapNotNull { photos.getOrNull(it.toInt())?.id }.toSet()
+                        },
+                    onStart = {
+                        argsUsed = true
+                        dialogCode = ""
+                        mock.startVideo(dialog.id)
+                    },
+                    onCancel = {
+                        argsUsed = true
+                        dialogCode = ""
+                    },
+                )
+            }
         }
     }
 
@@ -309,6 +334,11 @@ private sealed interface FilesDialog {
         override val code get() = "delete:$id"
     }
 
+    /** "製作影片" 對話框, 由 [VideoPhotosView] 顯示. */
+    data class VideoPhotos(val id: String) : FilesDialog {
+        override val code get() = "video:$id"
+    }
+
     data class Reading(val index: Int) : FilesDialog {
         override val code get() = "reading:$index"
     }
@@ -330,6 +360,7 @@ private sealed interface FilesDialog {
                 "share" -> Share
                 "rename" -> Rename(rest)
                 "delete" -> Delete(rest)
+                "video" -> VideoPhotos(rest)
                 "reading" -> Reading(rest.toIntOrNull() ?: 0)
                 "name" -> ImportName(rest.toIntOrNull() ?: 0)
                 "fail" -> Failure(rest)
@@ -558,7 +589,7 @@ private fun FilesDialogs(
 ) {
     val mock = LocalMock.current
     when (dialog) {
-        FilesDialog.None, is FilesDialog.Reading -> Unit
+        FilesDialog.None, is FilesDialog.Reading, is FilesDialog.VideoPhotos -> Unit
         FilesDialog.Share -> ShareSheetSimDialog(onDismiss = onClose)
         FilesDialog.Picker ->
             AlertDialog(

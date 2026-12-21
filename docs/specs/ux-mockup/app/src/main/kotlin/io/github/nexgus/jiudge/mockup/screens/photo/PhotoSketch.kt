@@ -34,11 +34,12 @@ internal const val SKETCH_LABEL = "示意照片"
 /** 示意圖的長寬比; 一般手機相機照片為 4:3. */
 internal const val SKETCH_ASPECT = 4f / 3f
 
-/** 一張照片的示意圖, 在可用空間內以 4:3 完整顯示, 不裁切. */
+/** 一張照片的示意圖, 在可用空間內以 4:3 完整顯示, 不裁切. [thumbnail] 為縮圖, 不標示文字. */
 @Composable
 internal fun PhotoSketch(
     photo: SamplePhoto,
     modifier: Modifier = Modifier,
+    thumbnail: Boolean = false,
 ) {
     Box(modifier, contentAlignment = Alignment.Center) {
         Box(Modifier.aspectRatio(SKETCH_ASPECT), contentAlignment = Alignment.Center) {
@@ -57,6 +58,7 @@ internal fun PhotoSketch(
                 ridge(w, h, baseline = 0.74f, amplitude = 0.08f, frequency = 3.1f, phase = hue / 31f, color = Color.hsv(hue, 0.45f, 0.46f))
                 ridge(w, h, baseline = 0.88f, amplitude = 0.06f, frequency = 4.3f, phase = hue / 17f, color = Color.hsv(hue, 0.55f, 0.28f))
             }
+            if (thumbnail) return@Box
             Surface(
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.6f),
