@@ -1,6 +1,6 @@
 package io.github.nexgus.jiudge.mockup.screens.map
 
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.ImportedRange
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.data.PathKind
@@ -66,7 +66,7 @@ internal data class PlanDoc(
 
     /** 各部分的點列, 供疊圖, 統計與儲存. 海拔取自高程資料. */
     fun pathParts(): List<List<PathPoint>> =
-        parts.filter { it.wps.isNotEmpty() }.map { part -> partPoints(part).map { PathPoint(it.x, it.y, FakeMap.elevation(it)) } }
+        parts.filter { it.wps.isNotEmpty() }.map { part -> partPoints(part).map { PathPoint(it.x, it.y, AreaMap.elevation(it)) } }
 
     private fun partPoints(part: DocPart): List<MapPoint> {
         if (part.legs.isEmpty()) return part.wps.map { it.at }

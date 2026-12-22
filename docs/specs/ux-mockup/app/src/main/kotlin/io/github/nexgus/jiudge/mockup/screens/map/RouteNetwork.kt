@@ -1,6 +1,7 @@
 package io.github.nexgus.jiudge.mockup.screens.map
 
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
+import io.github.nexgus.jiudge.mockup.data.LineKind
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import java.util.PriorityQueue
 import kotlin.math.hypot
@@ -14,8 +15,8 @@ internal data class NetPos(
 )
 
 /**
- * 空殼的路網 (PES §5.1 的路線計算). 以假地圖的步道 (含路跡不明顯者) 與道路建立, 線與線在相同的頂點相接.
- * 路線取沿路網的最短路徑 (Dijkstra). 底圖沒有艱難路線的標示, 因此不排除任何路段.
+ * 空殼的路網 (PES §5.1 的路線計算). 以地圖的步道與道路建立, 線與線在相同的頂點相接.
+ * 路線取沿路網的最短路徑 (Dijkstra), 不經過艱難路線; 任一端落在艱難路線上時可以經過.
  */
 internal object RouteNetwork {
     /** 準心附近可移入路網的距離 (公尺). 超過時為準心附近沒有步道或道路. */
@@ -25,6 +26,7 @@ internal object RouteNetwork {
         val u: Int,
         val v: Int,
         val len: Double,
+        val hard: Boolean,
     )
 
     private val nodes = ArrayList<MapPoint>()
@@ -42,12 +44,12 @@ internal object RouteNetwork {
                 nodes.lastIndex
             }
         }
-        for (line in FakeMap.trails + FakeMap.roads) {
+        for (line in AreaMap.trails + AreaMap.roads) {
             for (i in 1 until line.points.size) {
                 val a = node(line.points[i - 1])
                 val b = node(line.points[i])
                 if (a == b) continue
-                edges += Edge(a, b, nodes[a].distanceTo(nodes[b]))
+                edges += Edge(a, b, nodes[a].distanceTo(nodes[b]), line.kind == LineKind.TRAIL_HARD)
                 adj[a] += edges.lastIndex
                 adj[b] += edges.lastIndex
             }
@@ -94,6 +96,7 @@ internal object RouteNetwork {
         }
         val ea = edges[a.edge]
         val eb = edges[b.edge]
+        val hardAllowed = ea.hard || eb.hard
         link(src, ea.u, ea.len * a.t)
         link(src, ea.v, ea.len * (1 - a.t))
         link(dst, eb.u, eb.len * b.t)
@@ -110,7 +113,7 @@ internal object RouteNetwork {
             if (d > dist[u]) continue
             if (u == dst) break
             val nb = ArrayList<Pair<Int, Double>>()
-            if (u < n) adj[u].forEach { ei -> nb += (if (edges[ei].u == u) edges[ei].v else edges[ei].u) to edges[ei].len }
+            if (u < n) adj[u].forEach { ei -> if (hardAllowed || !edges[ei].hard) nb += (if (edges[ei].u == u) edges[ei].v else edges[ei].u) to edges[ei].len }
             extra[u]?.let { nb += it }
             for ((v, w) in nb) {
                 val nd = d + w

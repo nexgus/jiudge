@@ -15,7 +15,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.screens.map.MapCamera
 import io.github.nexgus.jiudge.mockup.screens.map.MapProjection
@@ -47,10 +47,10 @@ private const val ZOOM_STEP = 2.0
 /** 地圖的置中與縮放動畫 (UX §3.9). */
 private const val ANIMATION_MS = 300
 
-/** 把中心限制在假地圖的涵蓋範圍之內, 比例限制在 [MapCamera] 的上下限之內. */
+/** 把中心限制在地圖的涵蓋範圍之內, 比例限制在 [MapCamera] 的上下限之內. */
 private fun MapCamera.clamped(): MapCamera =
     copy(
-        center = MapPoint(center.x.coerceIn(FakeMap.COVER_MIN_M, FakeMap.COVER_MAX_M), center.y.coerceIn(FakeMap.COVER_MIN_M, FakeMap.COVER_MAX_M)),
+        center = MapPoint(center.x.coerceIn(AreaMap.COVER_MIN_M, AreaMap.COVER_MAX_M), center.y.coerceIn(AreaMap.COVER_MIN_M, AreaMap.COVER_MAX_M)),
         metersPerDp = metersPerDp.coerceIn(MapCamera.MIN_METERS_PER_DP, MapCamera.MAX_METERS_PER_DP),
     )
 

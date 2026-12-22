@@ -41,6 +41,9 @@ sealed interface After : Serializable {
     data class StartRecording(
         val continueId: String?,
     ) : After
+
+    /** 繼續錄製的權限檢查 (PES §9.3). */
+    data object ResumeRecording : After
 }
 
 /**
@@ -147,6 +150,7 @@ private fun proceed(
         After.None -> Unit
         After.OpenFiles -> mock.navigate(Screen.Files)
         is After.StartRecording -> mock.startRecording(then.continueId)
+        After.ResumeRecording -> mock.resumeRecording()
     }
 }
 
@@ -169,11 +173,12 @@ private fun refuse(
     }
     mock.dismissDialog()
     mock.resetRecordingAsks()
+    val forRecording = then is After.StartRecording || then == After.ResumeRecording
     val snack =
         when (item) {
             PermissionItem.FILE_ACCESS -> Msg.Permission.noFileAccess
-            PermissionItem.PRECISE_LOCATION -> if (then is After.StartRecording) Msg.Permission.noPreciseLocationForRecording else null
-            PermissionItem.BACKGROUND_LOCATION -> if (then is After.StartRecording) Msg.Permission.noBackgroundLocation else null
+            PermissionItem.PRECISE_LOCATION -> if (forRecording) Msg.Permission.noPreciseLocationForRecording else null
+            PermissionItem.BACKGROUND_LOCATION -> if (forRecording) Msg.Permission.noBackgroundLocation else null
             else -> null
         }
     if (snack != null) mock.showMessage(snack)

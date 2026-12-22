@@ -30,11 +30,13 @@ sealed interface Screen : Serializable {
      * 照片檢視畫面.
      *
      * @param pathId 照片所屬的錄製軌跡; 本次錄製為 [CURRENT_RECORDING].
-     * @param index 第幾張 (依拍攝時間排列, 0 起算).
+     * @param photoIds 可檢視的照片, 即所點選的照片標記代表的照片, 依拍攝時間排列.
+     * @param index 起始的照片在 [photoIds] 中的索引.
      */
     data class Photo(
         val pathId: String,
-        val index: Int,
+        val photoIds: List<String>,
+        val index: Int = 0,
     ) : Screen
 
     /** 出發前檢查畫面. */

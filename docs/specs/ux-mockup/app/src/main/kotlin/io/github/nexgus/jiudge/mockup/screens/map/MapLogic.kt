@@ -3,7 +3,7 @@ package io.github.nexgus.jiudge.mockup.screens.map
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.mutableStateOf
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.data.PathKind
 import io.github.nexgus.jiudge.mockup.data.PathRecord
@@ -30,11 +30,18 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.Serializable
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.sin
+
+/** 現在位置距可見地圖的邊緣不足寬度或高度的此倍數時, 視為走近邊緣. */
+private const val EDGE_MARGIN = 0.15
+
+/** 卡片與畫面中央相距不足此長度 (dp) 時, 視為遮住中央的現在位置標記. */
+private const val CENTER_CLEARANCE_DP = 32f
 
 /** 路線計算期間的長度 (空殼的模擬). */
 private const val ROUTING_MS = 600L
@@ -53,6 +60,8 @@ internal class MapLogic(
     val mock: MockController,
     private val uiState: MutableState<MapLocal>,
     private val camState: MutableState<MapCamera?>,
+    /** 卡片開啟後要移到卡片上方可見區域的目標 (PES 表 11-4); 使用者拖曳地圖或卡片變更時失效, 手機旋轉後依新的尺寸重新移動. */
+    val focusState: MutableState<FocusReq?>,
     private val scope: CoroutineScope,
 ) {
     var ui: MapLocal
@@ -70,6 +79,11 @@ internal class MapLogic(
     var heightDp = 800f
     var topOccDp = 80f
     var bottomOccDp = 120f
+
+    /** 下緣的按鍵列, 按鍵列與卡片 (直式), 以及左側的卡片 (橫式) 遮住的長度 (dp). */
+    var barDp = 80f
+    var bottomCoverDp = 80f
+    var leftCoverDp = 0f
     var density = 2.75f
     var animations = true
     var loc: SimFix? = null
@@ -77,9 +91,6 @@ internal class MapLogic(
 
     /** 手勢移動了地圖 (自手勢開始). */
     var gestureMoved = false
-
-    /** 卡片開啟後要移到卡片上方可見區域的目標 (PES 表 11-4); 使用者拖曳地圖或卡片變更時失效. */
-    val focusState = mutableStateOf<FocusReq?>(null)
 
     /** 在此時刻之前的移動不使用動畫 (情境開啟時直接呈現移動後的結果). */
     var focusInstantUntil = 0L
@@ -94,8 +105,11 @@ internal class MapLogic(
         camState.value = c
     }
 
-    /** 以 300 毫秒的動畫移到 [target] (UX §3.9); 系統要求移除動畫時直接移到. */
-    fun animateTo(target: MapCamera) {
+    /** 以 300 毫秒的動畫移到 [target] (UX §3.9); 系統要求移除動畫時直接移到. 有 [pivot] 時, 該點在移動中維持於畫面上的位置. */
+    fun animateTo(
+        target: MapCamera,
+        pivot: MapPoint? = null,
+    ) {
         animJob?.cancel()
         val from = camera
         if (!animations) {
@@ -105,7 +119,12 @@ internal class MapLogic(
         animJob =
             scope.launch {
                 val db = ((target.bearingDeg - from.bearingDeg + 540f) % 360f) - 180f
+                val at = pivot?.let { MapProjectionLite(from).screenDp(it) }
                 animate(0f, 1f, animationSpec = tween(300)) { f, _ ->
+                    if (pivot != null && at != null) {
+                        camState.value = cameraWith(pivot, at.first, at.second, from.bearingDeg + db * f, from.metersPerDp)
+                        return@animate
+                    }
                     camState.value =
                         MapCamera(
                             MapPoint(from.center.x + (target.center.x - from.center.x) * f, from.center.y + (target.center.y - from.center.y) * f),
@@ -170,75 +189,136 @@ internal class MapLogic(
         b: MapPoint,
     ): Double = a.distanceTo(b) / camera.metersPerDp
 
-    // 跟隨 (PES 表 4-2, 表 4-3).
+    // 定位鍵, 錄製時的自動移動與地圖的旋轉.
 
-    private fun setFollowing(on: Boolean) {
-        if (ui.following != on) ui = ui.copy(following = on)
+    /** 使 [p] 位於距地圖元件中央 ([sx], [sy]) dp 處的視角. */
+    private fun cameraWith(
+        p: MapPoint,
+        sx: Double,
+        sy: Double,
+        bearing: Float,
+        mpd: Double = camera.metersPerDp,
+    ): MapCamera {
+        val b = Math.toRadians(bearing.toDouble())
+        return MapCamera(
+            MapPoint(p.x - (sx * cos(b) - sy * sin(b)) * mpd, p.y + (sx * sin(b) + sy * cos(b)) * mpd),
+            mpd,
+            bearing,
+        )
     }
 
-    /** 每秒: 跟隨中, 標記移近畫面邊緣時地圖隨之平移; 行進方向朝上時地圖旋轉. */
-    fun followTick() {
-        val l = loc ?: return
-        if (!ui.following || ui.mode != MapMode.MAP || gestureMoved) return
-        val bearing = if (s.headingUp) (l.travelDeg ?: camera.bearingDeg) else 0f
-        val p = MapProjectionLite(camera)
-        val (sx, sy) = p.screenDp(l.at)
-        val nearEdge = abs(sx) > widthDp * 0.35 || abs(sy) > heightDp * 0.35
-        if (nearEdge || bearing != camera.bearingDeg) {
-            animateTo(camera.copy(center = if (nearEdge) l.at else camera.center, bearingDeg = bearing))
+    /** [p] 與可見地圖 (按鍵列以外) 邊緣的距離不足寬度或高度的 [margin] 倍. [margin] 為 0 時表示 [p] 在畫面外. */
+    private fun beyondEdge(
+        p: MapPoint,
+        margin: Double,
+    ): Boolean {
+        val (sx, sy) = MapProjectionLite(camera).screenDp(p)
+        val h = heightDp - barDp
+        return abs(sx) > widthDp * (0.5 - margin) || sy < -heightDp / 2 + h * margin || sy > heightDp / 2 - barDp - h * margin
+    }
+
+    private fun inView(p: MapPoint): Boolean = !beyondEdge(p, 0.0)
+
+    /** 行進方向朝上時地圖應有的角度; 沒有方向時維持目前的角度. */
+    private fun wantedBearing(l: SimFix): Float = if (s.headingUp) l.travelDeg ?: camera.bearingDeg else 0f
+
+    /** 現在位置位於畫面中央的視角; 中央被卡片遮住時, 改為卡片以外的可見範圍的中央. */
+    private fun centeredOn(l: SimFix): MapCamera {
+        val sx = if (leftCoverDp > widthDp / 2 - CENTER_CLEARANCE_DP) leftCoverDp / 2.0 else 0.0
+        val sy = if (bottomCoverDp > heightDp / 2 - CENTER_CLEARANCE_DP) (topOccDp - bottomCoverDp) / 2.0 else 0.0
+        return cameraWith(l.at, sx, sy, wantedBearing(l))
+    }
+
+    /** 把地圖移到現在位置一次; 尚未取得定位時, 於取得後移動一次. */
+    private fun centerOnLocation() {
+        val l = loc
+        if (l == null) {
+            ui = ui.copy(centerPending = true)
+            return
         }
+        ui = ui.copy(centerPending = false)
+        if (ui.mode != MapMode.MAP) {
+            // 規劃與量測的準心在畫面正中央.
+            centerOn(l.at)
+            return
+        }
+        focusState.value = null
+        moveWatched(centeredOn(l))
     }
 
-    /** 開始跟隨: 地圖置中於現在位置. */
-    private fun startFollowing() {
-        setFollowing(true)
+    /** 移動地圖並記住移動後看得到現在位置, 使該次移動不被視為使用者移動了地圖. */
+    private fun moveWatched(
+        target: MapCamera,
+        pivot: MapPoint? = null,
+        nearEdge: Boolean = false,
+    ) {
+        ui = ui.copy(watch = LocationWatch(target, seen = true, placedNearEdge = nearEdge))
+        animateTo(target, pivot)
+    }
+
+    /**
+     * 每秒: 錄製中看得到現在位置時, 使它一直留在畫面內, 走近邊緣即移回中央. 使用者把地圖移到看不到現在位置之處時, 地圖不自行移動.
+     * 使用者把現在位置放在邊緣附近時 (查看前方), 等它走出畫面才移回. 行進方向朝上時, 看得到現在位置才以它為軸心旋轉地圖.
+     */
+    fun locationTick() {
         val l = loc ?: return
-        val bearing = if (s.headingUp) (l.travelDeg ?: camera.bearingDeg) else 0f
-        animateTo(camera.copy(center = l.at, bearingDeg = bearing))
+        if (ui.mode != MapMode.MAP || gestureMoved || animJob?.isActive == true) return
+        val visible = inView(l.at)
+        val near = beyondEdge(l.at, EDGE_MARGIN)
+        val before = ui.watch
+        val sameView = before != null && before.camera == camera
+        if (sameView && s.recording.isRecording && before.seen && (!visible || (near && !before.placedNearEdge))) {
+            focusState.value = null
+            moveWatched(centeredOn(l))
+            return
+        }
+        val seen = visible || (sameView && s.recording.isRecording && before.seen)
+        val placed = near && (!sameView || before.placedNearEdge)
+        val bearing = wantedBearing(l)
+        if (s.headingUp && visible && bearing != camera.bearingDeg) {
+            val (sx, sy) = MapProjectionLite(camera).screenDp(l.at)
+            moveWatched(cameraWith(l.at, sx, sy, bearing), pivot = l.at, nearEdge = placed)
+            return
+        }
+        val now = LocationWatch(camera, seen, placed)
+        if (now != before) ui = ui.copy(watch = now)
     }
 
-    /** 錄製開始或繼續錄製時 (以及情境指定時) 開始跟隨; 編輯, 量測與符號說明模式中不生效. */
+    /** 開始或繼續錄製: 地圖移到現在位置一次; 規劃, 量測與符號說明中不移動. */
     fun onRecordingStarted() {
-        if (ui.mode == MapMode.MAP) startFollowing()
+        if (ui.mode == MapMode.MAP) centerOnLocation()
     }
 
+    /** 定位鍵: 把現在位置移到畫面中央, 沒有開啟與關閉的狀態. */
     fun onLocationKey() {
         when {
             s.locationPermission == LocationPermission.DENIED -> {
-                ui = ui.copy(followAfterPermission = ui.mode == MapMode.MAP)
+                ui = ui.copy(centerPending = true)
                 mock.requestPermission(PermissionItem.PRECISE_LOCATION)
             }
             !s.locationService -> mock.requestPermission(PermissionItem.LOCATION_SERVICE)
-            ui.mode == MapMode.EDIT || ui.mode == MapMode.MEASURE -> loc?.let { centerOn(it.at) }
-            s.effectiveFix == FixSource.NONE -> {
-                setFollowing(true)
-                mock.showMessage(Msg.Location.locating)
+            else -> {
+                if (s.effectiveFix == FixSource.NONE) mock.showMessage(Msg.Location.locating)
+                centerOnLocation()
             }
-            ui.following -> setFollowing(false)
-            else -> startFollowing()
         }
     }
 
-    /** 授予位置權限或取得第一個定位後: 置中並開始跟隨. */
-    fun onPermissionMaybeGranted() {
-        if (ui.followAfterPermission && s.locationPermission != LocationPermission.DENIED) {
-            ui = ui.copy(followAfterPermission = false)
-            startFollowing()
-        }
-    }
-
-    fun onFirstFix() {
-        if (ui.following && ui.mode == MapMode.MAP) startFollowing()
+    /** 授予位置權限或取得第一個定位後, 完成先前按下定位鍵時未能進行的移動. */
+    fun onLocationAvailable() {
+        if (ui.centerPending && loc != null && ui.mode != MapMode.IDENTIFY) centerOnLocation()
     }
 
     fun onDirectionKey() {
         val up = !s.headingUp
         mock.update { it.copy(headingUp = up) }
-        val l = loc
-        if (!up) {
-            animateTo(camera.copy(bearingDeg = 0f))
-        } else if (ui.following && l?.travelDeg != null) {
-            animateTo(camera.copy(bearingDeg = l.travelDeg))
+        val l = loc?.takeIf { ui.mode == MapMode.MAP && inView(it.at) }
+        val bearing = if (up) l?.travelDeg ?: return else 0f
+        if (l == null) {
+            animateTo(camera.copy(bearingDeg = bearing))
+        } else {
+            val (sx, sy) = MapProjectionLite(camera).screenDp(l.at)
+            moveWatched(cameraWith(l.at, sx, sy, bearing), pivot = l.at, nearEdge = beyondEdge(l.at, EDGE_MARGIN))
         }
     }
 
@@ -248,6 +328,8 @@ internal class MapLogic(
         if (on && !s.demAvailable) mock.showMessage(Msg.MapRoutes.noDemForSlope)
     }
 
+    fun onPhotosKey() = mock.update { it.copy(photosOn = !it.photosOn) }
+
     fun onMileageKey() = mock.update { it.copy(mileageOn = !it.mileageOn) }
 
     // 手勢.
@@ -256,21 +338,12 @@ internal class MapLogic(
         animJob?.cancel()
         focusState.value = null
         gestureMoved = true
+        if (ui.centerPending) ui = ui.copy(centerPending = false)
         camState.value = c
     }
 
     fun onGestureEnd() {
-        if (!gestureMoved) return
         gestureMoved = false
-        if (ui.mode != MapMode.MAP) return
-        val l = loc ?: return
-        val (sx, sy) = MapProjectionLite(camera).screenDp(l.at)
-        val inside = abs(sx) <= widthDp / 2 && abs(sy) <= heightDp / 2
-        if (!inside) {
-            setFollowing(false)
-        } else if (s.recording.isRecording) {
-            setFollowing(true)
-        }
     }
 
     fun onTap(p: MapPoint) {
@@ -282,6 +355,11 @@ internal class MapLogic(
     }
 
     private fun tapMap(p: MapPoint) {
+        // 使用者開啟照片開關才顯示照片標記, 因此先判斷照片標記, 按鍵隱藏時亦同; 剛拍的照片常與現在位置標記重疊.
+        photoAt(p)?.let { (pathId, group) ->
+            mock.navigate(Screen.Photo(pathId, group.photos.map { it.id }))
+            return
+        }
         if (ui.hidden) {
             ui = ui.copy(hidden = false)
             return
@@ -289,10 +367,6 @@ internal class MapLogic(
         val l = loc
         if (l != null && dpBetween(p, l.at) <= HIT_DP) {
             ui = ui.copy(dialog = MapDialog.LocationInfo)
-            return
-        }
-        photoAt(p)?.let { (pathId, index) ->
-            mock.navigate(Screen.Photo(pathId, index))
             return
         }
         val hits = s.openedPaths.filter { r -> r.parts.any { part -> (nearestOnPolyline(p, part.map { it.p })?.second ?: Double.MAX_VALUE) / camera.metersPerDp <= HIT_DP } }
@@ -313,14 +387,16 @@ internal class MapLogic(
         }
     }
 
-    /** 點選處的照片標記: (錄製軌跡, 依拍攝時間排列的索引). */
-    private fun photoAt(p: MapPoint): Pair<String, Int>? {
-        val live = s.livePhotos.sortedBy { it.time }
-        live.forEachIndexed { i, ph -> if (dpBetween(p, ph.at) <= HIT_DP) return Screen.CURRENT_RECORDING to i }
-        for (path in s.openedPaths.reversed()) {
-            path.photos.sortedBy { it.time }.forEachIndexed { i, ph -> if (dpBetween(p, ph.at) <= HIT_DP) return path.id to i }
-        }
-        return null
+    /** 點選處最近的照片標記: (錄製軌跡, 標記代表的照片). */
+    private fun photoAt(p: MapPoint): Pair<String, PhotoGroup>? {
+        if (!s.photosOn) return null
+        val sources = listOf(Screen.CURRENT_RECORDING to s.recordingPhotos) + s.openedPaths.map { it.id to it.photos }
+        return sources
+            .flatMap { (id, photos) -> groupPhotos(photos, camera).map { id to it } }
+            .map { (id, group) -> Triple(id, group, screenGap(p, group.at, camera)) }
+            .filter { it.third <= PHOTO_HIT_DP }
+            .minByOrNull { it.third }
+            ?.let { (id, group, _) -> id to group }
     }
 
     fun onLongPress(p: MapPoint) {
@@ -364,7 +440,7 @@ internal class MapLogic(
     fun openRouteFromList(id: String) {
         val card = MapCard.Route(id, true)
         ui = ui.copy(card = card)
-        setFollowing(false)
+        ui = ui.copy(centerPending = false)
         s.path(id)?.let { focusState.value = FocusReq(card, it.allPoints.map { p -> p.p }, null) }
     }
 
@@ -382,6 +458,8 @@ internal class MapLogic(
     }
 
     fun routeStats(id: String) = mock.navigate(Screen.Stats(StatsTarget.Saved(id), StatsFrom.MAP))
+
+    fun swapPass(id: String) = mock.swapRoutePass(id)
 
     fun toggleCard(card: MapCard) {
         ui = ui.copy(card = if (ui.card == card) null else card, pin = null, pinLabel = null)
@@ -418,7 +496,7 @@ internal class MapLogic(
                 pin = null,
                 pinLabel = null,
                 hidden = false,
-                following = false,
+                centerPending = false,
                 moving = null,
                 menuOpen = false,
             )
@@ -605,21 +683,38 @@ internal class MapLogic(
 
     // 量測 (PES §5.3).
 
+    /** "量測": 以現在位置為第一點. 現在位置附近沒有步道或道路時, 照常進入量測而不放第一點. */
     fun enterMeasure() {
         if (routingUnreadable()) return
         val l = loc
         var d = PlanDoc()
-        if (l != null && s.hasUsableFix) (d.add(l.at, null) as? EditResult.Ok)?.let { d = it.doc }
-        ui = ui.copy(mode = MapMode.MEASURE, measure = d, card = null, pin = null, pinLabel = null, hidden = false, following = false, moving = null)
+        if (l != null && s.hasUsableFix) {
+            when (val r = d.add(l.at, s.routeFailure)) {
+                is EditResult.Ok -> d = r.doc
+                is EditResult.Fail -> mock.showMessage(Msg.Routing.measureStartNoRoad)
+            }
+        }
+        ui = ui.copy(mode = MapMode.MEASURE, measure = d, card = null, pin = null, pinLabel = null, hidden = false, centerPending = false, moving = null)
     }
 
-    /** "量測到此": 以現在位置為第一點, 該處為第二點, 立即計算兩者之間的路線. */
+    /**
+     * "量測到此": 以現在位置為第一點, 該處為第二點, 立即計算兩者之間的路線.
+     * 任一處附近沒有步道或道路時, 不進入量測, 卡片維持顯示.
+     */
     fun measureTo(p: MapPoint) {
         if (routingUnreadable()) return
         val l = loc ?: return
-        var d = PlanDoc()
-        (d.add(l.at, null) as? EditResult.Ok)?.let { d = it.doc }
-        ui = ui.copy(mode = MapMode.MEASURE, measure = d, card = null, pin = null, pinLabel = null, hidden = false, following = false, moving = null)
+        val start = PlanDoc().add(l.at, s.routeFailure)
+        if (start !is EditResult.Ok) {
+            mock.showMessage(Msg.Routing.measureToHereNoRoad)
+            return
+        }
+        if (PlanDoc().add(p, null) !is EditResult.Ok) {
+            mock.showMessage(Msg.Routing.measureToPlaceNoRoad)
+            return
+        }
+        val d = start.doc
+        ui = ui.copy(mode = MapMode.MEASURE, measure = d, card = null, pin = null, pinLabel = null, hidden = false, centerPending = false, moving = null)
         val forced = s.routeFailure
         routing({ d.add(p, forced) }) { setDoc(it) }
     }
@@ -632,7 +727,7 @@ internal class MapLogic(
         if (ui.mode == MapMode.IDENTIFY) {
             exitIdentify()
         } else {
-            ui = ui.copy(mode = MapMode.IDENTIFY, card = null, pin = null, pinLabel = null, following = false, hidden = false, menuOpen = false)
+            ui = ui.copy(mode = MapMode.IDENTIFY, card = null, pin = null, pinLabel = null, centerPending = false, hidden = false, menuOpen = false)
         }
     }
 
@@ -684,7 +779,7 @@ internal class MapLogic(
             if (ui.mode == MapMode.MAP) {
                 val card = MapCard.PlaceCard(hit)
                 focusState.value = FocusReq(card, listOf(hit.point), mpd)
-                ui.copy(searchOpen = false, pin = hit.point, pinLabel = hit.label, card = card, following = false, hidden = false)
+                ui.copy(searchOpen = false, pin = hit.point, pinLabel = hit.label, card = card, centerPending = false, hidden = false)
             } else {
                 animateTo(camera.copy(center = hit.point, metersPerDp = mpd))
                 ui.copy(searchOpen = false, pin = hit.point, pinLabel = hit.label)
@@ -702,9 +797,7 @@ internal class MapLogic(
         ui = ui.copy(dialog = null)
     }
 
-    fun onResume() {
-        mock.update { it.copy(recording = RecordingPhase.RECORDING) }
-    }
+    fun onResume() = mock.resumeRecording()
 
     /** 結束錄製的名稱欄預填: 新錄製為開始的時刻, 接續錄製為原名 (PES §9.3). */
     fun endDefaultName(): String = s.path(s.continuingPathId)?.name ?: Format.recordingDefaultName(SampleData.liveRecordingStart)
@@ -950,18 +1043,18 @@ internal class MapLogic(
             mock.showDialog(GlobalDialog.Failure(Msg.Import.failed(Labels.SampleReason.STORAGE_FULL)))
             return
         }
-        setFollowing(false)
+        ui = ui.copy(centerPending = false)
         mock.addImported(SampleData.importableGpx[sample].record, name)
     }
 
     /**
-     * 開啟或匯入的路線: 結束跟隨, 顯示該路線的路線卡, 地圖把路線框在卡片以外的可見區域 (PES §6.2).
+     * 開啟或匯入的路線: 顯示該路線的路線卡, 地圖把路線框在卡片以外的可見區域 (PES §6.2).
      * 地圖不在地圖狀態時不顯示卡片, 只框住路線.
      */
     fun handleFrameRequest() {
         val id = s.frameRequestPathId ?: return
         mock.update { it.copy(frameRequestPathId = null) }
-        setFollowing(false)
+        ui = ui.copy(centerPending = false)
         val path = s.path(id)
         if (ui.mode != MapMode.MAP || path == null) {
             ui = ui.copy(card = null, hidden = false)
@@ -1012,7 +1105,7 @@ internal class FocusReq(
     val card: MapCard,
     val points: List<MapPoint>,
     val mpd: Double?,
-)
+) : Serializable
 
 /** 地圖座標換算為相對於地圖元件中央的 dp (不需畫面像素的簡化投影). */
 internal class MapProjectionLite(
@@ -1028,8 +1121,8 @@ internal class MapProjectionLite(
 
 /** 規劃草稿與情境的範例內容. */
 internal object SampleDrafts {
-    /** 未儲存的新規劃: 由小風口沿台14甲線到合歡東峰登山口, 再上合歡東峰. */
+    /** 未儲存的新規劃: 由草山戰備道沿燦光寮古道, 再上燦光寮山. */
     val newPlanDraft: PlanDoc by lazy {
-        PlanDoc.routed(listOf(MapPoint(3700.0, 2400.0), MapPoint(4000.0, 2250.0), MapPoint(4750.0, 2900.0)))
+        PlanDoc.routed(listOf(AreaMap.leg("draft").first(), AreaMap.leg("draft").last(), AreaMap.leg("draft", 1).last()))
     }
 }

@@ -42,9 +42,10 @@ const val DISABLED_CONTAINER_ALPHA = 0.12f
  * 地圖上的小型浮動操作按鍵 (UX §4.3, 表 4-1): 外觀 40 dp, 點選範圍 48 dp.
  * 開啟為主要容器色加實心圖示, 關閉為高表面容器色加空心圖示.
  *
- * @param on 開啟樣式 (跟隨中, 行進方向朝上, 坡度或里程開啟, 符號說明模式中).
+ * @param on 開啟樣式 (行進方向朝上, 照片, 里程或坡度開啟, 符號說明模式中).
+ * @param filledWhenOn 開啟時使用實心圖示; 照片的實心圖示為反白, 不易辨認, 因此開啟時仍為空心.
  * @param contentDescription 無障礙名稱 (UX 表 8-1).
- * @param stateDescription 另行朗讀的狀態, 例如 "跟隨中", "開啟".
+ * @param stateDescription 另行朗讀的狀態, 例如 "開啟".
  * @param iconRotation 圖示的旋轉角度 (度); 方向鍵以此指向北方.
  */
 @Composable
@@ -57,6 +58,7 @@ fun MapFab(
     enabled: Boolean = true,
     stateDescription: String? = null,
     iconRotation: Float = 0f,
+    filledWhenOn: Boolean = true,
 ) {
     val cs = MaterialTheme.colorScheme
     val container = if (on) cs.primaryContainer else cs.surfaceContainerHigh
@@ -82,7 +84,7 @@ fun MapFab(
                 icon,
                 contentDescription = null,
                 modifier = Modifier.rotate(iconRotation),
-                filled = on,
+                filled = on && filledWhenOn,
                 tint = if (enabled) content else cs.onSurface.copy(alpha = DISABLED_CONTENT_ALPHA),
             )
         }
@@ -150,7 +152,8 @@ fun BarButton(
                 style = MaterialTheme.typography.labelMedium,
                 color = textColor,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
+                // 手機的字級放大時, 四個字的名稱分為兩行而不截斷 (UX §4.11).
+                maxLines = 2,
             )
         }
     }

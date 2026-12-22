@@ -117,7 +117,7 @@ object ProfileAxes {
         for (rp in route) {
             val t = rp.time ?: continue
             val first = parts[rp.part].firstOrNull()?.time ?: continue
-            val ele = FakeMap.elevation(rp.x, rp.y) ?: continue
+            val ele = AreaMap.elevation(rp.x, rp.y) ?: continue
             val inPart = (t - first).coerceIn(0L, dur[rp.part])
             xs += (offsets[rp.part] + inPart) / 1000.0
             ys += ele

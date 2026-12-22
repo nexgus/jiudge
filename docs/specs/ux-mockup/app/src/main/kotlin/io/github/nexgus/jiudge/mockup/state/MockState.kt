@@ -129,7 +129,7 @@ data class MockState(
     /** 其他 App 以 Jiudge 開啟或分享了 GPX 檔, 尚待地圖畫面處理 (PES §6.4). 地圖畫面處理後設回 false. */
     val incomingGpx: Boolean = false,
     /**
-     * 請地圖畫面框住這條路線並結束跟隨 (開啟, 匯入, 在檔案管理畫面點選已開啟者, PES §6.2).
+     * 請地圖畫面框住這條路線 (開啟, 匯入, 在檔案管理畫面點選已開啟者, PES §6.2).
      * 由 MockController.openPath 與 addImported 設定; 地圖畫面處理後設回 null.
      */
     val frameRequestPathId: String? = null,
@@ -148,6 +148,11 @@ data class MockState(
     val dataset: Dataset = Dataset.NORMAL,
     /** 已開啟的路線, 先開啟者在前, 最後開啟者 (最上層) 在後 (PES §6.2). */
     val openedPathIds: List<String> = emptyList(),
+    /**
+     * 路線 id 對 "切換去回程" 按下的次數; 路線重複經過同一處時, 最上面的是第 (次數 mod 最大次數 + 1) 次經過.
+     * 路線移出地圖後項目移除, 再開啟時回到第 1 次 ([MockController.update] 負責).
+     */
+    val routeSwaps: Map<String, Int> = emptyMap(),
     /** 已刪除的範例路線. */
     val deletedPathIds: Set<String> = emptySet(),
     /** 改名: 路線 id 對新名稱. */
@@ -168,6 +173,8 @@ data class MockState(
     val slopeOn: Boolean = false,
     /** 里程開關. */
     val mileageOn: Boolean = true,
+    /** 照片開關: 地圖上的錄製軌跡顯示照片標記. */
+    val photosOn: Boolean = false,
     /** 地圖方向為行進方向朝上; false 為北方朝上. */
     val headingUp: Boolean = false,
     /** 導引的 "偏離時提醒". */
@@ -244,6 +251,13 @@ data class MockState(
             } else {
                 emptyList()
             }
+
+    /** 錄製中的錄製軌跡的全部照片, 依拍攝時間排列; 接續錄製時包括原錄製軌跡的照片. */
+    val recordingPhotos: List<SamplePhoto>
+        get() = (livePhotos + path(continuingPathId)?.photos.orEmpty()).sortedBy { it.time }
+
+    /** 照片是否可以從軌跡移除: 接續錄製期間, 原錄製軌跡的照片不能移除 (PES §9.9). */
+    fun canRemovePhoto(photo: SamplePhoto): Boolean = path(continuingPathId)?.photos.orEmpty().none { it.id == photo.id }
 
     /** 本次錄製的統計 (距離, 爬升, 經過時間). */
     val liveStats: PathStats?

@@ -65,10 +65,10 @@ enum class RouteLineKind {
     /** 已開啟的錄製軌跡: 軌跡藍, 實線. */
     TRACK,
 
-    /** 已開啟或編輯中的規劃路線: 規劃紫, 長虛線. */
+    /** 已開啟或編輯中的規劃路線: 規劃紫與規劃淡紫相間的長色帶. */
     PLAN,
 
-    /** 量測的路線: 疊圖黑, 短虛線. */
+    /** 量測的路線: 疊圖黑與量測淡灰相間的短色帶. */
     MEASURE,
     ;
 
@@ -79,7 +79,7 @@ enum class RouteLineKind {
 
 /**
  * 路線種類的線段圖例 (UX §4.9 最後一點): 長 24 dp, 以該種類在地圖上的顏色與線型畫出, 加疊圖描邊.
- * 虛線的空隙中不畫任何一層 (UX §5.1 規則 4).
+ * 規劃路線與量測為深淺相間的連續色帶, 描邊連續, 較淺的一色鋪滿整條, 較深的一色分段畫在其上 (UX §5.1 規則 4).
  *
  * @param guided 導引的路線, 下方另畫導引光帶.
  */
@@ -97,6 +97,12 @@ fun RouteKindLegend(
             RouteLineKind.PLAN -> ov.planPurple
             RouteLineKind.MEASURE -> ov.overlayBlack
         }
+    val light =
+        when (kind) {
+            RouteLineKind.PLAN -> ov.planPurpleLight
+            RouteLineKind.MEASURE -> ov.measureGray
+            else -> null
+        }
     Canvas(modifier.size(width = 24.dp, height = 14.dp)) {
         val y = size.height / 2
         val dash =
@@ -108,7 +114,8 @@ fun RouteKindLegend(
         if (guided) {
             drawLine(ov.guideBand, Offset(0f, y), Offset(size.width, y), strokeWidth = 12.dp.toPx())
         }
-        drawLine(ov.stroke, Offset(0f, y), Offset(size.width, y), strokeWidth = 6.dp.toPx(), pathEffect = dash, cap = StrokeCap.Butt)
+        drawLine(ov.stroke, Offset(0f, y), Offset(size.width, y), strokeWidth = 6.dp.toPx(), cap = StrokeCap.Butt)
+        if (light != null) drawLine(light, Offset(0f, y), Offset(size.width, y), strokeWidth = 4.dp.toPx(), cap = StrokeCap.Butt)
         drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 4.dp.toPx(), pathEffect = dash, cap = StrokeCap.Butt)
     }
 }

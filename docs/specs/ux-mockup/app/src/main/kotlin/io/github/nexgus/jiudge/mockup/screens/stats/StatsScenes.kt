@@ -14,11 +14,11 @@ private fun fromFiles(id: String) = listOf(Screen.Map, Screen.Files, Screen.Stat
 
 private fun fromMap(target: StatsTarget) = listOf(Screen.Map, Screen.Stats(target, StatsFrom.MAP))
 
-private const val PLAN_ID = "pln-north-west"
+private const val PLAN_ID = "pln-diaoshan"
 private const val LOOP_TRACK_ID = "trk-loop-paused"
 private const val IMPORTED_TRACK_ID = "trk-imported"
 private const val IMPORTED_PLAN_ID = "pln-river-import"
-private const val EDITING_PLAN_ID = "pln-shimen-main"
+private const val EDITING_PLAN_ID = "pln-nanya"
 
 /** 經過數個不同類別的地點 (登山口, 鞍部, 觀景點, 景點, 遺址, 山頭) 的錄製軌跡. */
 private const val PLACES_TRACK_ID = SampleData.CONTINUING_TRACK_ID
@@ -36,7 +36,7 @@ val statsScenes: List<Scene> =
         Scene("stats-track", "統計: 錄製軌跡 (有照片, 自檔案管理畫面開啟)", fromFiles(SampleData.PHOTO_TRACK_ID)),
         Scene(
             "stats-track-out-and-back",
-            "統計: 原路來回的錄製軌跡 (登山口在起點與終點各標示一次, 觀景點與山頭的名稱重疊)",
+            "統計: 大部分為原路來回的錄製軌跡 (兩個山頭相鄰, 名稱分別放在標記的下方與右側)",
             fromFiles(SampleData.OUT_AND_BACK_TRACK_ID),
         ),
         Scene("stats-track-segments", "統計: 兩個錄製區段的錄製軌跡 (暫停後繼續, 距離橫軸)", fromFiles(LOOP_TRACK_ID)),
@@ -95,18 +95,18 @@ val statsScenes: List<Scene> =
         },
         Scene(
             "stats-places",
-            "統計: 剖面圖上自動標示的地點 (登山口, 鞍部, 觀景點, 景點, 遺址, 山頭; 名稱重疊時只顯示優先者) §8.4",
+            "統計: 剖面圖上自動標示的地點 (觀景點, 景點, 山頭; 名稱重疊時只顯示優先者) §8.4",
             fromFiles(PLACES_TRACK_ID),
         ),
         Scene(
             "stats-places-zoomed",
-            "統計: 放大剖面圖後, 原本被擠掉的名稱顯示 (原路來回的錄製軌跡, 山頭一帶) §8.4",
-            fromFiles(SampleData.OUT_AND_BACK_TRACK_ID),
-            mapOf("zoom" to "0.42-0.58"),
+            "統計: 放大剖面圖後, 原本被擠掉的名稱顯示 (無耳茶壺山一帶) §8.4",
+            fromFiles(PLACES_TRACK_ID),
+            mapOf("zoom" to "0.38-0.58"),
         ),
         Scene(
             "stats-places-edited",
-            "統計: 已有自行加入的地點 (名稱超過 8 字只顯示前 8 字) 與已移除的自動標示的地點 (北峰水源) §8.4",
+            "統計: 已有自行加入的地點 (名稱超過 8 字只顯示前 8 字) 與已移除的自動標示的地點 (南子吝山東峰) §8.4",
             fromFiles(SampleData.OUT_AND_BACK_TRACK_ID),
             state = withEdits,
         ),
@@ -114,13 +114,13 @@ val statsScenes: List<Scene> =
             "stats-place-cursor-auto",
             "統計: 游標在自動標示的地點上 (資訊含名稱與類別, 按鍵為 \"移除\") §8.2, §8.4",
             fromFiles(PLACES_TRACK_ID),
-            mapOf("mark" to "合歡東峰"),
+            mapOf("mark" to "半屏山"),
         ),
         Scene(
             "stats-place-cursor-custom",
             "統計: 游標在自行加入的地點上 (類別為 \"自行加入\", 名稱完整顯示, 按鍵為 \"改名\" 與 \"移除\") §8.2, §8.4",
             fromFiles(SampleData.OUT_AND_BACK_TRACK_ID),
-            mapOf("mark" to "北峰山屋預定地營區"),
+            mapOf("mark" to "南雅漁港旁的集合地點"),
             withEdits,
         ),
         Scene(
@@ -139,8 +139,8 @@ val statsScenes: List<Scene> =
         Scene(
             "stats-place-removed",
             "統計: 移除地點後的限時訊息 (附 \"復原\" 鍵; 移除自動標示的地點時, 該地點的每一處皆移除) §8.4",
-            fromFiles(SampleData.OUT_AND_BACK_TRACK_ID),
-            mapOf("mark" to "北峰觀景點", "do" to "remove"),
+            fromFiles("trk-default-name"),
+            mapOf("mark" to "不厭天下景觀", "do" to "remove"),
         ),
         Scene(
             "stats-place-write-failed",
@@ -168,7 +168,7 @@ val statsScenes: List<Scene> =
             "stats-current-recording-place",
             "統計: 本次錄製, 游標在自動標示的地點上 (\"移除\" 停用) §8.4",
             fromMap(StatsTarget.CurrentRecording),
-            mapOf("mark" to "武嶺"),
+            mapOf("mark" to "半屏山"),
         ) { it.copy(recording = RecordingPhase.RECORDING) },
         Scene(
             "stats-editing-plan-place",
@@ -185,7 +185,7 @@ val statsScenes: List<Scene> =
         ) { withEdits(it).copy(recording = RecordingPhase.RECORDING, continuingPathId = SampleData.CONTINUING_TRACK_ID) },
         Scene(
             "stats-time-axis",
-            "統計: 以時間為橫軸 (錄製軌跡, 山頭停留期間曲線呈水平, 地點標示於經過的時刻) §8.3",
+            "統計: 以時間為橫軸 (錄製軌跡, 停留期間曲線呈水平) §8.3",
             fromFiles(SampleData.PHOTO_TRACK_ID),
             state = timeAxis,
         ),
@@ -199,7 +199,7 @@ val statsScenes: List<Scene> =
             "stats-time-axis-cursor",
             "統計: 以時間為橫軸, 游標在地點上 (資訊含時刻與經過時間) §8.3",
             fromFiles(SampleData.OUT_AND_BACK_TRACK_ID),
-            mapOf("mark" to "合歡北峰"),
+            mapOf("mark" to "南子吝山"),
             timeAxis,
         ),
         Scene(

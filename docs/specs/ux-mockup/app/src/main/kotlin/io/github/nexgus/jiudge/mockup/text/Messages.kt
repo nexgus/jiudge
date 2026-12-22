@@ -89,8 +89,8 @@ object Msg {
         /** 限時: 未取得所有檔案存取權. */
         val noFileAccess = Snack("沒有檔案存取權，無法讀寫規劃路線和錄製軌跡。")
 
-        /** 限時: 開始錄製時未取得精確定位. */
-        val noPreciseLocationForRecording = Snack("沒有定位權限，無法開始錄製。")
+        /** 限時: 開始或繼續錄製時未取得精確定位. */
+        val noPreciseLocationForRecording = Snack("沒有精確定位的權限，無法錄製。")
 
         /** 對話框: 背景定位的說明. */
         val backgroundLocation =
@@ -98,13 +98,13 @@ object Msg {
                 title = "需要在背景使用定位",
                 body =
                     "為了在螢幕關閉或切換到其他 App 時繼續錄製，請把 Jiudge 的定位權限設為『一律允許』。" +
-                        "按『繼續』會開啟系統設定，設定好後回到 Jiudge 即可開始錄製。",
+                        "按『繼續』會開啟系統設定，設定好後回到 Jiudge 即可錄製。",
                 confirm = "繼續",
                 dismiss = "取消",
             )
 
         /** 限時: 未取得背景定位. */
-        val noBackgroundLocation = Snack("定位權限尚未設為『一律允許』，無法開始錄製。")
+        val noBackgroundLocation = Snack("定位權限尚未設為『一律允許』，無法錄製。")
 
         /** 對話框: 電池用量限制的建議. */
         val batteryOptimization =
@@ -360,6 +360,15 @@ object Msg {
     object Routing {
         /** 限時: 準心附近沒有步道或道路. */
         val noRoadNearby = Snack("準心附近沒有步道或道路。")
+
+        /** 限時: 按 "量測" 時, 現在位置附近沒有步道或道路. */
+        val measureStartNoRoad = Snack("現在位置附近沒有步道或道路，請自行選擇起點。")
+
+        /** 限時: 按 "量測到此" 時, 現在位置附近沒有步道或道路. */
+        val measureToHereNoRoad = Snack("現在位置附近沒有步道或道路，無法量測。")
+
+        /** 限時: 按 "量測到此" 時, 該地點附近沒有步道或道路. */
+        val measureToPlaceNoRoad = Snack("這個地點附近沒有步道或道路，無法量測。")
 
         /** 限時: 找不到路線. */
         val notFound = Snack("找不到通往這裡的步道或道路。")
@@ -743,20 +752,24 @@ object Msg {
 
     /** 功能: 影片. */
     object Video {
-        /** 對話框: 選擇照片. */
+        /** 對話框: 設定長度與選擇照片. */
         const val CHOOSE_TITLE = "製作影片"
+        const val LENGTH = "影片長度"
+
+        fun seconds(value: Int) = "$value 秒"
+
         const val CHOOSE_GUIDE = "選擇要放進影片的照片。"
         const val SELECT_ALL = "全選"
         const val SELECT_NONE = "全部不選"
         const val START = "開始製作"
         const val CANCEL = "取消"
 
-        /** 對話框: 已選取的張數與影片的預估長度. */
+        /** 對話框: 已選取的張數與加上照片後的影片全長. */
         fun chosen(
             count: Int,
             total: Int,
             length: String,
-        ) = "已選 $count／$total 張，影片長度約 $length"
+        ) = "已選 $count／$total 張，加上照片後全長 $length"
 
         /** 限時: 開始製作. */
         val started = Snack("已開始製作影片，進度顯示在地圖上方。")
@@ -840,6 +853,7 @@ object Msg {
     object Cards {
         /** 卡片: 路線卡. */
         const val ROUTE_STATS = "統計"
+        const val ROUTE_SWAP = "切換去回程"
         const val ROUTE_GUIDE = "導引"
         const val ROUTE_EDIT = "編輯"
         const val ROUTE_CONTINUE = "接續錄製"

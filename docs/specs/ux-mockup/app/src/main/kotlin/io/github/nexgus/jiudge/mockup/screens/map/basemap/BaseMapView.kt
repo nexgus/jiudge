@@ -19,28 +19,29 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.screens.map.MapCamera
 import io.github.nexgus.jiudge.mockup.screens.map.MapProjection
 
 /**
- * 假地圖.
+ * 底圖.
  *
- * 繪製 [FakeMap] 的地形圖: 依海拔分層的底色, 光源在西北的地形陰影, 主曲線與計曲線 (計曲線標註海拔),
- * 河流, 兩種等級的道路, 實線與虛線兩種步道, 階梯符號與山頭. 縮小時省略次要的等高線與文字;
- * 文字大小不隨縮放改變. 假地圖範圍外為空白 (PES §3.1). 底圖不隨深淺色改變, 依 [MapCamera.bearingDeg] 旋轉.
+ * 繪製 [AreaMap] 的地形圖: 依海拔分層的底色, 光源在西北的地形陰影, 主曲線與計曲線 (計曲線標註海拔),
+ * 海與水域, 河流, 鐵路, 三種等級的道路, 三種線型的步道, 階梯符號, 山頭, 地點與聚落. 縮小時省略次要的等高線與文字;
+ * 文字大小不隨縮放改變. 涵蓋範圍外為空白 (PES §3.1). 底圖不隨深淺色改變, 依 [MapCamera.bearingDeg] 旋轉.
  * 手勢依 PES §4.1, 不以手勢旋轉 (PES §4.3). 路線與標記等疊圖由呼叫端以 [overlay] 繪製, 畫在底圖之上.
  *
  * @param camera 目前的視角; 手勢以 [onCameraChange] 回報新的視角, 由呼叫端保存.
  * @param gesturesEnabled false 時地圖不能移動 (例如符號卡顯示期間, PES §4.6); 單擊仍立即回報, 長按不回報.
- * @param onTap 單擊, 傳入假地圖座標與畫面像素位置; 確認不是雙擊之後才回報.
- * @param onLongPress 長按, 傳入假地圖座標與畫面像素位置.
- * @param onGestureEnd 以手勢移動或縮放地圖之後, 手勢結束時回報 (PES 表 4-3 依此判斷跟隨).
+ * @param onTap 單擊, 傳入地圖座標與畫面像素位置; 確認不是雙擊之後才回報.
+ * @param onLongPress 長按, 傳入地圖座標與畫面像素位置.
+ * @param onGestureEnd 以手勢移動或縮放地圖之後, 手勢結束時回報.
+ * @param drawLabels 底圖是否畫地名與圖示 (山頭, 路名, 等高線標註). 地名與圖示須畫在路線之上時, 由疊圖 ([MapOverlays]) 繪製, 此時傳入 false.
  * @param overlay 疊圖, 以 [MapProjection] 換算座標.
  */
 @Composable
-fun FakeMapView(
+fun BaseMapView(
     camera: MapCamera,
     onCameraChange: (MapCamera) -> Unit,
     modifier: Modifier = Modifier,
@@ -48,6 +49,7 @@ fun FakeMapView(
     onTap: (MapPoint, Offset) -> Unit = { _, _ -> },
     onLongPress: (MapPoint, Offset) -> Unit = { _, _ -> },
     onGestureEnd: () -> Unit = {},
+    drawLabels: Boolean = true,
     overlay: @Composable (MapProjection) -> Unit = {},
 ) {
     val density = LocalDensity.current
@@ -66,6 +68,7 @@ fun FakeMapView(
     val scope = rememberCoroutineScope()
     val drawer = remember { BaseMapDrawer() }
     val proj = MapProjection(camera, size, density.density)
+    val layer by rememberMapLayer(proj, data to drawLabels) { canvas, p -> drawer.draw(canvas, p, data, density.fontScale, drawLabels) }
     Box(
         modifier
             .fillMaxSize()
@@ -74,7 +77,8 @@ fun FakeMapView(
             .mapGestures(gesturesEnabled, callbacks, scope),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            drawIntoCanvas { drawer.draw(it.nativeCanvas, proj, data, density.fontScale) }
+            drawRect(BaseMapPalette.land)
+            drawIntoCanvas { layer?.drawTo(it.nativeCanvas, proj) }
         }
         overlay(proj)
     }

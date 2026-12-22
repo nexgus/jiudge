@@ -1,7 +1,8 @@
 package io.github.nexgus.jiudge.mockup.screens.map
 
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.LineKind
+import io.github.nexgus.jiudge.mockup.data.MapLine
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.text.Msg
 import java.io.Serializable
@@ -27,14 +28,15 @@ internal data class SymbolHit(
 }
 
 /**
- * 以假地圖的地物模擬地圖符號的辨識. 符號的中文名稱為空殼的範例 (實際取自地圖樣式的對照).
- * 塔次基里溪支流模擬地圖樣式沒有對應中文名稱的地物, 名稱顯示為 "未知的符號".
- * 等高線的間隔依縮放而定, 與假地圖的畫法一致 (見 [contourInterval]); 計曲線為間隔的 5 倍.
+ * 以地圖的地物模擬地圖符號的辨識. 符號的中文名稱為空殼的範例 (實際取自地圖樣式的對照).
+ * [unknownLine] 模擬地圖樣式沒有對應中文名稱的地物, 名稱顯示為 "未知的符號".
+ * 等高線的間隔依縮放而定, 與底圖的畫法一致 (見 [contourInterval]); 計曲線為間隔的 5 倍.
  */
 internal object Identify {
-    private const val UNKNOWN_LINE_ID = "w2"
+    /** 最長的一條沒有名稱的溪溝. */
+    val unknownLine: MapLine = AreaMap.rivers.filter { it.kind == LineKind.STREAM && it.name.isEmpty() }.maxBy { it.lengthM }
 
-    /** 主曲線的海拔間隔, 與假地圖 (basemap/BaseMapDrawer.kt 的 contourIntervalM) 相同的規則. */
+    /** 主曲線的海拔間隔, 與底圖 (basemap/BaseMapDrawer.kt 的 contourIntervalM) 相同的規則. */
     fun contourInterval(metersPerDp: Double): Int =
         when {
             metersPerDp <= 4.5 -> 10
@@ -55,27 +57,33 @@ internal object Identify {
         metersPerDp: Double,
     ): List<SymbolHit> {
         val out = ArrayList<SymbolHit>()
-        for (peak in FakeMap.peaks) {
-            if (peak.at.distanceTo(p) <= radiusM) out += SymbolHit("山頭", peak.name, null, peak.at)
+        for (place in AreaMap.places) {
+            if (place.at.distanceTo(p) <= radiusM) out += SymbolHit(place.category.label, place.name, null, place.at)
         }
-        for (s in FakeMap.stepSections) {
-            val line = FakeMap.line(s.lineId)
-            val pts = line.points.subList(s.from, s.to + 1)
-            val (q, d) = nearestOnPolyline(p, pts) ?: continue
-            if (d <= radiusM) out += SymbolHit("階梯", line.name, null, q)
-        }
-        for (line in FakeMap.trails + FakeMap.roads + FakeMap.rivers) {
+        for (line in AreaMap.allLines) {
+            if (!line.near(p, radiusM)) continue
             val (q, d) = nearestOnPolyline(p, line.points) ?: continue
             if (d > radiusM) continue
-            out +=
-                when {
-                    line.id == UNKNOWN_LINE_ID -> SymbolHit(null, line.name, null, q)
-                    line.kind == LineKind.TRAIL -> SymbolHit("步道", line.name, null, q)
-                    line.kind == LineKind.TRAIL_FAINT -> SymbolHit("路跡不明顯的步道", line.name, null, q)
-                    line.kind == LineKind.ROAD_MAJOR -> SymbolHit("省道", line.name, "柏油", q)
-                    line.kind == LineKind.ROAD_MINOR -> SymbolHit("產業道路", line.name, "柏油", q)
-                    else -> SymbolHit("河流", line.name, null, q)
+            val symbol =
+                when (line.kind) {
+                    LineKind.TRAIL -> "步道"
+                    LineKind.TRAIL_HARD -> "艱難路線"
+                    LineKind.STEPS -> "階梯"
+                    LineKind.CYCLEWAY -> "自行車道"
+                    LineKind.TRACK, LineKind.TRACK_GRAVEL, LineKind.TRACK_PAVED -> "產業道路"
+                    LineKind.ROAD_SERVICE -> "巷弄"
+                    LineKind.ROAD_LOCAL -> "一般道路"
+                    LineKind.ROAD_TERTIARY -> "鄉道"
+                    LineKind.ROAD_SECONDARY -> "縣道"
+                    LineKind.ROAD_PRIMARY -> "省道"
+                    LineKind.ROAD_TRUNK -> "快速公路"
+                    LineKind.RAILWAY -> "鐵路"
+                    LineKind.RIVER -> "河流"
+                    LineKind.STREAM -> if (line === unknownLine) null else "溪溝"
                 }
+            val hit = SymbolHit(symbol, line.name.ifEmpty { null }, if (line.kind == LineKind.ROAD_PRIMARY) "柏油" else null, q)
+            // 一條路在路口分為數條線, 種類與名稱相同者只列一次.
+            if (out.none { it.symbolName == hit.symbolName && it.featureName == hit.featureName }) out += hit
         }
         contour(p, radiusM, contourInterval(metersPerDp))?.let { out += it }
         return out
@@ -86,9 +94,9 @@ internal object Identify {
         radiusM: Double,
         interval: Int,
     ): SymbolHit? {
-        val e = FakeMap.elevation(p) ?: return null
-        val ex = (FakeMap.elevation(p.x + 1, p.y) ?: return null) - e
-        val ey = (FakeMap.elevation(p.x, p.y + 1) ?: return null) - e
+        val e = AreaMap.elevation(p) ?: return null
+        val ex = (AreaMap.elevation(p.x + 1, p.y) ?: return null) - e
+        val ey = (AreaMap.elevation(p.x, p.y + 1) ?: return null) - e
         val g = hypot(ex, ey)
         if (g < 0.005) return null
         val level = (e / interval).roundToInt() * interval

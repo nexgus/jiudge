@@ -133,6 +133,7 @@ val DarkExtended =
 
 /**
  * UX 規格書表 3-3 的疊圖色. 地圖不隨深淺色改變, 因此只有一套.
+ * [planPurpleLight] 與 [measureGray] 為規劃路線與量測的深淺相間色帶中較淺的一色.
  * [guideBand] 已含 45% 不透明度.
  */
 @Immutable
@@ -141,11 +142,14 @@ data class OverlayColors(
     val recordingTrack: Color,
     val trackBlue: Color,
     val planPurple: Color,
+    val planPurpleLight: Color,
     val overlayBlack: Color,
+    val measureGray: Color,
     val guideBand: Color,
     val locationBlue: Color,
     val staleGray: Color,
     val pickedPlace: Color,
+    val routeStart: Color,
 )
 
 val Overlay =
@@ -154,11 +158,14 @@ val Overlay =
         recordingTrack = Color(0xFFB90C55),
         trackBlue = Color(0xFF1565C0),
         planPurple = Color(0xFF6A1B9A),
+        planPurpleLight = Color(0xFFD9C3E6),
         overlayBlack = Color(0xFF212121),
+        measureGray = Color(0xFFD0D0D0),
         guideBand = Color(0xFF00B8D4).copy(alpha = 0.45f),
         locationBlue = Color(0xFF1A73E8),
         staleGray = Color(0xFF757575),
         pickedPlace = Color(0xFF326941),
+        routeStart = Color(0xFF2E7D32),
     )
 
 /** UX 規格書表 3-4 的坡度色, 依 PES 表 7-2 的五級. */

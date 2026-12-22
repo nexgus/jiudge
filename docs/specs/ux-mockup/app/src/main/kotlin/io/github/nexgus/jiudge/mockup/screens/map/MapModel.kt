@@ -116,6 +116,18 @@ internal data class Moving(
     val before: PlanDoc,
 ) : Serializable
 
+/**
+ * 在視角 [camera] 下是否看得到現在位置. 視角與 [camera] 不同時, 表示地圖已被移動, 須重新判斷.
+ *
+ * @param seen 看得到現在位置, 或它在視角不變的期間走出了畫面.
+ * @param placedNearEdge 地圖移動後現在位置即在邊緣附近, 走出畫面前不移回中央.
+ */
+internal data class LocationWatch(
+    val camera: MapCamera,
+    val seen: Boolean,
+    val placedNearEdge: Boolean,
+) : Serializable
+
 /** 地圖畫面的局部狀態, 跨旋轉與畫面切換保留. */
 internal data class MapLocal(
     val mode: MapMode = MapMode.MAP,
@@ -127,7 +139,10 @@ internal data class MapLocal(
     val searchQuery: String = "",
     /** 按鍵隱藏 (PES §11.4). */
     val hidden: Boolean = false,
-    val following: Boolean = false,
+    /** 按下定位鍵或開始錄製時尚未取得定位; 取得後把地圖移到現在位置一次. 使用者先移動地圖即取消. */
+    val centerPending: Boolean = false,
+    /** 錄製中自動移動地圖的依據. */
+    val watch: LocationWatch? = null,
     val edit: EditSession? = null,
     val measure: PlanDoc? = null,
     val moving: Moving? = null,
@@ -146,8 +161,6 @@ internal data class MapLocal(
     val importSample: Int = 0,
     /** 已為匯入要求過所有檔案存取權. */
     val askedFileForImport: Boolean = false,
-    /** 要求位置權限後, 授予即置中並開始跟隨 (PES 表 4-2). */
-    val followAfterPermission: Boolean = false,
     /** 進入地圖畫面時的處理 (未儲存的錄製與規劃, 情境的動作) 已完成. */
     val entryDone: Boolean = false,
     /** 未儲存的規劃的對話框待顯示 (接在未儲存的錄製之後). */

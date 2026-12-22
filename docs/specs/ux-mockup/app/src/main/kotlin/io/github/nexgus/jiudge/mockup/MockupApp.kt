@@ -57,7 +57,8 @@ fun MockupApp(mock: MockController) {
             ThemeMode.LIGHT -> false
             ThemeMode.DARK -> true
         }
-    SystemSettingsEffects(dark, s.orientation, s.keepScreenOn && s.recording.isRecording)
+    // 不顯示狀態面板即為截圖模式, 螢幕保持開啟, 使逐一截圖的途中不會鎖定.
+    SystemSettingsEffects(dark, s.orientation, (s.keepScreenOn && s.recording.isRecording) || !mock.panelEnabled)
     JiudgeTheme(dark = dark) {
         CompositionLocalProvider(LocalMock provides mock) {
             val scope = rememberCoroutineScope()

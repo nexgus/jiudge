@@ -4,6 +4,7 @@ import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.data.PathKind
 import io.github.nexgus.jiudge.mockup.data.PathPoint
 import io.github.nexgus.jiudge.mockup.data.PathRecord
+import io.github.nexgus.jiudge.mockup.data.SamplePhoto
 import io.github.nexgus.jiudge.mockup.screens.map.basemap.OverlayCrosshair
 import io.github.nexgus.jiudge.mockup.screens.map.basemap.OverlayFix
 import io.github.nexgus.jiudge.mockup.screens.map.basemap.OverlayLocation
@@ -45,20 +46,32 @@ internal fun returnRoute(
 private fun planWaypoints(p: PathRecord): List<OverlayWaypoint> =
     p.waypoints.mapNotNull { w -> p.parts.getOrNull(w.part)?.getOrNull(w.index)?.let { OverlayWaypoint(it.p, fixed = false) } }
 
+/** 照片開關開啟時, 一條錄製軌跡的照片標記; 只在地圖狀態顯示, 編輯, 量測與符號說明模式中不擋住操作. */
+private fun photoMarkers(
+    s: MockState,
+    ui: MapLocal,
+    photos: List<SamplePhoto>,
+    camera: MapCamera,
+): List<OverlayPhoto> =
+    if (s.photosOn && ui.mode == MapMode.MAP) groupPhotos(photos, camera).map { OverlayPhoto(it.first, Format.clock(it.first.time).take(5), it.count) } else emptyList()
+
 /**
  * 整理地圖畫面要畫的疊圖 (UX 第 5 章). 上下順序由 MapOverlays 依 UX §5.7 決定; routes 依開啟的先後排列.
  *
  * @param target 編輯與量測中準心所在之處.
+ * @param camera 目前的視角, 決定準心的位置與哪些照片合為一個標記.
  */
 internal fun buildOverlay(
     s: MockState,
     ui: MapLocal,
     loc: SimFix?,
-    center: MapPoint,
+    camera: MapCamera,
     target: CrossTarget,
 ): OverlayScene {
+    val center = camera.center
     val operating = ui.mode == MapMode.EDIT || ui.mode == MapMode.MEASURE
     val routes = ArrayList<OverlayRoute>()
+    val selectedId = (ui.card as? MapCard.Route)?.pathId?.takeIf { ui.mode == MapMode.MAP }
     val guidedId = if (s.guidance != GuidancePhase.NONE && s.recording.isRecordingPeriod) s.guidanceTarget else null
 
     for (p in s.openedPaths) {
@@ -70,9 +83,11 @@ internal fun buildOverlay(
                 kind = if (p.kind == PathKind.TRACK) OverlayRouteKind.TRACK else OverlayRouteKind.PLAN,
                 parts = directed(p.parts, guided && s.guidanceReversed),
                 waypoints = if (p.kind == PathKind.PLAN) planWaypoints(p) else emptyList(),
-                photos = p.photos.map { OverlayPhoto(it.at, Format.clock(it.time).take(5)) },
+                photos = photoMarkers(s, ui, p.photos, camera),
                 guided = guided,
-                dimmed = operating,
+                selected = p.id == selectedId,
+                swapTurn = s.routeSwaps[p.id] ?: 0,
+                dimmed = operating || (selectedId != null && p.id != selectedId && !guided),
             )
     }
     val live = s.liveParts
@@ -82,7 +97,7 @@ internal fun buildOverlay(
                 id = ROUTE_ID_RECORDING,
                 kind = OverlayRouteKind.RECORDING,
                 parts = live,
-                photos = (s.livePhotos + (s.path(s.continuingPathId)?.photos ?: emptyList())).map { OverlayPhoto(it.at, Format.clock(it.time).take(5)) },
+                photos = photoMarkers(s, ui, s.recordingPhotos, camera),
                 dimmed = operating,
             )
     }

@@ -272,19 +272,6 @@ enum class Sym(
             R.drawable.ms_info_fill1_20_dark,
         ),
     ),
-    LANDSCAPE(
-        "landscape",
-        intArrayOf(
-            R.drawable.ms_landscape,
-            R.drawable.ms_landscape_dark,
-            R.drawable.ms_landscape_20,
-            R.drawable.ms_landscape_20_dark,
-            R.drawable.ms_landscape_fill1,
-            R.drawable.ms_landscape_fill1_dark,
-            R.drawable.ms_landscape_fill1_20,
-            R.drawable.ms_landscape_fill1_20_dark,
-        ),
-    ),
     LAYERS(
         "layers",
         intArrayOf(
@@ -454,19 +441,6 @@ enum class Sym(
             R.drawable.ms_pause_fill1_20_dark,
         ),
     ),
-    PHOTO_CAMERA(
-        "photo_camera",
-        intArrayOf(
-            R.drawable.ms_photo_camera,
-            R.drawable.ms_photo_camera_dark,
-            R.drawable.ms_photo_camera_20,
-            R.drawable.ms_photo_camera_20_dark,
-            R.drawable.ms_photo_camera_fill1,
-            R.drawable.ms_photo_camera_fill1_dark,
-            R.drawable.ms_photo_camera_fill1_20,
-            R.drawable.ms_photo_camera_fill1_20_dark,
-        ),
-    ),
     PLAYLIST_ADD_CHECK(
         "playlist_add_check",
         intArrayOf(
@@ -623,6 +597,8 @@ enum class Sym(
             R.drawable.ms_signal_cellular_alt_2_bar_fill1_20_dark,
         ),
     ),
+    /** 坡度: 斜坡與夾角, 自行繪製, 各變體的圖形相同. */
+    SLOPE("slope", IntArray(8) { R.drawable.ic_slope }),
     SORT(
         "sort",
         intArrayOf(
@@ -673,6 +649,19 @@ enum class Sym(
             R.drawable.ms_straighten_fill1_dark,
             R.drawable.ms_straighten_fill1_20,
             R.drawable.ms_straighten_fill1_20_dark,
+        ),
+    ),
+    SWAP_VERT(
+        "swap_vert",
+        intArrayOf(
+            R.drawable.ms_swap_vert,
+            R.drawable.ms_swap_vert_dark,
+            R.drawable.ms_swap_vert_20,
+            R.drawable.ms_swap_vert_20_dark,
+            R.drawable.ms_swap_vert_fill1,
+            R.drawable.ms_swap_vert_fill1_dark,
+            R.drawable.ms_swap_vert_fill1_20,
+            R.drawable.ms_swap_vert_fill1_20_dark,
         ),
     ),
     UNDO(

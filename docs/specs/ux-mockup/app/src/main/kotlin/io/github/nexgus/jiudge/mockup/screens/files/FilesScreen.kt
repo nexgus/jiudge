@@ -258,8 +258,7 @@ fun FilesScreen(
                                                         Msg.Export.exported(mock.exportLocation(p.name, "png"), withShare = true),
                                                     ) { dialogCode = FilesDialog.Share.code }
                                                 }
-                                            MenuAction.MAKE_VIDEO ->
-                                                if (p.photos.isEmpty()) mock.startVideo(p.id) else dialogCode = FilesDialog.VideoPhotos(p.id).code
+                                            MenuAction.MAKE_VIDEO -> dialogCode = FilesDialog.MakeVideo(p.id).code
                                             MenuAction.DELETE -> dialogCode = FilesDialog.Delete(p.id).code
                                         }
                                     },
@@ -271,10 +270,10 @@ fun FilesScreen(
                 }
             }
             if (reading) ReadingOverlay()
-            if (dialog is FilesDialog.VideoPhotos) {
+            if (dialog is FilesDialog.MakeVideo) {
                 val own = state.path(dialog.id)?.photos.orEmpty().sortedBy { it.time }
-                val photos = if (args["many"] == "1") (0 until 5).flatMap { n -> own.map { it.copy(id = "${it.id}-$n", time = it.time + n * 60_000L) } }.sortedBy { it.time } else own
-                VideoPhotosView(
+                val photos = if (args["many"] == "1") (0 until 3).flatMap { n -> own.map { it.copy(id = "${it.id}-$n", time = it.time + n * 60_000L) } }.sortedBy { it.time } else own
+                MakeVideoView(
                     photos = photos,
                     initiallyUnselected =
                         when (val u = args["unselected"].takeUnless { argsUsed }) {
@@ -334,8 +333,8 @@ private sealed interface FilesDialog {
         override val code get() = "delete:$id"
     }
 
-    /** "製作影片" 對話框, 由 [VideoPhotosView] 顯示. */
-    data class VideoPhotos(val id: String) : FilesDialog {
+    /** "製作影片" 對話框, 由 [MakeVideoView] 顯示. */
+    data class MakeVideo(val id: String) : FilesDialog {
         override val code get() = "video:$id"
     }
 
@@ -360,7 +359,7 @@ private sealed interface FilesDialog {
                 "share" -> Share
                 "rename" -> Rename(rest)
                 "delete" -> Delete(rest)
-                "video" -> VideoPhotos(rest)
+                "video" -> MakeVideo(rest)
                 "reading" -> Reading(rest.toIntOrNull() ?: 0)
                 "name" -> ImportName(rest.toIntOrNull() ?: 0)
                 "fail" -> Failure(rest)
@@ -589,7 +588,7 @@ private fun FilesDialogs(
 ) {
     val mock = LocalMock.current
     when (dialog) {
-        FilesDialog.None, is FilesDialog.Reading, is FilesDialog.VideoPhotos -> Unit
+        FilesDialog.None, is FilesDialog.Reading, is FilesDialog.MakeVideo -> Unit
         FilesDialog.Share -> ShareSheetSimDialog(onDismiss = onClose)
         FilesDialog.Picker ->
             AlertDialog(

@@ -87,7 +87,19 @@ class MockController private constructor(
     private var locatingJob: Job? = null
 
     fun update(f: (MockState) -> MockState) {
-        state = f(state)
+        val next = f(state)
+        // 路線移出地圖後, 其 "切換去回程" 的狀態一併清除.
+        state =
+            if (next.routeSwaps.keys.all { it in next.openedPathIds }) {
+                next
+            } else {
+                next.copy(routeSwaps = next.routeSwaps.filterKeys { it in next.openedPathIds })
+            }
+    }
+
+    /** 路線卡的 "切換去回程": 改由下一次經過的部分在最上面. */
+    fun swapRoutePass(id: String) {
+        update { it.copy(routeSwaps = it.routeSwaps + (id to (it.routeSwaps[id] ?: 0) + 1)) }
     }
 
     /** 目前顯示的畫面. */
@@ -243,7 +255,7 @@ class MockController private constructor(
     /**
      * 開始錄製 (按鍵列的 "錄製", 或接續錄製的確認之後). 依 PES §9.2 依序檢查權限, 缺少時要求;
      * 全部通過後轉為定位中, 數秒後轉為錄製中. [continueId] 為接續錄製的對象.
-     * 地圖畫面另依 PES 表 4-3 開始跟隨.
+     * 錄製開始後回到地圖畫面, 地圖畫面另把地圖移到現在位置一次. 權限不足而沒有開始時, 停留在原畫面.
      */
     fun startRecording(continueId: String? = null) {
         val s = state
@@ -288,12 +300,23 @@ class MockController private constructor(
                 signalLost = false,
             )
         }
+        backToMap()
         locatingJob?.cancel()
         locatingJob =
             scope?.launch {
                 delay(3_000)
                 if (state.recording == RecordingPhase.LOCATING) update { it.copy(recording = RecordingPhase.RECORDING) }
             }
+    }
+
+    /** 繼續錄製 (PES §9.3): 缺少精確定位或背景定位時先要求, 使用者不授予時維持已暫停. */
+    fun resumeRecording() {
+        val s = state
+        when {
+            s.locationPermission != LocationPermission.GRANTED -> requestPermission(PermissionItem.PRECISE_LOCATION, After.ResumeRecording)
+            !s.backgroundLocation -> requestPermission(PermissionItem.BACKGROUND_LOCATION, After.ResumeRecording)
+            else -> update { it.copy(recording = RecordingPhase.RECORDING) }
+        }
     }
 
     /** 接續錄製 (路線卡或 "更多" 選單): 先顯示確認對話框 (PES §9.2). */
@@ -305,7 +328,7 @@ class MockController private constructor(
      * 開啟一條路線 (檔案管理畫面點選一列, PES §6.2, §6.3):
      * - 接續錄製中的錄製軌跡不開啟, 顯示訊息, 停留在檔案管理畫面.
      * - "無法開啟" 的模擬開啟時, 以對話框顯示, 停留在檔案管理畫面.
-     * - 否則成為已開啟 (已開啟者不改變上下順序), 設定 [MockState.frameRequestPathId] 請地圖畫面顯示它的路線卡, 框住它並結束跟隨,
+     * - 否則成為已開啟 (已開啟者不改變上下順序), 設定 [MockState.frameRequestPathId] 請地圖畫面顯示它的路線卡, 框住它,
      *   回到地圖畫面; 第一次開啟路線而坡度開關關閉時顯示坡度提示 (只出現一次).
      */
     fun openPath(id: String) {
@@ -324,7 +347,7 @@ class MockController private constructor(
 
     /**
      * 匯入完成 (檔案管理畫面的 "匯入 GPX", 或其他 App 開啟的 GPX 檔, PES 表 6-1 的步驟 3):
-     * 以 [name] 加入 [record] 為新的路線, 成為已開啟, 地圖顯示它的路線卡, 框住它並結束跟隨, 回到地圖畫面, 顯示已匯入的訊息.
+     * 以 [name] 加入 [record] 為新的路線, 成為已開啟, 地圖顯示它的路線卡, 框住它, 回到地圖畫面, 顯示已匯入的訊息.
      * 名稱對話框, 名稱重複與匯入失敗 (MockState.importFailure) 由呼叫端先行處理.
      * 回傳新路線的 id.
      */
@@ -469,7 +492,7 @@ class MockController private constructor(
         fun initial(): MockController =
             MockController(
                 Saved(
-                    state = MockState(),
+                    state = MockState(openedPathIds = SampleData.REAL_TRACK_IDS),
                     stack = listOf(NavEntry(0, Screen.Map)),
                     nextId = 1,
                     dialog = null,

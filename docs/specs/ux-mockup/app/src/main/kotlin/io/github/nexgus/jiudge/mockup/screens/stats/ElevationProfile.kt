@@ -76,6 +76,9 @@ private const val MAX_EXAGGERATION = 25.0
 
 /** 座標軸文字與繪圖區之間的空隙. */
 private val AXIS_GAP = 6.dp
+
+/** 曲線的線寬. */
+private val CURVE_WIDTH = 4.dp
 private val PLOT_TOP = 10.dp
 private val PLOT_RIGHT = 12.dp
 private val INFO_WIDTH = 200.dp
@@ -292,7 +295,6 @@ internal fun ElevationProfile(
                     }
                 },
         ) {
-            val strokePx = 2.dp.toPx()
             val gridPx = 1.dp.toPx()
 
             // 縱軸格線與文字.
@@ -313,7 +315,8 @@ internal fun ElevationProfile(
 
             val n = axis.vx.size
             clipRect(left, top, right, bottom) {
-                // 曲線下方依坡度分級填色, 35% 不透明. 相鄰且分級相同的線段合為一塊, 避免邊緣重疊使顏色加深.
+                // 曲線依坡度分級著色, 相鄰且分級相同的線段合為一條. 先以圓端畫一次補滿轉折處的缺口, 再以平端畫一次, 使換色處落在實際的位置.
+                val curves = ArrayList<Pair<SlopeGrade, Path>>()
                 var i = 0
                 while (i < n - 1) {
                     if (axis.vx[i + 1] < x0 || axis.vx[i] > x1) {
@@ -322,25 +325,17 @@ internal fun ElevationProfile(
                     }
                     val grade = gradeOf(axis.vGradeDeg[i])
                     var j = i
-                    while (j + 1 < n - 1 && gradeOf(axis.vGradeDeg[j + 1]) == grade && axis.vx[j + 2] >= x0 && axis.vx[j + 1] <= x1) j++
+                    while (j + 1 < n - 1 && gradeOf(axis.vGradeDeg[j + 1]) == grade && axis.vx[j + 1] <= x1) j++
                     val path = Path()
-                    path.moveTo(px(axis.vx[i]), bottom)
-                    for (k in i..j + 1) path.lineTo(px(axis.vx[k]), py(axis.vy[k]))
-                    path.lineTo(px(axis.vx[j + 1]), bottom)
-                    path.close()
-                    drawPath(path, slope.of(grade).copy(alpha = 0.35f))
+                    path.moveTo(px(axis.vx[i]), py(axis.vy[i]))
+                    for (k in i + 1..j + 1) path.lineTo(px(axis.vx[k]), py(axis.vy[k]))
+                    curves += grade to path
                     i = j + 1
                 }
-                // 曲線 2 dp, 依坡度分級以完全不透明的同一色值顯示.
-                for (k in 0 until n - 1) {
-                    if (axis.vx[k + 1] < x0 || axis.vx[k] > x1) continue
-                    drawLine(
-                        slope.of(gradeOf(axis.vGradeDeg[k])),
-                        Offset(px(axis.vx[k]), py(axis.vy[k])),
-                        Offset(px(axis.vx[k + 1]), py(axis.vy[k + 1])),
-                        strokeWidth = strokePx,
-                        cap = StrokeCap.Round,
-                    )
+                for (cap in listOf(StrokeCap.Round, StrokeCap.Butt)) {
+                    for ((grade, path) in curves) {
+                        drawPath(path, slope.of(grade), style = Stroke(width = CURVE_WIDTH.toPx(), cap = cap, join = StrokeJoin.Round))
+                    }
                 }
                 // 錄製區段的相接處: 1 dp 外框色垂直虛線, 由繪圖區頂端畫到底端 (UX 第 6 章).
                 for (jx in axis.junctions) {
@@ -519,16 +514,26 @@ private fun layoutMarks(
         val h = r.size.height.toFloat()
         val markTop = if (m.custom) y - pinHeight - ring else y - dotOuter
         val markBottom = if (m.custom) y + ring else y + dotOuter
-        var top = markTop - gap - h
-        if (top < plotTop) top = markBottom + gap
-        // 名稱限制在繪圖區的左右邊界之內, 不伸入縱軸的文字, 也不超出畫面.
-        val left = if (w >= plotRight - plotLeft) plotLeft else (x - w / 2f).coerceIn(plotLeft, plotRight - w)
-        val rect = Rect(left, top, left + w, top + h)
-        val clash =
-            shown.any { it.inflate(gap).overlaps(rect) } ||
-                visible.withIndex().any { (j, o) -> j != i && o.third.overlaps(rect) }
-        if (!clash) shown += rect
-        out += MarkDraw(m, x, y, if (clash) null else r, Offset(left, top))
+        val halfMark = if (m.custom) pinHeight / 2f else dotOuter
+        val maxLeft = (plotRight - w).coerceAtLeast(plotLeft)
+        val centered = (x - w / 2f).coerceIn(plotLeft, maxLeft)
+        val middle = (markTop + markBottom - h) / 2f
+        // 依上, 下, 右, 左的順序取第一個不重疊的位置. 名稱限制在繪圖區之內, 不伸入縱軸的文字, 也不超出畫面.
+        val spots =
+            listOf(
+                Offset(centered, markTop - gap - h),
+                Offset(centered, markBottom + gap),
+                Offset(x + halfMark + gap, middle),
+                Offset(x - halfMark - gap - w, middle),
+            ).filter { it.y >= plotTop && it.x >= plotLeft && it.x <= maxLeft }
+        val spot =
+            spots.firstOrNull { p ->
+                val rect = Rect(p.x, p.y, p.x + w, p.y + h)
+                shown.none { it.inflate(gap).overlaps(rect) } &&
+                    visible.withIndex().none { (j, o) -> j != i && o.third.overlaps(rect) }
+            }
+        if (spot != null) shown += Rect(spot.x, spot.y, spot.x + w, spot.y + h)
+        out += MarkDraw(m, x, y, if (spot == null) null else r, spot ?: Offset.Zero)
     }
     return out
 }

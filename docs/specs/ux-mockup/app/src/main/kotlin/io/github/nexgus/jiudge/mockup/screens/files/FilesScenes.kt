@@ -10,7 +10,7 @@ import io.github.nexgus.jiudge.mockup.state.RecordingPhase
 
 private val filesStack = listOf(Screen.Map, Screen.Files)
 
-private const val PLAN_ID = "pln-north-west"
+private const val PLAN_ID = "pln-diaoshan"
 private const val IMPORTED_PLAN_ID = "pln-river-import"
 private const val IMPORTED_TRACK_ID = "trk-imported"
 private const val VIDEO_DIALOG = "video:${SampleData.PHOTO_TRACK_ID}"
@@ -27,7 +27,7 @@ val filesScenes: List<Scene> =
         Scene("files-sort-activity-plans", "檔案管理: 規劃路線分頁, 依活動日期排序", filesStack) {
             it.copy(fileSortByActivity = true, fileTabPlans = true)
         },
-        Scene("files-search", "檔案管理: 搜尋 \"北峰\" (有符合的項目)", filesStack, mapOf("search" to "北峰")),
+        Scene("files-search", "檔案管理: 搜尋 \"古道\" (有符合的項目)", filesStack, mapOf("search" to "古道")),
         Scene("files-search-none", "檔案管理: 搜尋沒有符合的項目", filesStack, mapOf("search" to "玉山")),
         Scene("files-empty-tracks", "檔案管理: 錄製軌跡分頁沒有任何項目", filesStack) { it.copy(dataset = Dataset.EMPTY) },
         Scene("files-empty-plans", "檔案管理: 規劃路線分頁沒有任何項目", filesStack) {
@@ -65,7 +65,7 @@ val filesScenes: List<Scene> =
             "files-rename-duplicate",
             "檔案管理: 改名時名稱重複 (名稱欄為錯誤樣式, 另有限時訊息)",
             filesStack,
-            mapOf("dialog" to "rename:${SampleData.OUT_AND_BACK_TRACK_ID}", "text" to "石門山步道", "dup" to "1"),
+            mapOf("dialog" to "rename:${SampleData.OUT_AND_BACK_TRACK_ID}", "text" to "基隆山步道", "dup" to "1"),
         ),
         Scene(
             "files-rename-failed",
@@ -73,7 +73,7 @@ val filesScenes: List<Scene> =
             filesStack,
             mapOf("dialog" to "fail:rename"),
         ) { it.copy(failures = setOf(FailureKind.RENAME)) },
-        Scene("files-delete", "檔案管理: 刪除確認 (錄製軌跡)", filesStack, mapOf("dialog" to "delete:trk-shimen")),
+        Scene("files-delete", "檔案管理: 刪除確認 (錄製軌跡)", filesStack, mapOf("dialog" to "delete:trk-keelungshan")),
         Scene("files-delete-opened-photos", "檔案管理: 刪除確認 (已開啟, 有照片)", filesStack, mapOf("dialog" to "delete:${SampleData.PHOTO_TRACK_ID}")) {
             it.copy(openedPathIds = listOf(SampleData.PHOTO_TRACK_ID))
         },
@@ -97,7 +97,7 @@ val filesScenes: List<Scene> =
             "files-import-duplicate",
             "檔案管理: 匯入時名稱重複",
             filesStack,
-            mapOf("dialog" to "name:0", "text" to "石門山步道", "dup" to "1"),
+            mapOf("dialog" to "name:0", "text" to "基隆山步道", "dup" to "1"),
         ),
         Scene("files-import-too-large", "檔案管理: 匯入失敗, 檔案過大 (開啟挑選器選任一檔)", filesStack, mapOf("dialog" to "picker")) {
             it.copy(importFailure = ImportFailure.TOO_LARGE)
@@ -114,17 +114,18 @@ val filesScenes: List<Scene> =
         Scene("files-import-write-failed", "檔案管理: 匯入失敗, 寫入失敗 (選檔後按 \"匯入\")", filesStack, mapOf("dialog" to "name:0")) {
             it.copy(importFailure = ImportFailure.WRITE)
         },
-        Scene("files-video-start", "檔案管理: 有照片的軌跡 (選單中選 \"製作影片\", 先選擇照片)", filesStack, mapOf("menu" to SampleData.PHOTO_TRACK_ID)),
+        Scene("files-video-start", "檔案管理: 有照片的軌跡 (選單中選 \"製作影片\", 設定長度與選擇照片)", filesStack, mapOf("menu" to SampleData.PHOTO_TRACK_ID)),
         Scene(
             "files-video-no-photos",
-            "檔案管理: 沒有照片的軌跡 (選單中選 \"製作影片\", 直接開始製作)",
+            "檔案管理: 沒有照片的軌跡 (選單中選 \"製作影片\", 只設定長度)",
             filesStack,
-            mapOf("menu" to SampleData.OUT_AND_BACK_TRACK_ID),
+            mapOf("menu" to "trk-keelungshan"),
         ),
-        Scene("files-video-photos", "製作影片: 選擇照片 (開啟時全部選取)", filesStack, mapOf("dialog" to VIDEO_DIALOG)),
+        Scene("files-video-length", "製作影片: 沒有照片, 只設定長度", filesStack, mapOf("dialog" to "video:trk-keelungshan")),
+        Scene("files-video-photos", "製作影片: 設定長度與選擇照片 (開啟時全部選取)", filesStack, mapOf("dialog" to VIDEO_DIALOG)),
         Scene("files-video-photos-some", "製作影片: 選取部分照片", filesStack, mapOf("dialog" to VIDEO_DIALOG, "unselected" to "1,3")),
         Scene("files-video-photos-none", "製作影片: 沒有選取任何照片", filesStack, mapOf("dialog" to VIDEO_DIALOG, "unselected" to "all")),
-        Scene("files-video-photos-many", "製作影片: 照片很多時 (25 張, 可捲動)", filesStack, mapOf("dialog" to VIDEO_DIALOG, "many" to "1")),
+        Scene("files-video-photos-many", "製作影片: 照片很多時 (24 張, 可捲動)", filesStack, mapOf("dialog" to VIDEO_DIALOG, "many" to "1")),
         Scene("files-imported-plan-menu", "檔案管理: 匯入的規劃路線的選單", filesStack, mapOf("menu" to IMPORTED_PLAN_ID)) {
             it.copy(fileTabPlans = true)
         },

@@ -3,7 +3,7 @@ package io.github.nexgus.jiudge.mockup.screens.map.basemap
 import androidx.compose.ui.graphics.Color
 
 /**
- * 假地圖 (底圖) 的配色, 以台灣常見登山地形圖的慣例自行選定, 不取自任何既有地圖的樣式.
+ * 底圖的配色, 道路與步道採用魯地圖 (RudyMap) 的顏色, 其餘自行選定.
  * 底圖的顏色由地圖樣式決定, 不屬於 UX 規格書的色彩角色, 也不隨深淺色改變.
  * 產品畫面的元件與疊圖不得使用本檔的顏色.
  */
@@ -26,8 +26,11 @@ object BaseMapPalette {
             Color(0xFFEBD9C6),
             Color(0xFFE8D4C4),
         )
-    const val TINT_BASE_M = 2700.0
+    const val TINT_BASE_M = 0.0
     const val TINT_STEP_M = 100.0
+
+    /** 海與水域. */
+    val water = Color(0xFFBFDDF2)
 
     /** 主曲線與計曲線. */
     val contour = Color(0xFFC9A47E)
@@ -40,23 +43,43 @@ object BaseMapPalette {
     val river = Color(0xFF4F9FDE)
     val riverLabel = Color(0xFF2F78B8)
 
-    /** 主要道路: 橙色填色加深色外框. */
-    val roadMajor = Color(0xFFF2A541)
-    val roadMajorCasing = Color(0xFF9A5A12)
+    /*
+     * 道路, 步道與鐵路的顏色取自魯地圖 (RudyMap) 的樣式檔 MOI_OSM.xml. 該樣式以 Tobias Kühn 的 OpenAndroMaps Elevate 樣式為基礎,
+     * 採用創用 CC 姓名標示-非商業性-相同方式分享 3.0 授權. BaseMapDrawer.kt 的線寬與虛線亦同.
+     */
 
-    /** 次要道路: 淡黃填色加灰色外框. */
-    val roadMinor = Color(0xFFFFF4B8)
-    val roadMinorCasing = Color(0xFF8F8A80)
-    val roadLabel = Color(0xFF5A3A12)
+    /** 道路的外框與各等級的填色. */
+    val roadCasing = Color(0xFF222222)
+    val roadTrunk = Color(0xFFF9827F)
+    val roadPrimary = Color(0xFFFEDD00)
+    val roadSecondary = Color(0xFFFCD116)
+    val roadTertiary = Color(0xFFFFD69B)
+    val roadLocal = Color(0xFFE0E0E0)
 
-    /** 步道 (實線與虛線同色, 以線型區分). */
-    val trail = Color(0xFFB2342A)
-    val trailLabel = Color(0xFF8A2A22)
+    /** 產業道路. */
+    val trackCasing = Color(0xFF664329)
+    val track = Color(0xFFD9D0C7)
+    val trackPaved = Color(0xFFFFFFFF)
+    val cycleway = Color(0xFF0080FF)
 
-    /** 階梯符號的短橫線. */
-    val steps = Color(0xFF3E2A1E)
+    val railwayCasing = Color(0xFF333333)
+    val railwayGap = Color(0xFFE6E6E6)
+    val railway = Color(0xFF101820)
+
+    /** 步道與階梯, 艱難路線, 健行路線的粉紅底. */
+    val trail = Color(0xFFE10600)
+    val trailHard = Color(0xFF700300)
+    val hikingRoute = Color(0x80E1726F)
+
+    /** 道路與步道的名稱, 健行路線的編號或名稱. */
+    val pathLabel = Color(0xFF000000)
+    val hikingRouteLabel = Color(0xFFCC0048)
 
     /** 山頭的三角形, 山名與海拔. */
     val peak = Color(0xFF2E2420)
     val peakLabel = Color(0xFF2E2420)
+
+    /** 觀景點與景點的圓點和名稱, 以及聚落的名稱. */
+    val spotLabel = Color(0xFF5B4B8A)
+    val settlementLabel = Color(0xFF3A3A3A)
 }

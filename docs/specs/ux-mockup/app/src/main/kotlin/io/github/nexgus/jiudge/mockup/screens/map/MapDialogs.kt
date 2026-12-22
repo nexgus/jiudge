@@ -29,7 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.mockup.components.DISABLED_CONTENT_ALPHA
 import io.github.nexgus.jiudge.mockup.components.RouteKindLabel
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.PathRecord
 import io.github.nexgus.jiudge.mockup.flows.MapUpdateSample
 import io.github.nexgus.jiudge.mockup.state.FixSource
@@ -83,24 +83,33 @@ internal fun SettingsDialog(
                     }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 56.dp)
-                        .toggleable(value = s.keepScreenOn, role = Role.Switch) { onKeepOn(it) },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(m.KEEP_SCREEN_ON, style = Jiudge.type.body, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(12.dp))
-                    Switch(checked = s.keepScreenOn, onCheckedChange = null)
-                }
+                SettingSwitch(m.KEEP_SCREEN_ON, s.keepScreenOn, onKeepOn)
             }
         },
         confirmButton = { CloseButton(onClose) },
     )
 }
 
-/** "關於" 對話框 (PES §11.4): 版本, 地圖版本, 地圖資料與地圖樣式的來源. */
+@Composable
+private fun SettingSwitch(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .toggleable(value = checked, role = Role.Switch) { onChange(it) },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = Jiudge.type.body, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** "關於" 對話框 (PES §11.4): 版本, 地圖版本, 以及地圖, 地圖資料, 高程與地圖樣式的來源. */
 @Composable
 internal fun AboutDialog(
     s: MockState,
@@ -114,7 +123,14 @@ internal fun AboutDialog(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 AboutRow(m.ABOUT_VERSION, MapStrings.APP_VERSION)
                 AboutRow(m.ABOUT_MAP_VERSION, if (s.mapVersionReadable) MapUpdateSample.CURRENT_VERSION else Format.NONE)
-                AboutRow(m.ABOUT_SOURCES, "${MapStrings.SOURCE_MAP}\n${MapStrings.SOURCE_STYLE}")
+                AboutRow(
+                    m.ABOUT_SOURCES,
+                    MapStrings.SOURCE_MAP,
+                    MapStrings.SOURCE_MAP_DATA,
+                    MapStrings.SOURCE_ROUTING,
+                    MapStrings.SOURCE_ELEVATION,
+                    MapStrings.SOURCE_STYLE,
+                )
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text(m.ABOUT_CLOSE, style = Jiudge.type.button) } },
@@ -124,11 +140,19 @@ internal fun AboutDialog(
 @Composable
 private fun AboutRow(
     label: String,
-    value: String,
+    vararg values: String,
 ) {
     Column {
         Text(label, style = Jiudge.type.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = Jiudge.type.body, color = MaterialTheme.colorScheme.onSurface)
+        // 數項之間留間隔, 使換行的一項與下一項有所區別.
+        values.forEachIndexed { i, value ->
+            Text(
+                value,
+                style = Jiudge.type.body,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(top = if (i == 0) 0.dp else 4.dp),
+            )
+        }
     }
 }
 
@@ -152,8 +176,9 @@ internal fun LocationInfoDialog(
             fix == FixSource.NETWORK -> MapStrings.FIX_NETWORK
             else -> MapStrings.FIX_STALE
         }
-    val dem = loc?.let { if (s.demAvailable) FakeMap.elevation(it.at) else null }
-    val gnssAlt = if (gps && dem != null) dem + 7 else if (gps) 3170.0 else null
+    val dem = loc?.let { if (s.demAvailable) AreaMap.elevation(it.at) else null }
+    // 衛星定位的海拔與高程資料略有差異; 沒有高程資料時仍有數值.
+    val gnssAlt = if (gps) AreaMap.elevation(loc.at)?.plus(7) else null
     val (used, visible, cnr) =
         when {
             serviceOff -> Triple(null, null, null)

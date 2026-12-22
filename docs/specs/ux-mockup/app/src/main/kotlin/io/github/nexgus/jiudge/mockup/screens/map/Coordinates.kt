@@ -1,6 +1,6 @@
 package io.github.nexgus.jiudge.mockup.screens.map
 
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import java.io.Serializable
 import java.util.Locale
@@ -21,13 +21,11 @@ internal data class LatLon(
 ) : Serializable
 
 /**
- * 座標的換算與辨識 (PES §4.4). 假地圖座標以 TWD97 二度分帶 (東經 121 度分帶) 的
- * 橫座標 [ORIGIN_E] + x, 縱座標 [ORIGIN_N] + y 對應到真實位置, 使 PES 表 4-5 的範例座標落在假地圖上.
+ * 座標的換算與辨識 (PES §4.4). 地圖座標加上原點 ([AreaMap.ORIGIN_E], [AreaMap.ORIGIN_N])
+ * 即為 TWD97 二度分帶 (東經 121 度分帶) 的座標.
  * TWD67 以常用的平移近似換算 (PES 要求誤差不超過 10 m, 空殼只用於呈現).
  */
 internal object Coordinates {
-    private const val ORIGIN_E = 273_000.0
-    private const val ORIGIN_N = 2_663_000.0
     private const val TWD67_DE = -828.0
     private const val TWD67_DN = 207.0
 
@@ -57,11 +55,11 @@ internal object Coordinates {
             p.lon in 119.9..122.1 && p.lat in 21.85..25.35
         }
 
-    fun toLatLon(p: MapPoint): LatLon = tmInverse(ORIGIN_E + p.x, ORIGIN_N + p.y, 121)
+    fun toLatLon(p: MapPoint): LatLon = tmInverse(AreaMap.ORIGIN_E + p.x, AreaMap.ORIGIN_N + p.y, 121)
 
     fun toMapPoint(ll: LatLon): MapPoint {
         val (e, n) = tmForward(ll, 121)
-        return MapPoint(e - ORIGIN_E, n - ORIGIN_N)
+        return MapPoint(e - AreaMap.ORIGIN_E, n - AreaMap.ORIGIN_N)
     }
 
     /** TWD97 二度分帶 (公尺). */
@@ -79,11 +77,8 @@ internal object Coordinates {
         return (e + TWD67_DE) to (n + TWD67_DN)
     }
 
-    /** 鄰近的行政區; 只有假地圖涵蓋範圍內有資料 (與 SampleData 的地點一致). */
-    fun district(p: MapPoint): String? {
-        if (p.x < FakeMap.COVER_MIN_M || p.y < FakeMap.COVER_MIN_M || p.x > FakeMap.COVER_MAX_M || p.y > FakeMap.COVER_MAX_M) return null
-        return if (p.x < 3500) "南投縣仁愛鄉" else "花蓮縣秀林鄉"
-    }
+    /** 鄰近的行政區; 海上與涵蓋範圍外為 null. */
+    fun district(p: MapPoint): String? = AreaMap.district(p)
 
     fun formatDecimal(ll: LatLon): String = String.format(Locale.US, "%.6f, %.6f", ll.lat, ll.lon)
 

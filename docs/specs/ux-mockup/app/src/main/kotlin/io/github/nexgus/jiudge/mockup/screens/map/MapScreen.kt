@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -44,6 +46,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -65,8 +68,9 @@ import io.github.nexgus.jiudge.mockup.flows.GlobalDialog
 import io.github.nexgus.jiudge.mockup.nav.Screen
 import io.github.nexgus.jiudge.mockup.nav.StatsFrom
 import io.github.nexgus.jiudge.mockup.nav.StatsTarget
-import io.github.nexgus.jiudge.mockup.screens.map.basemap.FakeMapView
+import io.github.nexgus.jiudge.mockup.screens.map.basemap.BaseMapView
 import io.github.nexgus.jiudge.mockup.screens.map.basemap.MapOverlays
+import io.github.nexgus.jiudge.mockup.screens.map.basemap.repeatsPlace
 import io.github.nexgus.jiudge.mockup.state.FixSource
 import io.github.nexgus.jiudge.mockup.state.GuidancePhase
 import io.github.nexgus.jiudge.mockup.state.IdentifyHintBanner
@@ -97,7 +101,8 @@ fun MapScreen(args: Map<String, String>) {
     val uiState = rememberSaveable { mutableStateOf(MapLocal()) }
     val camState = rememberSaveable { mutableStateOf<MapCamera?>(null) }
     val scope = rememberCoroutineScope()
-    val logic = remember(mock) { MapLogic(mock, uiState, camState, scope) }
+    val focusState = rememberSaveable { mutableStateOf<FocusReq?>(null) }
+    val logic = remember(mock) { MapLogic(mock, uiState, camState, focusState, scope) }
     val ui = uiState.value
 
     var tick by remember { mutableLongStateOf(0L) }
@@ -107,7 +112,7 @@ fun MapScreen(args: Map<String, String>) {
             tick++
         }
     }
-    val loc = SimLocation.at(s, tick)
+    val loc = SimLocation.at(s, tick * (args["speed"]?.toLongOrNull() ?: 1L))
     logic.loc = loc
     logic.animations = !animationsDisabled()
     val clipboard = LocalClipboardManager.current
@@ -156,7 +161,7 @@ fun MapScreen(args: Map<String, String>) {
                 logic.handleUnreadable()
                 logic.handleUnsaved()
                 MapArgs.apply(args, logic)
-                if (logic.s.recording.isRecording && logic.ui.mode == MapMode.MAP && args["follow"] != "0") logic.onRecordingStarted()
+                if (logic.s.recording.isRecording && logic.ui.mode == MapMode.MAP) logic.onRecordingStarted()
             }
         }
         LaunchedEffect(s.recording) { if (s.recording == RecordingPhase.UNSAVED) logic.handleUnsaved() }
@@ -166,12 +171,11 @@ fun MapScreen(args: Map<String, String>) {
         LaunchedEffect(s.incomingGpx, mock.dialog, ui.dialog, ui.busy, ui.reading, ui.mode, s.fileAccess, ui.searchOpen) { logic.handleIncoming() }
         LaunchedEffect(s.frameRequestPathId) { logic.handleFrameRequest() }
         LaunchedEffect(s.guidance, s.guidanceTarget, s.openedPathIds, s.recording) { logic.checkGuidance() }
-        LaunchedEffect(tick) { logic.followTick() }
+        LaunchedEffect(tick) { logic.locationTick() }
         LaunchedEffect(s.openedPathIds, s.recording, ui.card) { logic.validateCard() }
-        LaunchedEffect(s.locationPermission) { logic.onPermissionMaybeGranted() }
-        val hasFix = s.effectiveFix != FixSource.NONE
-        LaunchedEffect(hasFix) { if (hasFix) logic.onFirstFix() }
-        var prevRec by remember { mutableStateOf(s.recording) }
+        LaunchedEffect(s.locationPermission, s.effectiveFix) { logic.onLocationAvailable() }
+        // 保存離開地圖畫面時的狀態, 使在檔案管理畫面開始接續錄製後, 回到地圖時仍移到現在位置.
+        var prevRec by rememberSaveable { mutableStateOf(s.recording) }
         LaunchedEffect(s.recording) {
             val started =
                 (prevRec == RecordingPhase.IDLE && s.recording.isRecording) || (prevRec == RecordingPhase.PAUSED && s.recording == RecordingPhase.RECORDING)
@@ -183,16 +187,17 @@ fun MapScreen(args: Map<String, String>) {
 
         val cam = logic.camera
         val target = logic.target()
-        val scene = buildOverlay(s, ui, loc, cam.center, target)
+        val scene = buildOverlay(s, ui, loc, cam, target)
         val routesOnMap = hasRoutesOnMap(scene)
 
-        FakeMapView(
+        BaseMapView(
             camera = cam,
             onCameraChange = { logic.onCameraChange(it) },
             gesturesEnabled = ui.symbol == null,
             onTap = { p, _ -> logic.onTap(p) },
             onLongPress = { p, _ -> logic.onLongPress(p) },
             onGestureEnd = { logic.onGestureEnd() },
+            drawLabels = false,
             overlay = { proj -> MapOverlays(proj, scene) },
         )
 
@@ -208,6 +213,8 @@ fun MapScreen(args: Map<String, String>) {
         var sheetPx by remember { mutableStateOf(0) }
         val topInsets = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
         val bannerModifier = Modifier.onGloballyPositioned { bannerBottomPx = it.boundsInRoot().bottom }
+        // 橫式時左側的按鍵避開鏡頭開孔, 卡片與小型標示須隨之右移, 否則蓋住按鍵.
+        val startInset = WindowInsets.safeDrawing.asPaddingValues().calculateStartPadding(LocalLayoutDirection.current)
         val leftModifier = Modifier.padding(start = FAB_EDGE).onGloballyPositioned { leftBottomPx = it.boundsInRoot().bottom }
         if (!landscape) {
             Column(topInsets.fillMaxWidth()) {
@@ -245,10 +252,15 @@ fun MapScreen(args: Map<String, String>) {
             }.coerceAtLeast(120f)
         val stackDp = (barPx + sheetPx) / px
         logic.bottomOccDp = if (ui.hidden) navBottomDp else stackDp
+        logic.barDp = if (ui.hidden) navBottomDp else barDp
+        logic.bottomCoverDp = if (ui.hidden || landscape) logic.barDp else stackDp
         SnackbarOffset(if (ui.hidden) 0.dp else ((stackDp - navBottomDp).coerceAtLeast(0f) + 8f).dp)
         val showBadge = s.recording.isRecordingPeriod && (ui.hidden || ui.mode != MapMode.MAP)
         val card: CardParts? = if (ui.hidden) null else sheetContent(logic, ui, s, info, loc)
         if (card == null && sheetPx != 0) sheetPx = 0
+        val cardStart = startInset.value + 56f
+        val cardEnd = cardStart + minOf(CARD_MAX_WIDTH.value, maxWidth.value - cardStart)
+        logic.leftCoverDp = if (landscape && card != null) cardEnd else 0f
         val sheetSize = Modifier.onSizeChanged { sheetPx = it.height }
         val rightModifier = Modifier.onSizeChanged { rightKeysPx = it.height }
 
@@ -267,7 +279,7 @@ fun MapScreen(args: Map<String, String>) {
                 // 右下角的按鍵直排在卡片上方, 寬約 72 dp; 對象避開這一欄, 不被按鍵蓋住.
                 logic.applyFocus(req, 8f, top, w - 72f, h - barDp - sheetPx / px - 8f)
             } else {
-                val left = 56f + minOf(CARD_MAX_WIDTH.value, w - 56f) + 8f
+                val left = cardEnd + 8f
                 val right = w - 56f
                 if (right - left >= 120f) {
                     logic.applyFocus(req, left, top, right, h - barDp - 8f)
@@ -287,9 +299,9 @@ fun MapScreen(args: Map<String, String>) {
                 if (card != null) MapSheet(sheetMaxDp.dp, sheetSize.fillMaxWidth(), card.buttons) { card.body() }
             } else {
                 Box(Modifier.fillMaxWidth()) {
-                    if (showBadge) RecordingBadge(info, Modifier.align(Alignment.BottomStart).padding(start = 8.dp, bottom = 8.dp))
+                    if (showBadge) RecordingBadge(info, Modifier.align(Alignment.BottomStart).padding(start = startInset + 8.dp, bottom = 8.dp))
                     if (card != null) {
-                        MapSheet(sheetMaxDp.dp, sheetSize.align(Alignment.BottomStart).padding(start = 56.dp).widthIn(max = CARD_MAX_WIDTH).fillMaxWidth(), card.buttons) { card.body() }
+                        MapSheet(sheetMaxDp.dp, sheetSize.align(Alignment.BottomStart).padding(start = startInset + 56.dp).widthIn(max = CARD_MAX_WIDTH).fillMaxWidth(), card.buttons) { card.body() }
                     }
                     if (!ui.hidden) {
                         RightKeys(logic, ui, s, routesOnMap, rightModifier.align(Alignment.BottomEnd).padding(end = FAB_EDGE, bottom = 4.dp))
@@ -406,7 +418,7 @@ private fun MainMenu(
     }
 }
 
-/** 右下的按鍵 (PES §11.4): 里程, 坡度 (地圖上有路線時), 方向, 定位. 符號說明模式中不顯示. */
+/** 右下的按鍵 (PES §11.4): 照片 (地圖狀態中有照片時), 里程, 坡度 (地圖上有路線時), 方向, 定位. 符號說明模式中不顯示. */
 @Composable
 private fun RightKeys(
     logic: MapLogic,
@@ -418,9 +430,12 @@ private fun RightKeys(
     if (ui.mode == MapMode.IDENTIFY) return
     val a = Labels.A11y
     Column(modifier, verticalArrangement = Arrangement.spacedBy(FAB_LAYOUT_GAP), horizontalAlignment = Alignment.End) {
+        if (ui.mode == MapMode.MAP && (s.openedPaths.any { it.photos.isNotEmpty() } || s.recordingPhotos.isNotEmpty())) {
+            MapFab(Sym.IMAGE, a.PHOTOS, on = s.photosOn, onClick = { logic.onPhotosKey() }, stateDescription = if (s.photosOn) a.ON else a.OFF, filledWhenOn = false)
+        }
         if (routesOnMap) {
             MapFab(Sym.LINEAR_SCALE, a.MILEAGE, on = s.mileageOn, onClick = { logic.onMileageKey() }, stateDescription = if (s.mileageOn) a.ON else a.OFF)
-            MapFab(Sym.LANDSCAPE, a.SLOPE, on = s.slopeOn, onClick = { logic.onSlopeKey() }, stateDescription = if (s.slopeOn) a.ON else a.OFF)
+            MapFab(Sym.SLOPE, a.SLOPE, on = s.slopeOn, onClick = { logic.onSlopeKey() }, stateDescription = if (s.slopeOn) a.ON else a.OFF)
         }
         MapFab(
             Sym.NAVIGATION,
@@ -429,7 +444,6 @@ private fun RightKeys(
             onClick = { logic.onDirectionKey() },
             iconRotation = -logic.camera.bearingDeg,
         )
-        val following = ui.following && ui.mode == MapMode.MAP
         val icon =
             when {
                 s.locationUnavailable -> Sym.LOCATION_DISABLED
@@ -439,9 +453,8 @@ private fun RightKeys(
         MapFab(
             icon,
             a.MY_LOCATION,
-            on = following && !s.locationUnavailable,
+            on = false,
             onClick = { logic.onLocationKey() },
-            stateDescription = if (following) a.FOLLOWING else a.NOT_FOLLOWING,
         )
     }
 }
@@ -528,6 +541,7 @@ private fun sheetContent(
             val guided = s.guidance != GuidancePhase.NONE && s.guidanceTarget == p.id
             CardParts({ RouteCardContent(p, s.demAvailable, guided) }) {
                 CardButton(Sym.ELEVATION, c.ROUTE_STATS, { logic.routeStats(p.id) })
+                if (repeatsPlace(p.parts)) CardButton(Sym.SWAP_VERT, c.ROUTE_SWAP, { logic.swapPass(p.id) })
                 if (s.recording.isRecordingPeriod) CardButton(Sym.ROUTE, c.ROUTE_GUIDE, { logic.pickGuideRoute(p.id) })
                 if (p.kind == PathKind.PLAN) CardButton(Sym.EDIT_ROAD, c.ROUTE_EDIT, { logic.enterEdit(p.id) })
                 if (p.kind == PathKind.TRACK && s.recording == RecordingPhase.IDLE) {
@@ -544,7 +558,7 @@ private fun sheetContent(
         }
         MapCard.RecordingPanel -> {
             if (!s.recording.isRecordingPeriod) return null
-            CardParts({ RecordingPanelContent(info) }) {
+            CardParts({ RecordingPanelContent(info, s.recordingPhotos.size) }) {
                 if (s.recording == RecordingPhase.PAUSED) {
                     CardButton(Sym.FIBER_MANUAL_RECORD, c.REC_RESUME, { logic.onResume() }, primary = true, filledIcon = true)
                 } else {

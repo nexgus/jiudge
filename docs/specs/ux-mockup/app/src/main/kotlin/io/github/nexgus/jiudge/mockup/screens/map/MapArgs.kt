@@ -1,6 +1,7 @@
 package io.github.nexgus.jiudge.mockup.screens.map
 
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
+import io.github.nexgus.jiudge.mockup.data.LineKind
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.data.SampleData
 import io.github.nexgus.jiudge.mockup.state.MockState
@@ -20,7 +21,7 @@ import io.github.nexgus.jiudge.mockup.state.MockState
  *   "place" 為地點名稱或座標, "at" 為座標卡的位置 "x,y".
  * - "dialog": "menu", "settings", "about", "locinfo", "search", "guide", "guide-dir", "pause", "end", "end-error",
  *   "discard", "plan-save", "plan-save-error", "plan-discard", "choose", "import-error"; "query" 為搜尋的關鍵字.
- * - "hidden": "1" 按鍵隱藏. "follow": "1" 開始跟隨, "0" 不跟隨.
+ * - "hidden": "1" 按鍵隱藏. "speed": 模擬走動的倍數.
  * - "action": 進入後執行一次的操作: "add", "confirm-move", "identify-blank", "slope", "hide", "plan", "save",
  *   "save-dup", "pick" (以 "place" 指定的地點選擇搜尋結果), "open:路線 id".
  */
@@ -129,7 +130,6 @@ internal object MapArgs {
             "menu" -> logic.ui = logic.ui.copy(menuOpen = true)
             "search" -> logic.ui = logic.ui.copy(searchOpen = true, searchQuery = args["query"].orEmpty())
         }
-        if (args["follow"] == "1") logic.onRecordingStarted()
 
         val action = args["action"] ?: return
         when {
@@ -142,7 +142,9 @@ internal object MapArgs {
             action == "slope" -> logic.onSlopeKey()
             action == "hide" -> logic.hideButtons()
             action == "plan" -> logic.enterEdit(null)
-            action == "save" -> logic.savePlan(args["name"] ?: "合歡東峰規劃")
+            action == "measure-to" -> point(args["at"])?.let { logic.measureTo(it) }
+            action == "resume" -> logic.onResume()
+            action == "save" -> logic.savePlan(args["name"] ?: "燦光寮山規劃")
             action == "save-dup" -> logic.savePlan(SampleData.tracks.first().name)
             action == "pick" -> place?.let { logic.pickSearch(it) }
             action.startsWith("open:") -> logic.mock.openPath(action.removePrefix("open:"))
@@ -154,20 +156,20 @@ internal object MapArgs {
         return SampleData.places.firstOrNull { it.name == v }?.let { PlaceHit.of(it) }
     }
 
-    /** 符號說明的情境: 沿某條線找出符合條件的位置, 置中後辨識. */
+    /** 符號說明的情境: 沿某種線找出符合條件的位置, 置中後辨識. */
     private fun symbolScene(
         kind: String,
         logic: MapLogic,
     ) {
         val r = Identify.radius(logic.camera.metersPerDp, logic.density)
-        val (lineId, ok) =
+        val (lines, ok) =
             when (kind) {
-                "single" -> "r1" to { h: List<SymbolHit> -> h.size == 1 }
-                "unknown" -> "w2" to { h: List<SymbolHit> -> h.size == 1 && h[0].symbolName == null }
-                else -> "t3" to { h: List<SymbolHit> -> h.size >= 2 }
+                "single" -> AreaMap.roads.filter { it.kind == LineKind.ROAD_SECONDARY } to { h: List<SymbolHit> -> h.size == 1 }
+                "unknown" -> listOf(Identify.unknownLine) to { h: List<SymbolHit> -> h.size == 1 && h[0].symbolName == null }
+                else -> AreaMap.trails.filter { it.kind == LineKind.STEPS } to { h: List<SymbolHit> -> h.size >= 2 }
             }
         val c = logic.camera.center
-        val pts = dense(FakeMap.line(lineId).points).sortedBy { it.distanceTo(c) }
+        val pts = lines.filter { kind == "unknown" || it.near(c, 1500.0) }.flatMap { dense(it.points) }.sortedBy { it.distanceTo(c) }
         val spot = pts.firstOrNull { ok(Identify.find(it, r, logic.camera.metersPerDp)) } ?: return
         logic.setCamera(logic.camera.copy(center = spot))
         logic.identifyAt(spot)

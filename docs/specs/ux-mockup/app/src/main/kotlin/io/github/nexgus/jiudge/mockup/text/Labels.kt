@@ -111,10 +111,9 @@ object Labels {
         const val ORIENTATION_NORTH_UP = "地圖方向, 北方朝上"
         const val ORIENTATION_HEADING_UP = "地圖方向, 行進方向朝上"
         const val MY_LOCATION = "回到現在位置"
-        const val FOLLOWING = "跟隨中"
-        const val NOT_FOLLOWING = "未跟隨"
         const val SLOPE = "坡度"
         const val MILEAGE = "里程"
+        const val PHOTOS = "照片"
         const val CLOSE = "關閉"
         const val MORE = "更多"
         const val CLOSE_CURSOR = "關閉游標"
@@ -131,6 +130,12 @@ object Labels {
 
         /** 照片標記, 代入拍攝時刻. */
         fun photoMarker(time: String) = "照片, $time"
+
+        /** 代表數張照片的標記, 代入張數與最早一張的拍攝時刻. */
+        fun photoGroup(
+            count: Int,
+            time: String,
+        ) = "照片 $count 張, $time"
 
         /** "製作影片" 對話框的照片是否選取 (另行朗讀). */
         const val SELECTED = "已選取"

@@ -17,6 +17,7 @@ import io.github.nexgus.jiudge.mockup.theme.JiudgeTheme
 private fun PathRecord.overlay(
     kind: OverlayRouteKind,
     guided: Boolean = false,
+    selected: Boolean = false,
     dimmed: Boolean = false,
     movingWaypoint: Int? = null,
 ): OverlayRoute =
@@ -28,8 +29,9 @@ private fun PathRecord.overlay(
             waypoints.mapIndexed { i, w ->
                 OverlayWaypoint(parts[w.part][w.index].p, fixed = w.fixed, selected = i == 1)
             },
-        photos = photos.map { OverlayPhoto(it.at, Format.clock(it.time).take(5)) },
+        photos = photos.map { OverlayPhoto(it, Format.clock(it.time).take(5)) },
         guided = guided,
+        selected = selected,
         dimmed = dimmed,
         movingWaypoint = movingWaypoint,
     )
@@ -44,11 +46,11 @@ private fun MapOverlaysPreview() {
         OverlayScene(
             routes =
                 listOf(
-                    byId.getValue(SampleData.OUT_AND_BACK_TRACK_ID).overlay(OverlayRouteKind.TRACK),
+                    byId.getValue(SampleData.OUT_AND_BACK_TRACK_ID).overlay(OverlayRouteKind.TRACK, selected = true),
                     byId.getValue(SampleData.PHOTO_TRACK_ID).overlay(OverlayRouteKind.TRACK, dimmed = true),
-                    byId.getValue("pln-shimen-main").overlay(OverlayRouteKind.PLAN, guided = true),
+                    byId.getValue("pln-nanya").overlay(OverlayRouteKind.PLAN, guided = true),
                     byId.getValue("pln-river-import").overlay(OverlayRouteKind.PLAN_EDITING, movingWaypoint = 2),
-                    byId.getValue("pln-small-qilai").overlay(OverlayRouteKind.MEASURE),
+                    byId.getValue("pln-teapot").overlay(OverlayRouteKind.MEASURE),
                     OverlayRoute("live", OverlayRouteKind.RECORDING, live),
                     OverlayRoute("back", OverlayRouteKind.RETURN_TO_START, live.reversed().map { it.reversed() }),
                 ),
@@ -56,14 +58,14 @@ private fun MapOverlaysPreview() {
             mileageOn = true,
             provisionalFrom = liveEnd.p,
             location = OverlayLocation(MapPoint(liveEnd.x + 60, liveEnd.y + 40), OverlayFix.GPS, 30f, 25f),
-            pin = MapPoint(3330.0, 3720.0),
-            pinLabel = "石門山觀景台",
-            identified = MapPoint(1500.0, 4350.0),
-            candidates = listOf(MapPoint(1700.0, 3850.0), MapPoint(1720.0, 3880.0)),
+            pin = MapPoint(2511.0, 2458.0),
+            pinLabel = "燦光寮山",
+            identified = MapPoint(2100.0, 3000.0),
+            candidates = listOf(MapPoint(1700.0, 2600.0), MapPoint(1720.0, 2630.0)),
             crosshair = OverlayCrosshair(snapped = true, busy = true),
         )
     JiudgeTheme(dark = false) {
-        FakeMapView(camera = MapCamera(MapPoint(2600.0, 2900.0), 6.0), onCameraChange = {}) {
+        BaseMapView(camera = MapCamera(MapPoint(2600.0, 2900.0), 6.0), onCameraChange = {}, drawLabels = false) {
             MapOverlays(it, scene)
         }
     }

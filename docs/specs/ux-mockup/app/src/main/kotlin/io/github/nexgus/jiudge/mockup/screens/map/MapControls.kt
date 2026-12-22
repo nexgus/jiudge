@@ -27,9 +27,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import io.github.nexgus.jiudge.mockup.components.BarButton
 import io.github.nexgus.jiudge.mockup.components.ButtonBar
 import io.github.nexgus.jiudge.mockup.components.DISABLED_CONTENT_ALPHA
@@ -176,11 +180,16 @@ internal fun Metric(
     modifier: Modifier = Modifier,
     valueColor: Color = Color.Unspecified,
     alignCenter: Boolean = false,
+    unit: String? = null,
 ) {
     Column(modifier, horizontalAlignment = if (alignCenter) Alignment.CenterHorizontally else Alignment.Start) {
         Text(label, style = Jiudge.type.label, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         Text(
-            value,
+            // 中文的單位略小於數字, 否則該項的基線低於其他項.
+            buildAnnotatedString {
+                append(value)
+                if (unit != null) withStyle(SpanStyle(fontSize = 0.8.em)) { append(" $unit") }
+            },
             style = Jiudge.type.number,
             color = if (valueColor == Color.Unspecified) MaterialTheme.colorScheme.onSurface else valueColor,
             maxLines = 1,

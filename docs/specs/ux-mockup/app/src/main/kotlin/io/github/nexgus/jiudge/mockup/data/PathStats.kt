@@ -148,7 +148,7 @@ data class PathStats(
 
         /**
          * 沿路線每 30 m 取樣一次海拔, 各部分依序相接 (PES §6.1, §8.1).
-         * 海拔取自 [FakeMap.elevation], 不使用點上記錄的海拔.
+         * 海拔取自 [AreaMap.elevation], 不使用點上記錄的海拔.
          */
         fun profile(parts: List<List<PathPoint>>): List<ProfileSample> {
             val out = ArrayList<ProfileSample>()
@@ -200,7 +200,7 @@ data class PathStats(
             val y = a.y + (b.y - a.y) * f
             val t =
                 if (a.time != null && b.time != null) a.time + ((b.time - a.time) * f).toLong() else a.time
-            return ProfileSample(dist, MapPoint(x, y), FakeMap.elevation(x, y), t, null, part)
+            return ProfileSample(dist, MapPoint(x, y), AreaMap.elevation(x, y), t, null, part)
         }
     }
 }

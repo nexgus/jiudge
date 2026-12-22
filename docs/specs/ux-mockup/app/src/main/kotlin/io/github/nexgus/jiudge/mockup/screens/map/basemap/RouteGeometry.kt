@@ -1,13 +1,13 @@
 package io.github.nexgus.jiudge.mockup.screens.map.basemap
 
 import io.github.nexgus.jiudge.mockup.data.MapPoint
+import io.github.nexgus.jiudge.mockup.data.PathPoint
 import io.github.nexgus.jiudge.mockup.data.PathStats
 import io.github.nexgus.jiudge.mockup.theme.SlopeGrade
-import kotlin.math.PI
+import java.util.IdentityHashMap
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.ln
@@ -15,41 +15,49 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
- * 路線各層的寬度與間距 (dp). UX §5.1 只規定層次, 數值由 PIS 以實驗決定;
- * 以下為空殼自選的一組值, 在 1:25,000 與更大的比例下可看出去程與回程各自的坡度色與方向箭頭.
+ * 路線各層的寬度 (dp). UX §5.1 只規定層次, 數值由 PIS 以實驗決定;
+ * 以下為空殼自選的一組值. 路線畫在實際位置上, 各層皆為總寬. 坡度開關關閉時由外而內為描邊與種類色;
+ * 開啟時為邊線 (種類色), 分隔線與核心 (坡度色), 兩者的總寬相同.
  */
 internal object RouteDims {
-    const val CORE = 4f
-    const val SEPARATOR = 1f
-    const val EDGE = 1.5f
-    const val OUTLINE = 1.5f
+    const val OUTLINE_WIDTH = 16f
+    const val EDGE_WIDTH = 13f
 
-    /** 路線的左緣 (描邊外緣) 與實際位置之間的間距. */
-    const val GAP = 4f
+    /** 坡度開關開啟時, 邊線佔滿總寬, 只在分隔線之外露出細線. */
+    const val SLOPE_EDGE_WIDTH = 16f
+    const val SEPARATOR_WIDTH = 13.5f
+    const val CORE_WIDTH = 12f
 
-    /** 整條路線的寬度; 坡度開關關閉時分隔線的位置改畫種類色, 寬度不變. */
-    const val WIDTH = CORE + 2 * (SEPARATOR + EDGE + OUTLINE)
+    /** 坡度分段在畫面上的最短長度, 較短者併入相鄰的分段. */
+    const val MIN_SLOPE_RUN = 24f
 
-    /** 導引光帶比路線寬出的量 (兩側合計). */
-    const val BAND_EXTRA = 10f
+    /** 描邊在邊線之外的寬度 (單側), 也是疊圖上其他標記的描邊寬度. */
+    const val OUTLINE = (OUTLINE_WIDTH - EDGE_WIDTH) / 2
 
-    /** 錄製軌跡類先平滑化的視窗, 避免定位鋸齒使偏移後的線交疊. */
-    const val TRACK_SMOOTH = 24f
+    /** 整條路線的寬度; 坡度開關開啟與關閉時相同. */
+    const val WIDTH = OUTLINE_WIDTH
 
-    /** 規劃與量測的平滑化視窗, 只修圓轉角. */
-    const val PLAN_SMOOTH = 8f
+    /** 選擇中的路線的外框的總寬; 描邊兩側各露出 2 dp, 不改變線的位置. */
+    const val SELECTION_WIDTH = 20f
+
+    /** 導引光帶的總寬. */
+    const val BAND_WIDTH = 26f
+
+    /** 所有種類路線的平滑化視窗, 只修圓轉角並壓低定位鋸齒. */
+    const val SMOOTH = 8f
 
     /** 重取樣的間隔. */
     const val RESAMPLE = 2.5f
 
+    /** 判定重複經過同一處的距離 (dp), 另有公尺的下限 [MIN_PASS_M]. */
+    const val PASS_DP = 16f
+
     /** 方向箭頭的間隔 (UX 表 5-2). */
     const val ARROW_SPACING = 64f
 
-    /** 長虛線 (規劃路線) 與短虛線 (量測) 的線段與週期; 週期整除箭頭間隔, 箭頭因此落在線段中央. */
+    /** 長色帶 (規劃路線) 與短色帶 (量測) 較深一色的線段與週期; 週期整除箭頭間隔, 箭頭因此落在線段中央. */
     const val LONG_DASH_ON = 22f
     const val LONG_DASH_PERIOD = 32f
     const val SHORT_DASH_ON = 8f
@@ -59,10 +67,20 @@ internal object RouteDims {
 /** 重取樣的最小間隔 (公尺), 放大到極限時仍不產生過多的點. */
 private const val MIN_RESAMPLE_M = 2.0
 
-/** 同方向重疊的判定距離下限 (公尺), 涵蓋定位誤差. */
-private const val MIN_OVERLAP_M = 15.0
+/** 重複經過同一處的判定距離下限 (公尺), 涵蓋定位誤差. */
+private const val MIN_PASS_M = 15.0
 
-private const val MAX_LANE = 3
+/** 判定重複經過時, 兩點的沿線距離須大於判定距離的此倍數, 才不視為同一次經過. */
+private const val PASS_SEPARATION = 6
+
+/** 短於判定距離此倍數的一次經過併入前一段. */
+private const val PASS_MIN_RUN = 3
+
+/** 路線卡的按鍵與縮放無關, 以此固定的距離 (公尺) 判定是否重複經過同一處. */
+private const val BUTTON_PASS_M = 15.0
+
+/** 判定按鍵有無時的取樣間隔 (公尺). */
+private const val BUTTON_STEP_M = 5.0
 
 /** UX §5.7 的路線順序: 已開啟, 量測, 編輯中, 錄製中, 返回起點. */
 internal val OverlayRouteKind.drawOrder: Int
@@ -75,9 +93,9 @@ internal val OverlayRouteKind.drawOrder: Int
             OverlayRouteKind.RETURN_TO_START -> 4
         }
 
-/** 由定位記錄而成的路線, 平滑化的視窗較大. */
-internal val OverlayRouteKind.isRecorded: Boolean
-    get() = this == OverlayRouteKind.TRACK || this == OverlayRouteKind.RECORDING || this == OverlayRouteKind.RETURN_TO_START
+/** 重複經過同一處時, 最後一次經過者在最上面的種類 (PES: 錄製中, 編輯中, 量測中, 原路返回起點); 其餘預設第 1 次在最上面. */
+internal val OverlayRouteKind.lastPassOnTop: Boolean
+    get() = this != OverlayRouteKind.TRACK && this != OverlayRouteKind.PLAN
 
 /** PES §7: 已開啟的路線, 編輯中的規劃路線與量測的路線有里程標記; 錄製中的錄製軌跡沒有. */
 internal val OverlayRouteKind.hasMileage: Boolean
@@ -89,7 +107,7 @@ internal val OverlayRouteKind.hasMileage: Boolean
 internal val OverlayRouteKind.hasWaypoints: Boolean
     get() = this == OverlayRouteKind.PLAN || this == OverlayRouteKind.PLAN_EDITING || this == OverlayRouteKind.MEASURE
 
-/** 虛線的 (線段, 週期), 單位 dp; 實線為 null. */
+/** 深淺相間色帶的 (線段, 週期), 單位 dp; 實線為 null. */
 internal val OverlayRouteKind.dash: Pair<Float, Float>?
     get() =
         when (this) {
@@ -101,12 +119,58 @@ internal val OverlayRouteKind.dash: Pair<Float, Float>?
 /** 把每 dp 公尺數量化為 1/8 個二倍級距, 縮放時不必每幀重算幾何. */
 internal fun quantizeMetersPerDp(mpd: Double): Double = 2.0.pow((ln(mpd) / ln(2.0) * 8).roundToInt() / 8.0)
 
-/** 一段坡度分級固定的範圍 (沿線累計公尺); [grade] 為 null 表示沒有海拔. */
+/** 一段坡度分級固定的範圍 (沿線累計公尺) 與兩端的海拔; 沒有海拔時 [grade] 為 null. */
 internal class GradeRun(
     val from: Double,
     val to: Double,
-    val grade: SlopeGrade?,
-)
+    val eleFrom: Double,
+    val eleTo: Double,
+    val part: Int,
+) {
+    val length: Double get() = to - from
+
+    /** 兩端之間的平均坡度 (度, 上坡為正). */
+    val degrees: Double = Math.toDegrees(atan2(eleTo - eleFrom, to - from))
+    val grade: SlopeGrade? = if (degrees.isNaN()) null else SlopeGrade.of(degrees)
+
+    /** 與緊接在後的 [next] 合為一段. */
+    fun join(next: GradeRun): GradeRun = GradeRun(from, next.to, eleFrom, next.eleTo, part)
+}
+
+/** 相鄰, 屬於同一部分且同級的分段合為一段. */
+private fun joinSameGrade(runs: List<GradeRun>): List<GradeRun> {
+    val out = ArrayList<GradeRun>()
+    for (r in runs) {
+        val last = out.lastOrNull()
+        if (last != null && last.part == r.part && last.grade == r.grade) out[out.lastIndex] = last.join(r) else out += r
+    }
+    return out
+}
+
+/**
+ * 把短於 [minM] 公尺的分段由最短者開始併入坡度較接近的相鄰分段, 以合併後的平均坡度重新分級.
+ * 不跨越不相連的部分, 也不與沒有海拔的分段合併.
+ */
+private fun mergeShortGrades(
+    runs: List<GradeRun>,
+    minM: Double,
+): List<GradeRun> {
+    var list = runs
+    while (true) {
+        fun mergeable(
+            i: Int,
+            j: Int,
+        ): Boolean = j in list.indices && list[j].part == list[i].part && list[j].grade != null
+
+        val i =
+            list.indices
+                .filter { list[it].length < minM && list[it].grade != null && (mergeable(it, it - 1) || mergeable(it, it + 1)) }
+                .minByOrNull { list[it].length } ?: return list
+        val j = listOf(i - 1, i + 1).filter { mergeable(i, it) }.minBy { abs(list[it].degrees - list[i].degrees) }
+        val first = min(i, j)
+        list = joinSameGrade(list.subList(0, first) + list[first].join(list[first + 1]) + list.subList(first + 2, list.size))
+    }
+}
 
 /** 原始點列的一個部分, 帶沿線累計公尺 (不計部分之間的距離, 與 [PathStats.profile] 相同). */
 internal class RawPart(
@@ -152,18 +216,10 @@ internal class RawRoute(
                 val s = samples[k]
                 val e = samples[k + 1]
                 if (e.dist <= s.dist) continue
-                val g = s.gradeDeg?.let { SlopeGrade.of(it) }
-                val last = out.lastOrNull()
-                if (last != null && last.grade == g && last.to == s.dist) {
-                    out[out.lastIndex] = GradeRun(last.from, e.dist, g)
-                } else {
-                    out += GradeRun(s.dist, e.dist, g)
-                }
+                out += GradeRun(s.dist, e.dist, s.ele ?: Double.NaN, e.ele ?: Double.NaN, s.part)
             }
-            out
+            joinSameGrade(out)
         }
-
-    fun gradeAt(a: Double): SlopeGrade? = runs.firstOrNull { a >= it.from && a < it.to }?.grade
 
     /** 沿線 [a] 公尺處的實際位置. */
     fun pointAt(a: Double): MapPoint? {
@@ -223,12 +279,18 @@ internal class RawRoute(
         }
 }
 
-/** 偏移後的折線 (地圖公尺), 每點帶原始的沿線累計公尺 [a] (非遞減). */
+/** 平滑化後的折線 (地圖公尺), 每點帶原始的沿線累計公尺 [a] (非遞減), 第幾次經過 [pass] 與重疊的其他次數 [overlap]. */
 internal class ShapePart(
     val x: DoubleArray,
     val y: DoubleArray,
     val a: DoubleArray,
 ) {
+    /** 每點是第幾次經過 (1 起算), 已併入過短的段. */
+    val pass: IntArray = IntArray(a.size) { 1 }
+
+    /** 每點附近還有哪幾次經過 (位元遮罩, 第 n 次為第 n 位), 不含該點自己的次數. */
+    val overlap: IntArray = IntArray(a.size)
+
     val size: Int get() = a.size
     val startA: Double get() = a[0]
     val endA: Double get() = a[a.size - 1]
@@ -273,46 +335,58 @@ internal class ShapePart(
     }
 }
 
+/** 同一次經過的一段: [part] 的沿線 [from] 至 [to] 公尺, 第 [pass] 次. */
+internal class PassRun(
+    val part: Int,
+    val from: Double,
+    val to: Double,
+    val pass: Int,
+)
+
 /** 一條路線在某一比例下的幾何. */
 internal class RouteShape(
     val raw: RawRoute,
     val parts: List<ShapePart>,
+    /** 依行進順序的各次經過, 各部分的段首尾相接. */
+    val runs: List<PassRun>,
     /** 建立幾何時的每 dp 公尺數 (已量化). */
     val mpd: Double,
-)
+) {
+    val maxPass: Int = runs.maxOfOrNull { it.pass } ?: 1
 
-/** 平滑化後, 偏移前的一個部分. */
-private class SmoothPart(
-    val x: DoubleArray,
-    val y: DoubleArray,
-    val a: DoubleArray,
-    val tx: DoubleArray,
-    val ty: DoubleArray,
-    val lane: DoubleArray,
-)
+    /** 重複經過同一處的路線 (在此比例下). */
+    val repeats: Boolean get() = maxPass > 1
+
+    /**
+     * 最上面的次數: 錄製中, 編輯中, 量測中與原路返回起點為最後一次; 已開啟的路線為第 1 次, 每按一次 "切換去回程" 往後一次,
+     * 超過在此比例下的最大次數時回到第 1 次.
+     */
+    val topPass: Int =
+        if (raw.route.kind.lastPassOnTop) maxPass else Math.floorMod(raw.route.swapTurn, maxPass) + 1
+
+    /** 次數 [pass] 的上下順序, 愈大者愈上層: 最上面的次數最大, 其餘次數小者較上層. */
+    fun rank(pass: Int): Int = if (pass == topPass) Int.MAX_VALUE else -pass
+
+    /** 由下而上的繪製順序. */
+    val drawRuns: List<PassRun> = runs.sortedBy { rank(it.pass) }
+
+    /** 在此比例下的坡度分段, 過短者已合併. */
+    val gradeRuns: List<GradeRun> by lazy { mergeShortGrades(raw.runs, RouteDims.MIN_SLOPE_RUN * mpd) }
+}
 
 /**
- * 依 UX §5.1 的規則 1 建立各路線的幾何: 等距重取樣, 平滑化, 判定同方向重疊的車道, 向行進方向的右側偏移.
- * [raws] 須已依繪製順序排列; 後畫的路線在同方向重疊處向外偏移.
+ * 依 UX §5.1 建立各路線的幾何: 等距重取樣, 平滑化, 判定每點是第幾次經過並切成各次經過的段.
+ * 路線畫在實際位置上, 不偏移.
  */
 internal fun buildShapes(
     raws: List<RawRoute>,
     mpd: Double,
 ): List<RouteShape> {
     val step = max(RouteDims.RESAMPLE * mpd, MIN_RESAMPLE_M)
-    val smoothed =
-        raws.map { raw ->
-            val window = if (raw.route.kind.isRecorded) RouteDims.TRACK_SMOOTH else RouteDims.PLAN_SMOOTH
-            raw.parts.map { smoothPart(it, step, window * mpd) }
-        }
-    assignLanes(smoothed, step, mpd)
-    return raws.mapIndexed { r, raw ->
-        val parts =
-            smoothed[r].map { sp ->
-                val offsets = DoubleArray(sp.a.size) { (RouteDims.GAP + RouteDims.WIDTH / 2 + sp.lane[it] * RouteDims.WIDTH) * mpd }
-                offsetPart(sp, offsets)
-            }
-        RouteShape(raw, parts, mpd)
+    val thr = max(RouteDims.PASS_DP * mpd, MIN_PASS_M)
+    return raws.map { raw ->
+        val parts = raw.parts.map { smoothPart(it, step, RouteDims.SMOOTH * mpd) }
+        RouteShape(raw, parts, classifyPasses(parts, thr), mpd)
     }
 }
 
@@ -320,7 +394,7 @@ private fun smoothPart(
     p: RawPart,
     step: Double,
     windowM: Double,
-): SmoothPart {
+): ShapePart {
     val n0 = p.a.size
     val len = p.a[n0 - 1] - p.a[0]
     val count = if (len <= 0) 1 else max(2, ceil(len / step).toInt() + 1)
@@ -356,33 +430,7 @@ private fun smoothPart(
             boxFilter(y, half)
         }
     }
-    val tx = DoubleArray(count)
-    val ty = DoubleArray(count)
-    val reach = max(1, half)
-    var lastX = 1.0
-    var lastY = 0.0
-    var found = false
-    for (k in 0 until count) {
-        val i0 = max(0, k - reach)
-        val i1 = min(count - 1, k + reach)
-        val dx = x[i1] - x[i0]
-        val dy = y[i1] - y[i0]
-        val l = hypot(dx, dy)
-        if (l > 1e-6) {
-            lastX = dx / l
-            lastY = dy / l
-            if (!found) {
-                for (b in 0 until k) {
-                    tx[b] = lastX
-                    ty[b] = lastY
-                }
-                found = true
-            }
-        }
-        tx[k] = lastX
-        ty[k] = lastY
-    }
-    return SmoothPart(x, y, a, tx, ty, DoubleArray(count))
+    return ShapePart(x, y, a)
 }
 
 private fun boxFilter(
@@ -401,160 +449,161 @@ private fun boxFilter(
     System.arraycopy(out, 0, v, 0, n)
 }
 
+private fun cellKey(
+    cx: Long,
+    cy: Long,
+): Long = (cx shl 32) xor (cy and 0xFFFFFFFFL)
+
 /**
- * 同方向的重疊: 某點附近有較早繪製的路線 (或同一路線較早經過之處) 且方向相近時, 車道為該處的車道加一.
- * 車道先擴張再平均, 使車道變換處漸變.
+ * 沿行進順序判定每點是第幾次經過: 與較早的點相距在 [thr] 以內, 且沿線距離大於 [thr] 的 [PASS_SEPARATION] 倍者,
+ * 次數為那些點的最大次數加一, 否則為第 1 次. 點依各部分接續排列, 結果以 (部分, 索引) 的扁平順序回傳.
  */
-private fun assignLanes(
-    routes: List<List<SmoothPart>>,
-    step: Double,
-    mpd: Double,
+private fun passesOf(
+    parts: List<ShapePart>,
+    thr: Double,
+): IntArray {
+    val total = parts.sumOf { it.size }
+    val xs = DoubleArray(total)
+    val ys = DoubleArray(total)
+    val arcs = DoubleArray(total)
+    var k = 0
+    for (p in parts) {
+        for (i in 0 until p.size) {
+            xs[k] = p.x[i]
+            ys[k] = p.y[i]
+            arcs[k] = p.a[i]
+            k++
+        }
+    }
+    val pass = IntArray(total)
+    val grid = HashMap<Long, MutableList<Int>>()
+    for (i in 0 until total) {
+        val cx = floor(xs[i] / thr).toLong()
+        val cy = floor(ys[i] / thr).toLong()
+        var best = 0
+        for (dx in -1L..1L) {
+            for (dy in -1L..1L) {
+                val list = grid[cellKey(cx + dx, cy + dy)] ?: continue
+                for (j in list) {
+                    if (arcs[i] - arcs[j] <= PASS_SEPARATION * thr) continue
+                    if (hypot(xs[j] - xs[i], ys[j] - ys[i]) > thr) continue
+                    best = max(best, pass[j])
+                }
+            }
+        }
+        pass[i] = best + 1
+        grid.getOrPut(cellKey(cx, cy)) { ArrayList() } += i
+    }
+    return pass
+}
+
+/** 一個部分內連續同次的點 [i0, i1]. */
+private class IndexRun(
+    val i0: Int,
+    var i1: Int,
+    var pass: Int,
+)
+
+/** 把 [pass] 切成連續同次的段, 短於 [PASS_MIN_RUN] 倍 [thr] 的段併入前一段 (第一段除外), 併入後同次的相鄰段合為一段. */
+private fun mergeRuns(
+    pass: IntArray,
+    a: DoubleArray,
+    thr: Double,
+): List<IndexRun> {
+    val raw = ArrayList<IndexRun>()
+    for (i in pass.indices) {
+        val last = raw.lastOrNull()
+        if (last != null && last.pass == pass[i]) last.i1 = i else raw += IndexRun(i, i, pass[i])
+    }
+    val out = ArrayList<IndexRun>()
+    for (r in raw) {
+        val last = out.lastOrNull()
+        if (last != null && (last.pass == r.pass || a[r.i1] - a[r.i0] < PASS_MIN_RUN * thr)) {
+            last.i1 = r.i1
+        } else {
+            out += IndexRun(r.i0, r.i1, r.pass)
+        }
+    }
+    return out
+}
+
+/** 判定各點的次數, 切成段 (寫回各部分的 [ShapePart.pass]), 並記錄每點附近重疊的其他次數 ([ShapePart.overlap]). */
+private fun classifyPasses(
+    parts: List<ShapePart>,
+    thr: Double,
+): List<PassRun> {
+    val flat = passesOf(parts, thr)
+    val runs = ArrayList<PassRun>()
+    var base = 0
+    for ((pi, p) in parts.withIndex()) {
+        val local = flat.copyOfRange(base, base + p.size)
+        base += p.size
+        val merged = mergeRuns(local, p.a, thr)
+        for ((k, r) in merged.withIndex()) {
+            for (i in r.i0..r.i1) p.pass[i] = r.pass
+            val to = if (k + 1 < merged.size) p.a[merged[k + 1].i0] else p.a[p.size - 1]
+            runs += PassRun(pi, p.a[r.i0], to, r.pass)
+        }
+    }
+    markOverlaps(parts, thr)
+    return runs
+}
+
+/** 每點附近 (相距 [thr] 以內, 沿線距離大於 [thr] 的 [PASS_SEPARATION] 倍) 其他點的次數, 供判定方向箭頭是否被蓋住. */
+private fun markOverlaps(
+    parts: List<ShapePart>,
+    thr: Double,
 ) {
-    val thr = max(RouteDims.WIDTH * mpd, MIN_OVERLAP_M)
-    val selfSeparation = 6 * thr
-    val grid = HashMap<Long, MutableList<Long>>()
-
-    fun cellKey(
-        cx: Long,
-        cy: Long,
-    ): Long = (cx shl 32) xor (cy and 0xFFFFFFFFL)
-
-    fun key(
-        r: Int,
-        p: Int,
-        i: Int,
-    ): Long = (r.toLong() shl 48) or (p.toLong() shl 32) or i.toLong()
-
-    for ((r, parts) in routes.withIndex()) {
-        for ((pi, sp) in parts.withIndex()) {
-            val lanes = IntArray(sp.a.size)
-            for (i in sp.a.indices) {
-                val x = sp.x[i]
-                val y = sp.y[i]
-                var lane = 0
-                val cx = floor(x / thr).toLong()
-                val cy = floor(y / thr).toLong()
-                for (dx in -1L..1L) {
-                    for (dy in -1L..1L) {
-                        val list = grid[cellKey(cx + dx, cy + dy)] ?: continue
-                        for (k in list) {
-                            val ori = (k ushr 48).toInt()
-                            val op = ((k ushr 32) and 0xFFFF).toInt()
-                            val oi = (k and 0xFFFFFFFFL).toInt()
-                            val o = routes[ori][op]
-                            if (hypot(o.x[oi] - x, o.y[oi] - y) > thr) continue
-                            if (ori == r && abs(o.a[oi] - sp.a[i]) < selfSeparation) continue
-                            if (o.tx[oi] * sp.tx[i] + o.ty[oi] * sp.ty[i] < 0.7) continue
-                            lane = max(lane, o.lane[oi].roundToInt() + 1)
-                        }
+    if (parts.all { p -> p.pass.all { it == 1 } }) return
+    val grid = HashMap<Long, MutableList<Pair<Int, Int>>>()
+    for ((pi, p) in parts.withIndex()) {
+        for (i in 0 until p.size) {
+            grid.getOrPut(cellKey(floor(p.x[i] / thr).toLong(), floor(p.y[i] / thr).toLong())) { ArrayList() } += pi to i
+        }
+    }
+    for (p in parts) {
+        for (i in 0 until p.size) {
+            val cx = floor(p.x[i] / thr).toLong()
+            val cy = floor(p.y[i] / thr).toLong()
+            var mask = 0
+            for (dx in -1L..1L) {
+                for (dy in -1L..1L) {
+                    val list = grid[cellKey(cx + dx, cy + dy)] ?: continue
+                    for ((oj, j) in list) {
+                        val o = parts[oj]
+                        if (o.pass[j] == p.pass[i]) continue
+                        if (abs(o.a[j] - p.a[i]) <= PASS_SEPARATION * thr) continue
+                        if (hypot(o.x[j] - p.x[i], o.y[j] - p.y[i]) > thr) continue
+                        mask = mask or (1 shl min(o.pass[j], 30))
                     }
                 }
-                lanes[i] = min(lane, MAX_LANE)
-                sp.lane[i] = lanes[i].toDouble()
-                grid.getOrPut(cellKey(cx, cy)) { ArrayList() } += key(r, pi, i)
             }
-            // 擴張再平均, 視窗約 24 dp.
-            val k = max(1, (12 * mpd / step).roundToInt())
-            val dil = DoubleArray(lanes.size) { i -> (max(0, i - k)..min(lanes.size - 1, i + k)).maxOf { lanes[it] }.toDouble() }
-            boxFilter(dil, k)
-            System.arraycopy(dil, 0, sp.lane, 0, dil.size)
+            p.overlap[i] = mask
         }
     }
 }
+
+/** 記憶 [repeatsPlace] 的結果, 以點列的同一性為索引 (範例路線的點列在整個執行期間不變). */
+private val repeatCache = IdentityHashMap<List<List<PathPoint>>, Boolean>()
 
 /**
- * 向行進方向的右側偏移 [offsets] 公尺. 左轉處 (外側) 以圓弧接合; 折返處以半圓繞過端點;
- * 右轉處 (內側) 自交而倒退的點剔除.
+ * 路線是否重複經過同一處, 與縮放無關: 以固定的 15 m 判定, 路線卡的 "切換去回程" 按鍵的有無不隨縮放閃動.
+ * 規則與地圖上的相同: 與較早的點相距 15 m 以內且沿線距離大於 15 m 的 6 倍, 短於 45 m 的段併入前一段.
  */
-private fun offsetPart(
-    sp: SmoothPart,
-    offsets: DoubleArray,
-): ShapePart {
-    val n = sp.a.size
-    val ox = ArrayList<Double>(n + 16)
-    val oy = ArrayList<Double>(n + 16)
-    val oa = ArrayList<Double>(n + 16)
-    var lastPx = Double.NaN
-    var lastPy = Double.NaN
-
-    fun emit(
-        qx: Double,
-        qy: Double,
-        a: Double,
-        px: Double,
-        py: Double,
-    ) {
-        if (ox.isNotEmpty() && (px != lastPx || py != lastPy)) {
-            val dot = (qx - ox.last()) * (px - lastPx) + (qy - oy.last()) * (py - lastPy)
-            if (dot < 0) return
-        }
-        ox += qx
-        oy += qy
-        oa += a
-        lastPx = px
-        lastPy = py
-    }
-
-    if (n == 1) return ShapePart(doubleArrayOf(sp.x[0]), doubleArrayOf(sp.y[0]), doubleArrayOf(sp.a[0]))
-    // 去除重合的點, 方向才有定義.
-    val idx = ArrayList<Int>(n)
-    for (i in 0 until n) {
-        if (idx.isEmpty() || hypot(sp.x[i] - sp.x[idx.last()], sp.y[i] - sp.y[idx.last()]) > 0.05) idx += i
-    }
-    if (idx.size == 1) return ShapePart(doubleArrayOf(sp.x[0]), doubleArrayOf(sp.y[0]), doubleArrayOf(sp.a[0]))
-    val m = idx.size
-
-    fun dir(
-        i0: Int,
-        i1: Int,
-    ): Pair<Double, Double> {
-        val dx = sp.x[i1] - sp.x[i0]
-        val dy = sp.y[i1] - sp.y[i0]
-        val l = sqrt(dx * dx + dy * dy)
-        return dx / l to dy / l
-    }
-    for (k in 0 until m) {
-        val i = idx[k]
-        val px = sp.x[i]
-        val py = sp.y[i]
-        val off = offsets[i]
-        val dPrev = if (k > 0) dir(idx[k - 1], i) else null
-        val dNext = if (k < m - 1) dir(i, idx[k + 1]) else null
-        if (dPrev == null || dNext == null) {
-            val d = dPrev ?: dNext!!
-            emit(px + d.second * off, py - d.first * off, sp.a[i], px, py)
-            continue
-        }
-        val cross = dPrev.first * dNext.second - dPrev.second * dNext.first
-        val dot = dPrev.first * dNext.first + dPrev.second * dNext.second
-        val theta = atan2(cross, dot)
-        // 右側法向量 (地圖座標 y 向北): (dy, -dx).
-        val n0x = dPrev.second
-        val n0y = -dPrev.first
-        if (theta > 0.35 || theta < -2.6) {
-            val sweep = if (theta > 0) theta else 2 * PI + theta
-            val steps = ceil(sweep / 0.3).toInt()
-            val phi0 = atan2(n0y, n0x)
-            for (s in 0..steps) {
-                val phi = phi0 + sweep * s / steps
-                emit(px + cos(phi) * off, py + sin(phi) * off, sp.a[i], px, py)
+internal fun repeatsPlace(parts: List<List<PathPoint>>): Boolean =
+    repeatCache.getOrPut(parts) {
+        val shaped =
+            parts.filter { it.isNotEmpty() }.let { list ->
+                var base = 0.0
+                list.map { part ->
+                    val x = DoubleArray(part.size) { part[it].x }
+                    val y = DoubleArray(part.size) { part[it].y }
+                    val a = DoubleArray(part.size)
+                    a[0] = base
+                    for (i in 1 until part.size) a[i] = a[i - 1] + hypot(x[i] - x[i - 1], y[i] - y[i - 1])
+                    base = a[part.size - 1]
+                    smoothPart(RawPart(x, y, a), BUTTON_STEP_M, 0.0)
+                }
             }
-        } else {
-            val n1x = dNext.second
-            val n1y = -dNext.first
-            var bx = n0x + n1x
-            var by = n0y + n1y
-            val bl = hypot(bx, by)
-            if (bl < 1e-9) {
-                bx = n0x
-                by = n0y
-            } else {
-                bx /= bl
-                by /= bl
-            }
-            val miter = 1.0 / max(cos(theta / 2), 0.5)
-            emit(px + bx * off * miter, py + by * off * miter, sp.a[i], px, py)
-        }
+        classifyPasses(shaped, BUTTON_PASS_M).any { it.pass > 1 }
     }
-    return ShapePart(ox.toDoubleArray(), oy.toDoubleArray(), oa.toDoubleArray())
-}

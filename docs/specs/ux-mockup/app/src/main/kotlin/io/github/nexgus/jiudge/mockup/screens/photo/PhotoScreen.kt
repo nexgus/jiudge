@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,14 +59,21 @@ import io.github.nexgus.jiudge.mockup.theme.Jiudge
 import io.github.nexgus.jiudge.mockup.theme.Sym
 import kotlin.math.max
 
+/** 情境使用的照片標記: 有照片的錄製軌跡中最早的 3 張. */
+internal val samplePhotoGroup: List<String> =
+    SampleData.paths.first { it.id == SampleData.PHOTO_TRACK_ID }.photos.sortedBy { it.time }.take(3).map { it.id }
+
+private val livePhotoGroup: List<String> = SampleData.livePhotos.map { it.id }
+
 private fun photoScene(
     id: String,
     title: String,
     pathId: String,
-    index: Int,
+    photoIds: List<String>,
+    index: Int = 0,
     args: Map<String, String> = emptyMap(),
     state: (MockState) -> MockState = { it },
-) = Scene("photo-$id", title, listOf(Screen.Map, Screen.Photo(pathId, index)), args, state)
+) = Scene("photo-$id", title, listOf(Screen.Map, Screen.Photo(pathId, photoIds, index)), args, state)
 
 private val openedPhotoTrack: (MockState) -> MockState = { it.copy(openedPathIds = listOf(SampleData.PHOTO_TRACK_ID)) }
 
@@ -76,13 +85,17 @@ private val recordingWithPhotos: (MockState) -> MockState = { it.copy(recording 
  */
 val photoScenes: List<Scene> =
     listOf(
-        photoScene("first", "照片: 第一張 (合歡東峰賞雪, 共 5 張)", SampleData.PHOTO_TRACK_ID, 0, state = openedPhotoTrack),
-        photoScene("middle", "照片: 中間一張 (第 3 張)", SampleData.PHOTO_TRACK_ID, 2, state = openedPhotoTrack),
-        photoScene("last", "照片: 最後一張 (第 5 張)", SampleData.PHOTO_TRACK_ID, 4, state = openedPhotoTrack),
-        photoScene("remove-confirm", "照片: 移除的確認對話框", SampleData.PHOTO_TRACK_ID, 1, mapOf("dialog" to "remove"), openedPhotoTrack),
-        photoScene("live", "照片: 本次錄製的照片 (第 1 張, 共 2 張)", Screen.CURRENT_RECORDING, 0, state = recordingWithPhotos),
-        photoScene("live-last", "照片: 本次錄製的最後一張", Screen.CURRENT_RECORDING, 1, state = recordingWithPhotos),
-        photoScene("only-one", "照片: 只剩一張 (移除後回到地圖畫面)", Screen.CURRENT_RECORDING, 0) {
+        photoScene("first", "照片: 合一的標記, 第一張 (共 3 張)", SampleData.PHOTO_TRACK_ID, samplePhotoGroup, state = openedPhotoTrack),
+        photoScene("middle", "照片: 合一的標記, 中間一張 (第 2 張)", SampleData.PHOTO_TRACK_ID, samplePhotoGroup, 1, state = openedPhotoTrack),
+        photoScene("last", "照片: 合一的標記, 最後一張 (第 3 張)", SampleData.PHOTO_TRACK_ID, samplePhotoGroup, 2, state = openedPhotoTrack),
+        photoScene("single", "照片: 標記只代表一張照片 (不顯示第幾張)", SampleData.PHOTO_TRACK_ID, samplePhotoGroup.take(1), state = openedPhotoTrack),
+        photoScene("remove-confirm", "照片: 移除的確認對話框", SampleData.PHOTO_TRACK_ID, samplePhotoGroup, 1, mapOf("dialog" to "remove"), openedPhotoTrack),
+        photoScene("live", "照片: 本次錄製的照片 (第 1 張, 共 2 張)", Screen.CURRENT_RECORDING, livePhotoGroup, state = recordingWithPhotos),
+        photoScene("live-last", "照片: 本次錄製的最後一張", Screen.CURRENT_RECORDING, livePhotoGroup, 1, state = recordingWithPhotos),
+        photoScene("continuing-original", "照片: 接續錄製中檢視原錄製軌跡的照片 (從軌跡移除停用)", Screen.CURRENT_RECORDING, samplePhotoGroup) {
+            it.copy(recording = RecordingPhase.RECORDING, continuingPathId = SampleData.PHOTO_TRACK_ID)
+        },
+        photoScene("only-one", "照片: 標記的照片移除到只剩一張 (再移除後回到地圖畫面)", Screen.CURRENT_RECORDING, livePhotoGroup) {
             it.copy(recording = RecordingPhase.RECORDING, removedPhotoIds = setOf(SampleData.livePhotos.first().id))
         },
     )
@@ -92,9 +105,11 @@ val photoScenes: List<Scene> =
  *
  * 排列: 底色為遮罩色, 頂端應用程式列透明. 直式由上而下為關閉鍵, 拍攝時刻與第幾張, 照片, "從軌跡移除";
  * 橫式照片佔滿左側整個高度, 右側為窄欄, 由上而下為關閉鍵, 拍攝時刻與第幾張, "從軌跡移除".
- * 空殼沒有真正的照片, 以示意圖代替 (見 PhotoSketch.kt).
+ * 本次錄製的照片以示意圖代替 (見 PhotoSketch.kt).
  *
- * @param screen 照片所屬的錄製軌跡與起始的第幾張.
+ * 只檢視所點選的照片標記代表的照片; 標記只代表一張時不顯示第幾張, 全部移除後回到地圖畫面.
+ *
+ * @param screen 照片所屬的錄製軌跡, 可檢視的照片與起始的照片.
  * @param args 情境指定的局部狀態參數; dialog 為 "remove" 時顯示移除的確認對話框.
  */
 @Composable
@@ -104,8 +119,8 @@ fun PhotoScreen(
 ) {
     val mock = LocalMock.current
     val s = mock.state
-    val photos: List<SamplePhoto> =
-        (if (screen.pathId == Screen.CURRENT_RECORDING) s.livePhotos else s.path(screen.pathId)?.photos.orEmpty()).sortedBy { it.time }
+    val source = if (screen.pathId == Screen.CURRENT_RECORDING) s.recordingPhotos else s.path(screen.pathId)?.photos.orEmpty()
+    val photos: List<SamplePhoto> = source.filter { it.id in screen.photoIds }.sortedBy { it.time }
     var confirming by rememberSaveable { mutableStateOf(args["dialog"] == "remove") }
     var zoomed by remember { mutableStateOf(false) }
     val pager = rememberPagerState(initialPage = screen.index.coerceIn(0, max(photos.lastIndex, 0))) { photos.size }
@@ -116,7 +131,7 @@ fun PhotoScreen(
     val index = pager.currentPage.coerceIn(0, max(photos.lastIndex, 0))
     val current = photos.getOrNull(index)
     val timeText = current?.let { Format.dateTime(it.time) }.orEmpty()
-    val counterText = if (photos.isEmpty()) "" else "${index + 1}／${photos.size}"
+    val counterText = if (photos.size <= 1) "" else "${index + 1}／${photos.size}"
 
     val close: @Composable () -> Unit = {
         IconButton(onClick = { mock.back() }) {
@@ -124,8 +139,12 @@ fun PhotoScreen(
         }
     }
     val removeButton: @Composable () -> Unit = {
-        FilledTonalButton(onClick = { confirming = true }, enabled = current != null) {
-            JIcon(Sym.DELETE, contentDescription = null, small = true, tint = MaterialTheme.colorScheme.error)
+        val canRemove = current != null && s.canRemovePhoto(current)
+        // 底色為遮罩色, 停用樣式以白色呈現, 不使用表面上的文字色.
+        val colors = ButtonDefaults.filledTonalButtonColors(disabledContainerColor = white.copy(alpha = 0.12f), disabledContentColor = white.copy(alpha = 0.38f))
+        FilledTonalButton(onClick = { confirming = true }, enabled = canRemove, colors = colors) {
+            val tint = if (canRemove) MaterialTheme.colorScheme.error else LocalContentColor.current
+            JIcon(Sym.DELETE, contentDescription = null, small = true, tint = tint)
             Text(Labels.Photo.REMOVE, style = Jiudge.type.button, modifier = Modifier.padding(start = 8.dp))
         }
     }

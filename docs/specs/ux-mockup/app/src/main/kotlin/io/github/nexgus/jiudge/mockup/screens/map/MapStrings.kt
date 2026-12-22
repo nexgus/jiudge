@@ -44,6 +44,10 @@ internal object MapStrings {
     const val TOTAL_DISTANCE = "總距離"
     const val TOTAL_ASCENT = "總爬升"
     const val ASCENT = "累計爬升"
+
+    /** 路線卡與錄製面板的照片張數. */
+    const val PHOTOS = "照片"
+    const val PHOTO_UNIT = "張"
     const val DESCENT = "累計下降"
 
     /** 路線卡與錄製面板的數據 (PES 表 11-4, §9.6). */
@@ -61,6 +65,9 @@ internal object MapStrings {
 
     /** "關於" 對話框的內容 (PES §11.4). 版本依 PES §11.9 寫為 "版本號+提交識別碼", 此為範例值. */
     const val APP_VERSION = "0.11.0+a1b2c3d"
-    const val SOURCE_MAP = "地圖資料：OpenStreetMap 貢獻者、RudyMap、BRouter"
-    const val SOURCE_STYLE = "地圖樣式：OpenAndroMaps 的 Elevate 樣式"
+    const val SOURCE_MAP = "地圖：魯地圖 rudymap.tw"
+    const val SOURCE_MAP_DATA = "地圖資料：© OpenStreetMap contributors（ODbL）openstreetmap.org/copyright"
+    const val SOURCE_ROUTING = "路網資料：BRouter brouter.de"
+    const val SOURCE_ELEVATION = "高程：內政部20公尺網格數值地形模型資料，由魯地圖轉換（政府資料開放授權條款-第1版）"
+    const val SOURCE_STYLE = "樣式：Elevate by Tobias Kühn（CC BY-NC-SA 3.0）"
 }

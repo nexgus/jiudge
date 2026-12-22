@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -19,8 +21,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.data.PathPoint
+import io.github.nexgus.jiudge.mockup.data.SamplePhoto
 import io.github.nexgus.jiudge.mockup.screens.map.MapCamera
 import io.github.nexgus.jiudge.mockup.screens.map.MapProjection
+import io.github.nexgus.jiudge.mockup.screens.photo.rememberPhotoThumbnails
 import io.github.nexgus.jiudge.mockup.text.Labels
 import io.github.nexgus.jiudge.mockup.theme.Jiudge
 import io.github.nexgus.jiudge.mockup.theme.Sym
@@ -29,9 +33,9 @@ import kotlin.math.roundToInt
 /**
  * 地圖疊圖的介面 (主對話訂定的契約).
  *
- * 地圖畫面把要畫的內容整理成 [OverlayScene], 在 [FakeMapView] 的 overlay 中呼叫 [MapOverlays];
- * 假地圖負責依 UX 規格書第 5 章畫出. 本檔的型別與 [MapOverlays] 的簽章不得更改;
- * 假地圖可在 basemap/ 內另建檔案實作, 本檔只保留型別與入口.
+ * 地圖畫面把要畫的內容整理成 [OverlayScene], 在 [BaseMapView] 的 overlay 中呼叫 [MapOverlays];
+ * 底圖元件負責依 UX 規格書第 5 章畫出. 本檔的型別與 [MapOverlays] 的簽章不得更改;
+ * 底圖元件可在 basemap/ 內另建檔案實作, 本檔只保留型別與入口.
  */
 
 /** UX 表 5-1 的路線種類. 導引以 [OverlayRoute.guided] 表示, 不另設種類. */
@@ -64,10 +68,11 @@ data class OverlayWaypoint(
     val selected: Boolean = false,
 )
 
-/** 照片標記: 位置與拍攝時刻 (無障礙名稱 "照片, 拍攝時刻" 使用, UX 表 8-1). */
+/** 照片標記: 其中最早的一張 (顯示它的縮圖), 它的拍攝時刻 (無障礙名稱使用, UX 表 8-1) 與張數. */
 data class OverlayPhoto(
-    val at: MapPoint,
+    val photo: SamplePhoto,
     val timeLabel: String,
+    val count: Int = 1,
 )
 
 /** 一條路線. [parts] 為不相連的部分, 依行進方向排列. */
@@ -75,18 +80,25 @@ data class OverlayRoute(
     val id: String,
     val kind: OverlayRouteKind,
     val parts: List<List<PathPoint>>,
-    /** 規劃與量測的點; 第一點與最後一點以起點與終點標記顯示 (UX 表 5-2), 仍須列入. */
+    /** 規劃與量測的點; 第一點與最後一點以起點與終點旗幟顯示 (UX 表 5-2), 仍須列入. */
     val waypoints: List<OverlayWaypoint> = emptyList(),
     /** 照片的位置 (錄製軌跡). */
     val photos: List<OverlayPhoto> = emptyList(),
     /** 導引的對象, 下方加導引光帶. */
     val guided: Boolean = false,
-    /** 編輯或量測時其他路線降為 40% 不透明. */
+    /** 選擇中的路線 (路線卡顯示期間), 畫在全部路線之上, 描邊之外加疊圖黑的外框 (UX §5.1). */
+    val selected: Boolean = false,
+    /** 編輯或量測時的其他路線, 以及有選擇中的路線時其他已開啟的路線, 降為 40% 不透明. */
     val dimmed: Boolean = false,
     /** 移動中的點的索引 (在 [waypoints] 中), 與它相連的路段降為 40% 不透明. */
     val movingWaypoint: Int? = null,
     /** 坡度尚未算好時為 false, 核心以種類色顯示 (UX §5.2). */
     val slopeReady: Boolean = true,
+    /**
+     * 已開啟的路線重複經過同一處時, "切換去回程" 按下的次數; 最上面的是第 (次數 mod 最大次數 + 1) 次經過.
+     * 錄製中, 編輯中, 量測與原路返回起點的路線一律最後一次經過者在最上面, 不使用本欄位.
+     */
+    val swapTurn: Int = 0,
 )
 
 /** 現在位置標記的狀態 (UX 表 5-3). */
@@ -131,7 +143,8 @@ data class OverlayScene(
 )
 
 /**
- * 依 UX 規格書第 5 章畫出 [scene] 的全部疊圖, 上下順序依 UX §5.7. 路線的幾何 (重取樣, 平滑化, 靠右偏移)
+ * 依 UX 規格書第 5 章畫出 [scene] 的全部疊圖, 上下順序依 UX §5.7. 路線畫在實際位置上, 底圖的步道, 階梯與道路
+ * 浮在路線之上 (坡度開關開啟時除外), 地名與圖示畫在路線之上, 因此疊圖也負責繪製地圖的這兩部分. 路線的幾何 (重取樣, 平滑化, 各次經過的判定)
  * 只在路線或縮放改變時重算; 平移與旋轉只重新換算座標. 實作見 RouteGeometry.kt 與 OverlayDrawing.kt.
  */
 @Composable
@@ -140,24 +153,36 @@ fun MapOverlays(
     scene: OverlayScene,
 ) {
     val ordered = remember(scene.routes) { scene.routes.sortedBy { it.kind.drawOrder }.map { RawRoute(it) } }
+    val density = LocalDensity.current
+    val data by produceState(BaseMapData.cachedOrNull()) {
+        if (value == null) value = BaseMapData.load()
+    }
+    val halo = Jiudge.overlay.stroke
+    val marksDrawer = remember { BaseMapDrawer() }
+    val marks by rememberMapLayer(projection, halo, enabled = scene.routes.isNotEmpty()) { canvas, p -> marksDrawer.drawFloating(canvas, p, halo) }
+    val labelsDrawer = remember { BaseMapDrawer() }
+    val labels by rememberMapLayer(projection, data) { canvas, p -> labelsDrawer.drawLabels(canvas, p, data, density.fontScale) }
     val mpd = quantizeMetersPerDp(projection.camera.metersPerDp)
     val shapes = remember(ordered, mpd) { buildShapes(ordered, mpd) }
     val textMeasurer = rememberTextMeasurer(cacheSize = 64)
     val labelStyle = Jiudge.type.overlayLabel
     val icons =
         OverlayIcons(
-            flag = painterResource(Sym.SPORTS_SCORE.resId(filled = false, small = true, dark = false)),
-            camera = painterResource(Sym.PHOTO_CAMERA.resId(filled = false, small = true, dark = false)),
             pin = painterResource(Sym.LOCATION_ON.resId(filled = true, small = false, dark = false)),
         )
+    val thumbnails = rememberPhotoThumbnails(scene.routes.flatMap { r -> r.photos.map { it.photo } })
     Box(Modifier.fillMaxSize()) {
         Canvas(Modifier.fillMaxSize()) {
+            val xf = ScreenTransform(projection)
             OverlayPainter(
                 scope = this,
-                xf = ScreenTransform(projection),
+                xf = xf,
+                floatMarks = { marks?.drawTo(it, projection) },
+                drawLabels = { labels?.drawTo(it, projection) },
                 scene = scene,
                 shapes = shapes,
                 icons = icons,
+                thumbnails = thumbnails,
                 textMeasurer = textMeasurer,
                 labelStyle = labelStyle,
                 bearingDeg = projection.camera.bearingDeg,
@@ -166,13 +191,13 @@ fun MapOverlays(
         for (route in scene.routes) {
             for (photo in route.photos) {
                 // UX 表 8-1: 照片標記的無障礙名稱 "照片, 拍攝時刻"; 點選行為由地圖畫面處理.
-                val at = projection.toScreen(photo.at)
+                val at = projection.toScreen(photo.photo.at)
                 val half = with(LocalDensity.current) { 24.dp.toPx() }
                 Box(
                     Modifier
                         .offset { IntOffset((at.x - half).roundToInt(), (at.y - half).roundToInt()) }
                         .size(48.dp)
-                        .semantics { contentDescription = Labels.A11y.photoMarker(photo.timeLabel) },
+                        .semantics { contentDescription = if (photo.count > 1) Labels.A11y.photoGroup(photo.count, photo.timeLabel) else Labels.A11y.photoMarker(photo.timeLabel) },
                 )
             }
         }

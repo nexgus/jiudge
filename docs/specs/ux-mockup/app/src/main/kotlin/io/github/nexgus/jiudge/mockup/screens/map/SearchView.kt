@@ -45,7 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.data.Place
 import io.github.nexgus.jiudge.mockup.data.PlaceCategory
@@ -68,32 +68,6 @@ internal data class SearchOutcome(
 internal object PlaceSearch {
     private const val LIMIT = 50
 
-    /**
-     * 補充的範例地點: 沿台14甲線的 54 處 "越嶺古道遺址", 只供地點搜尋呈現符合的地點超過 50 個的情形
-     * (SampleData 只有 31 筆). 以 "遺址" 或 "古道" 搜尋即可看到.
-     */
-    private val extraPlaces: List<Place> by lazy {
-        // 只取核心區域內的原有路段, 延伸到涵蓋範圍邊緣的部分不放地點.
-        val road = FakeMap.line("r1").points.filter { it.x in 0.0..FakeMap.WIDTH_M }
-        val lens = (1 until road.size).map { road[it - 1].distanceTo(road[it]) }
-        val total = lens.sum()
-        (1..54).map { n ->
-            var d = total * n / 55.0
-            var i = 0
-            while (i < lens.size - 1 && d > lens[i]) {
-                d -= lens[i]
-                i++
-            }
-            val a = road[i]
-            val b = road[i + 1]
-            val f = (d / lens[i]).coerceIn(0.0, 1.0)
-            val p = MapPoint(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f + 40)
-            Place("越嶺古道遺址 $n", PlaceCategory.RUIN, p, null, Coordinates.district(p) ?: "")
-        }
-    }
-
-    private val allPlaces: List<Place> by lazy { SampleData.places + extraPlaces }
-
     fun run(
         query: String,
         index: PlaceIndexState,
@@ -108,7 +82,7 @@ internal object PlaceSearch {
             PlaceIndexState.READY -> Unit
         }
         val matched =
-            allPlaces
+            SampleData.places
                 .filter { it.name.contains(q, ignoreCase = true) }
                 .fold(ArrayList<Place>()) { acc, p ->
                     if (acc.none { it.name == p.name && it.category == p.category && it.at.distanceTo(p.at) <= 5.0 }) acc += p

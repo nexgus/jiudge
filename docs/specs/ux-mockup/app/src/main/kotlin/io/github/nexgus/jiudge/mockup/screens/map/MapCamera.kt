@@ -2,7 +2,7 @@ package io.github.nexgus.jiudge.mockup.screens.map
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import java.io.Serializable
 import kotlin.math.cos
@@ -10,9 +10,9 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * 地圖的視角 (第一階段提供的共用介面, 地圖畫面與假地圖共用).
+ * 地圖的視角 (第一階段提供的共用介面, 地圖畫面與地圖共用).
  *
- * @param center 畫面中央對應的假地圖座標 (公尺).
+ * @param center 畫面中央對應的地圖座標 (公尺).
  * @param metersPerDp 比例: 每 dp 代表幾公尺. 1:25,000 約為 3.97.
  * @param bearingDeg 地圖的旋轉角度 (度): 畫面上方對應的方位角, 北方朝上為 0, 行進方向朝東時為 90.
  */
@@ -28,14 +28,14 @@ data class MapCamera(
         /** 放大的極限 (約 1:3,150). */
         const val MIN_METERS_PER_DP = 0.5
 
-        /** 縮小的極限 (約 1:75,000): 直式與橫式畫面皆不超出假地圖 12 km 見方的地形範圍. */
+        /** 縮小的極限 (約 1:75,000): 直式與橫式畫面皆不超出地圖 12 km 見方的地形範圍. */
         const val MAX_METERS_PER_DP = 12.0
 
         /** 1:25,000 的比例 (PES §4.5, §7 的驗收條件). */
         const val METERS_PER_DP_1_25000 = 25_000 * 0.00015875
 
-        /** 首次啟動: 置中於假地圖, 比例使直式與橫式畫面皆被地圖填滿 (相當於 PES §4.1 的台灣本島全圖). */
-        val Initial = MapCamera(MapPoint(FakeMap.WIDTH_M / 2, FakeMap.HEIGHT_M / 2), 7.0)
+        /** 首次啟動: 框住範例的錄製軌跡 (燦光寮古道), 不同於 PES §4.1 的台灣本島全圖, 因為空殼只有這一帶的地圖. */
+        val Initial = MapCamera(MapPoint(2120.0, 2330.0), 5.0)
 
         /**
          * 框住 [points] 的視角. [widthDp] 與 [heightDp] 為地圖可見區域的大小, [paddingDp] 為四周的留白.
@@ -61,7 +61,7 @@ data class MapCamera(
     }
 }
 
-/** 假地圖座標與畫面像素之間的換算. [size] 為地圖元件的大小 (像素), [density] 為每 dp 的像素數. */
+/** 地圖座標與畫面像素之間的換算. [size] 為地圖元件的大小 (像素), [density] 為每 dp 的像素數. */
 class MapProjection(
     val camera: MapCamera,
     val size: IntSize,
@@ -74,7 +74,7 @@ class MapProjection(
     private val c = cos(rad)
     private val s = sin(rad)
 
-    /** 假地圖座標 → 畫面像素. */
+    /** 地圖座標 → 畫面像素. */
     fun toScreen(p: MapPoint): Offset {
         val dx = (p.x - camera.center.x) * pxPerMeter
         val dy = -(p.y - camera.center.y) * pxPerMeter
@@ -83,7 +83,7 @@ class MapProjection(
         return Offset((size.width / 2f + rx).toFloat(), (size.height / 2f + ry).toFloat())
     }
 
-    /** 畫面像素 → 假地圖座標. */
+    /** 畫面像素 → 地圖座標. */
     fun toMap(o: Offset): MapPoint {
         val rx = o.x - size.width / 2.0
         val ry = o.y - size.height / 2.0

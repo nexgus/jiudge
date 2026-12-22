@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,11 +34,11 @@ import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.mockup.components.RecordingStatusIcon
 import io.github.nexgus.jiudge.mockup.components.RecordingStatusInfo
 import io.github.nexgus.jiudge.mockup.components.RouteKindLabel
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
 import io.github.nexgus.jiudge.mockup.data.PathRecord
 import io.github.nexgus.jiudge.mockup.data.PathStats
-import io.github.nexgus.jiudge.mockup.screens.map.basemap.FakeMapView
+import io.github.nexgus.jiudge.mockup.screens.map.basemap.BaseMapView
 import io.github.nexgus.jiudge.mockup.state.GuidancePhase
 import io.github.nexgus.jiudge.mockup.text.Format
 import io.github.nexgus.jiudge.mockup.text.Msg
@@ -68,13 +69,14 @@ internal fun CardButton(
             small = true,
             tint = if (tint != Color.Unspecified && enabled && !primary) tint else LocalContentColor.current,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(6.dp))
         Text(label, style = Jiudge.type.button)
     }
     if (primary) {
         Button(onClick = onClick, enabled = enabled, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) { content() }
     } else {
-        TextButton(onClick = onClick, enabled = enabled, contentPadding = ButtonDefaults.TextButtonWithIconContentPadding) { content() }
+        // 內距小於 M3 的預設, 使路線卡的四個按鍵在常見的寬度下排成一列.
+        TextButton(onClick = onClick, enabled = enabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) { content() }
     }
 }
 
@@ -95,7 +97,7 @@ internal class CardParts(
     val buttons: @Composable () -> Unit,
 )
 
-/** 路線卡 (PES 表 11-4): 名稱, 種類, 距離, 累計爬升. */
+/** 路線卡 (PES 表 11-4): 名稱, 種類, 距離, 累計爬升, 照片的張數. */
 @Composable
 internal fun RouteCardContent(
     path: PathRecord,
@@ -105,9 +107,27 @@ internal fun RouteCardContent(
     val st = PathStats.of(path, demAvailable)
     Text(path.name, style = Jiudge.type.cardTitle, color = MaterialTheme.colorScheme.onSurface)
     RouteKindLabel(path.kind, Modifier.padding(top = 4.dp), guided = guided)
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+    Metrics(path.photos.size) {
         Metric(MapStrings.DISTANCE, Format.distance(st.distanceM))
         Metric(MapStrings.ASCENT, Format.meters(st.ascentM))
+    }
+}
+
+/** 數據列; 有照片時最後一項為照片的張數. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Metrics(
+    photoCount: Int,
+    photoCountColor: Color = Color.Unspecified,
+    metrics: @Composable () -> Unit,
+) {
+    FlowRow(
+        Modifier.padding(top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(28.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        metrics()
+        if (photoCount > 0) Metric(MapStrings.PHOTOS, "$photoCount", valueColor = photoCountColor, unit = MapStrings.PHOTO_UNIT)
     }
 }
 
@@ -146,10 +166,10 @@ internal fun RouteListContent(
 }
 
 /** 錄製面板 (PES 表 11-4, §9.3, §9.6, §9.8). */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RecordingPanelContent(
     info: RecordingStatusInfo,
+    photoCount: Int,
 ) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -158,7 +178,7 @@ internal fun RecordingPanelContent(
         Text(info.statusText, style = Jiudge.type.cardTitle, color = if (info.paused) dim else MaterialTheme.colorScheme.onSurface)
     }
     val numberColor = if (info.paused) dim else Color.Unspecified
-    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Metrics(photoCount, numberColor) {
         Metric(MapStrings.DISTANCE, info.distance, valueColor = numberColor)
         Metric(MapStrings.ELAPSED, info.elapsed, valueColor = numberColor)
         Metric(MapStrings.ASCENT, info.ascent, valueColor = numberColor)
@@ -266,7 +286,7 @@ internal fun CoordCardContent(
 ) {
     CoordinateRows(p, onCopy)
     HorizontalDivider(Modifier.padding(vertical = 4.dp), color = MaterialTheme.colorScheme.outlineVariant)
-    LabeledValue(MapStrings.ELEVATION, if (demAvailable) Format.meters(FakeMap.elevation(p)) else Format.NONE)
+    LabeledValue(MapStrings.ELEVATION, if (demAvailable) Format.meters(AreaMap.elevation(p)) else Format.NONE)
 }
 
 /** 符號卡 (PES §4.6): 符號的圖示, 中文名稱, 地物的名稱或編號, 路面的種類. */
@@ -286,7 +306,7 @@ internal fun SymbolCardContent(
 }
 
 /**
- * 符號的圖示: 以假地圖在該處的放大畫面呈現地圖樣式所畫的符號 (空殼沒有地圖樣式的圖檔).
+ * 符號的圖示: 以地圖在該處的放大畫面呈現地圖樣式所畫的符號 (空殼沒有地圖樣式的圖檔).
  * 上層另蓋一層不處理手勢的空白, 使點選交給外層的列.
  */
 @Composable
@@ -295,7 +315,7 @@ internal fun SymbolThumb(
     sizeDp: Int,
 ) {
     Box(Modifier.size(sizeDp.dp).clip(RoundedCornerShape(8.dp))) {
-        FakeMapView(
+        BaseMapView(
             camera = MapCamera(hit.at, 0.6),
             onCameraChange = {},
             gesturesEnabled = false,

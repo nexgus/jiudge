@@ -1,7 +1,7 @@
 package io.github.nexgus.jiudge.mockup.screens.map
 
-import io.github.nexgus.jiudge.mockup.data.FakeMap
 import io.github.nexgus.jiudge.mockup.data.MapPoint
+import io.github.nexgus.jiudge.mockup.data.SampleData
 import io.github.nexgus.jiudge.mockup.state.FixSource
 import io.github.nexgus.jiudge.mockup.state.MockState
 import io.github.nexgus.jiudge.mockup.state.RecordingPhase
@@ -27,12 +27,13 @@ internal data class SimFix(
 )
 
 /**
- * 依全域狀態模擬緩慢移動的現在位置 (PES §4.2). 未錄製時在武嶺附近緩慢徘徊 (低於每秒 0.5 m, 視為靜止);
- * 定位中位於本次錄製的起點附近; 錄製中由本次錄製的最後一點沿合歡主峰步道以每秒 0.8 m 前進; 已暫停時停在最後一點.
+ * 依全域狀態模擬緩慢移動的現在位置 (PES §4.2). 未錄製時在半屏山步道口附近緩慢徘徊 (低於每秒 0.5 m, 視為靜止);
+ * 定位中位於本次錄製的起點附近; 錄製中由本次錄製的最後一點沿步道往無耳茶壺山以每秒 0.8 m 前進; 已暫停時停在最後一點.
  */
 internal object SimLocation {
-    private val idleCenter = MapPoint(3430.0, 2520.0)
-    private val trail = FakeMap.line("t5").points
+    private val trail = SampleData.liveTrail
+    private val idleCenter = MapPoint(trail[0].x + 20, trail[0].y - 15)
+    private val recordedEnd = SampleData.liveRecorded.last()
 
     fun at(
         s: MockState,
@@ -50,15 +51,15 @@ internal object SimLocation {
             }
         return when (s.recording) {
             RecordingPhase.RECORDING -> {
-                val start = s.liveParts.lastOrNull()?.lastOrNull()?.p ?: trail[6]
-                val path = listOf(start) + trail.drop(7)
+                val start = s.liveParts.lastOrNull()?.lastOrNull()?.p ?: recordedEnd
+                val path = listOf(start) + SampleData.liveAhead
                 val (p, dir) = along(path, t * 0.8)
                 val moving = p != path.last()
                 val heading = if (s.hasCompass) compass else if (moving) dir else null
                 SimFix(p, fix, heading, if (moving) dir else heading, if (moving) 0.8 else 0.0, acc)
             }
             RecordingPhase.PAUSED, RecordingPhase.UNSAVED -> {
-                val p = s.liveParts.lastOrNull()?.lastOrNull()?.p ?: trail[6]
+                val p = s.liveParts.lastOrNull()?.lastOrNull()?.p ?: recordedEnd
                 SimFix(p, fix, if (s.hasCompass) compass else null, if (s.hasCompass) compass else null, 0.0, acc)
             }
             RecordingPhase.LOCATING -> {

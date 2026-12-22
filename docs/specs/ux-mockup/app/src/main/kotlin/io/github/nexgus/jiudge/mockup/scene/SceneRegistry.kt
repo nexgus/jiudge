@@ -33,18 +33,18 @@ object SceneRegistry {
     /** 不依賴畫面局部狀態的全域情境. */
     val globalScenes: List<Scene> =
         listOf(
-            Scene("default", "預設: 地圖畫面, 未錄製", listOf(Screen.Map)),
-            Scene("light", "淺色: 地圖畫面", listOf(Screen.Map)) { it.copy(themeMode = ThemeMode.LIGHT) },
-            Scene("dark", "深色: 地圖畫面", listOf(Screen.Map)) { it.copy(themeMode = ThemeMode.DARK) },
+            Scene("default", "預設: 地圖畫面, 未錄製, 開啟兩條錄製軌跡", listOf(Screen.Map)) { it.copy(openedPathIds = SampleData.REAL_TRACK_IDS) },
+            Scene("light", "淺色: 地圖畫面", listOf(Screen.Map)) { it.copy(themeMode = ThemeMode.LIGHT, openedPathIds = SampleData.REAL_TRACK_IDS) },
+            Scene("dark", "深色: 地圖畫面", listOf(Screen.Map)) { it.copy(themeMode = ThemeMode.DARK, openedPathIds = SampleData.REAL_TRACK_IDS) },
             Scene("first-launch", "首次啟動: 下載畫面尚未開始", listOf(Screen.Download)) {
                 it.copy(mapDataInstalled = false, firstDownload = true)
             },
-            Scene("opened-routes", "地圖上有三條已開啟的路線 (原路來回, 有照片, 規劃路線)", listOf(Screen.Map)) {
-                it.copy(openedPathIds = listOf("pln-north-west", SampleData.PHOTO_TRACK_ID, SampleData.OUT_AND_BACK_TRACK_ID))
+            Scene("opened-routes", "地圖上有兩條已開啟的錄製軌跡 (有照片, 原路來回)", listOf(Screen.Map)) {
+                it.copy(openedPathIds = SampleData.REAL_TRACK_IDS)
             },
             Scene("opened-routes-slope", "已開啟的路線, 坡度開啟", listOf(Screen.Map)) {
                 it.copy(
-                    openedPathIds = listOf("pln-north-west", SampleData.PHOTO_TRACK_ID, SampleData.OUT_AND_BACK_TRACK_ID),
+                    openedPathIds = SampleData.REAL_TRACK_IDS,
                     slopeOn = true,
                 )
             },
@@ -59,25 +59,25 @@ object SceneRegistry {
             Scene("recording-guiding", "錄製: 導引中 (規劃路線)", listOf(Screen.Map)) {
                 it.copy(
                     recording = RecordingPhase.RECORDING,
-                    openedPathIds = listOf("pln-small-qilai"),
+                    openedPathIds = listOf("pln-teapot"),
                     guidance = GuidancePhase.GUIDING,
-                    guidanceTarget = "pln-small-qilai",
+                    guidanceTarget = "pln-teapot",
                 )
             },
             Scene("recording-off-route", "錄製: 導引中而偏離路線", listOf(Screen.Map)) {
                 it.copy(
                     recording = RecordingPhase.RECORDING,
-                    openedPathIds = listOf("pln-small-qilai"),
+                    openedPathIds = listOf("pln-teapot"),
                     guidance = GuidancePhase.OFF_ROUTE,
-                    guidanceTarget = "pln-small-qilai",
+                    guidanceTarget = "pln-teapot",
                 )
             },
             Scene("recording-arrived", "錄製: 導引中而已抵達", listOf(Screen.Map)) {
                 it.copy(
                     recording = RecordingPhase.RECORDING,
-                    openedPathIds = listOf("pln-small-qilai"),
+                    openedPathIds = listOf("pln-teapot"),
                     guidance = GuidancePhase.ARRIVED,
-                    guidanceTarget = "pln-small-qilai",
+                    guidanceTarget = "pln-teapot",
                 )
             },
             Scene("recording-return", "錄製: 原路返回起點", listOf(Screen.Map)) {
@@ -101,7 +101,7 @@ object SceneRegistry {
                 it.copy(recording = RecordingPhase.UNSAVED)
             },
             Scene("unsaved-plan", "啟動時有未儲存的規劃 (編輯既有規劃路線時被結束)", listOf(Screen.Map)) {
-                it.copy(planDraftPending = true, planDraftOriginalId = "pln-shimen-main")
+                it.copy(planDraftPending = true, planDraftOriginalId = "pln-nanya")
             },
             Scene("unsaved-recording-and-plan", "啟動時同時有未儲存的錄製與規劃", listOf(Screen.Map)) {
                 it.copy(recording = RecordingPhase.UNSAVED, planDraftPending = true)

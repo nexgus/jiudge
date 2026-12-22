@@ -1,7 +1,8 @@
 package io.github.nexgus.jiudge.mockup.screens.map.basemap
 
 import android.graphics.Bitmap
-import io.github.nexgus.jiudge.mockup.data.FakeMap
+import android.graphics.BitmapFactory
+import io.github.nexgus.jiudge.mockup.data.AreaMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -38,10 +39,10 @@ internal class ContourSet(
     companion object {
         /** 空間分桶的邊長 (公尺). */
         const val BUCKET_M = 500.0
-        val BUCKETS_PER_SIDE = ceil((FakeMap.COVER_MAX_M - FakeMap.COVER_MIN_M) / BUCKET_M).toInt()
+        val BUCKETS_PER_SIDE = ceil((AreaMap.COVER_MAX_M - AreaMap.COVER_MIN_M) / BUCKET_M).toInt()
 
         /** 地圖座標的單一軸 [v] 所在的分桶行 (或列), 超出涵蓋範圍者歸入最近的一行. */
-        fun bucketAxis(v: Double): Int = floor((v - FakeMap.COVER_MIN_M) / BUCKET_M).toInt().coerceIn(0, BUCKETS_PER_SIDE - 1)
+        fun bucketAxis(v: Double): Int = floor((v - AreaMap.COVER_MIN_M) / BUCKET_M).toInt().coerceIn(0, BUCKETS_PER_SIDE - 1)
 
         fun bucketOf(
             x: Double,
@@ -62,11 +63,11 @@ internal class ContourLabel(
 internal const val CONTOUR_STEP_M = 10
 
 /**
- * 假地圖的底圖資料: 分層底色加地形陰影的點陣圖, 兩組等高線與計曲線標註的位置.
+ * 底圖資料: 分層底色加地形陰影的點陣圖, 兩組等高線與計曲線標註的位置.
  * 以行程層級的快取保存, 只計算一次; 畫面重建 (轉向, 切換情境) 時不重算.
  */
 internal class BaseMapData(
-    /** 點陣圖涵蓋整個涵蓋範圍, 第 0 列為北緣 (y = [FakeMap.COVER_MAX_M]), 第 0 行為西緣 (x = [FakeMap.COVER_MIN_M]), 每像素 [SHADE_CELL_M] 公尺, 像素中心對齊格點. */
+    /** 點陣圖涵蓋整個涵蓋範圍, 第 0 列為北緣 (y = [AreaMap.COVER_MAX_M]), 第 0 行為西緣 (x = [AreaMap.COVER_MIN_M]), 每像素 [SHADE_CELL_M] 公尺, 像素中心對齊格點. */
     val shade: Bitmap,
     /** 放大時使用的細等高線. */
     val fineContours: ContourSet,
@@ -75,13 +76,13 @@ internal class BaseMapData(
     val contourLabels: List<ContourLabel>,
 ) {
     companion object {
-        /** 格點間距: 涵蓋範圍 12 km 見方共 2001 x 2001 格, 點陣圖約 16 MB. */
+        /** 格點間距: 涵蓋範圍 12 km 見方共 2001 x 2001 格, 點陣圖約 16 MB; 與水域點陣圖的像素相同. */
         const val SHADE_CELL_M = 6.0
         private const val FINE_GRID_STRIDE = 2
         private const val COARSE_GRID_STRIDE = 5
 
-        /** 地形陰影的垂直誇張倍數: 假地形的坡度平緩, 不誇張則陰影幾乎看不出. */
-        private const val Z_FACTOR = 1.8
+        /** 地形陰影的垂直誇張倍數. */
+        private const val Z_FACTOR = 1.2
 
         @Volatile
         private var cached: BaseMapData? = null
@@ -96,7 +97,7 @@ internal class BaseMapData(
             }
 
         private suspend fun compute(): BaseMapData {
-            val n = ((FakeMap.COVER_MAX_M - FakeMap.COVER_MIN_M) / SHADE_CELL_M).roundToInt() + 1
+            val n = ((AreaMap.COVER_MAX_M - AreaMap.COVER_MIN_M) / SHADE_CELL_M).roundToInt() + 1
             // 格網的海拔, 列索引 0 為南緣 (y = 涵蓋範圍下界), 行索引 0 為西緣.
             val ele = FloatArray(n * n)
             coroutineScope {
@@ -105,34 +106,49 @@ internal class BaseMapData(
                     .map { start ->
                         async {
                             for (j in start until minOf(n, start + chunk)) {
-                                val y = FakeMap.COVER_MIN_M + j * SHADE_CELL_M
+                                val y = AreaMap.COVER_MIN_M + j * SHADE_CELL_M
                                 for (i in 0 until n) {
-                                    ele[j * n + i] = (FakeMap.elevation(FakeMap.COVER_MIN_M + i * SHADE_CELL_M, y) ?: 0.0).toFloat()
+                                    ele[j * n + i] = (AreaMap.elevation(AreaMap.COVER_MIN_M + i * SHADE_CELL_M, y) ?: 0.0).toFloat()
                                 }
                             }
                         }
                     }.awaitAll()
             }
-            val shade = shadeBitmap(ele, n)
+            val shade = shadeBitmap(ele, n, waterPixels(n))
             val fine = contours(ele, n, FINE_GRID_STRIDE)
             val coarse = contours(ele, n, COARSE_GRID_STRIDE)
             return BaseMapData(shade, fine, coarse, contourLabels())
         }
 
-        /** 分層底色乘上地形陰影. 光源在西北 (方位角 315 度, 仰角 45 度). */
+        /** 水域點陣圖的像素, 第 0 列為北緣; 亮度為水所佔的比例. */
+        private fun waterPixels(n: Int): IntArray {
+            val mask = AreaMap.openWaterMask().use { BitmapFactory.decodeStream(it) }
+            check(mask.width == n && mask.height == n) { "水域點陣圖的大小與格網不同" }
+            return IntArray(n * n).also { mask.getPixels(it, 0, n, 0, 0, n, n) }
+        }
+
+        /** 分層底色乘上地形陰影; 水域為單一底色. 光源在西北 (方位角 315 度, 仰角 45 度). */
         private fun shadeBitmap(
             ele: FloatArray,
             n: Int,
+            water: IntArray,
         ): Bitmap {
             val pixels = IntArray(n * n)
             val lx = -0.5
             val ly = 0.5
             val lz = sqrt(0.5)
             val tints = BaseMapPalette.tints.map { it.toArgbInt() }
+            val waterColor = BaseMapPalette.water.toArgbInt()
             for (j in 0 until n) {
                 val jm = (j - 1).coerceAtLeast(0)
                 val jp = (j + 1).coerceAtMost(n - 1)
                 for (i in 0 until n) {
+                    val at = (n - 1 - j) * n + i
+                    val wet = (water[at] and 0xFF) / 255.0
+                    if (wet == 1.0) {
+                        pixels[at] = waterColor
+                        continue
+                    }
                     val im = (i - 1).coerceAtLeast(0)
                     val ip = (i + 1).coerceAtMost(n - 1)
                     val dzdx = (ele[j * n + ip] - ele[j * n + im]) / ((ip - im) * SHADE_CELL_M) * Z_FACTOR
@@ -146,11 +162,17 @@ internal class BaseMapData(
                             .toInt()
                             .coerceIn(0, tints.size - 1)
                     val c = tints[band]
-                    val r = (((c shr 16) and 0xFF) * f).roundToInt().coerceIn(0, 255)
-                    val g = (((c shr 8) and 0xFF) * f).roundToInt().coerceIn(0, 255)
-                    val b = ((c and 0xFF) * f).roundToInt().coerceIn(0, 255)
+
+                    // 岸線上的像素依水所佔的比例混合陸地與水的顏色.
+                    fun channel(shift: Int): Int {
+                        val land = ((c shr shift) and 0xFF) * f
+                        return (land + (((waterColor shr shift) and 0xFF) - land) * wet).roundToInt().coerceIn(0, 255)
+                    }
+                    val r = channel(16)
+                    val g = channel(8)
+                    val b = channel(0)
                     // 點陣圖的第 0 列為北緣, 因此列索引翻轉.
-                    pixels[(n - 1 - j) * n + i] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    pixels[at] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
                 }
             }
             return Bitmap.createBitmap(pixels, n, n, Bitmap.Config.ARGB_8888)
@@ -200,8 +222,8 @@ internal class BaseMapData(
                     val cMin = minOf(minOf(z00, z10), minOf(z11, z01))
                     val cMax = maxOf(maxOf(z00, z10), maxOf(z11, z01))
                     var level = (ceil(cMin / CONTOUR_STEP_M) * CONTOUR_STEP_M).toInt()
-                    val x0 = FakeMap.COVER_MIN_M + i * step
-                    val y0 = FakeMap.COVER_MIN_M + j * step
+                    val x0 = AreaMap.COVER_MIN_M + i * step
+                    val y0 = AreaMap.COVER_MIN_M + j * step
                     while (level <= cMax) {
                         if (level >= minLevel && level <= maxLevel) {
                             val count = cellSegments(z00, z10, z11, z01, level.toFloat(), x0, y0, step, scratch)
@@ -292,17 +314,17 @@ internal class BaseMapData(
         private fun contourLabels(): List<ContourLabel> {
             val out = ArrayList<ContourLabel>()
             val rays = listOf(140.0, 320.0)
-            for (peak in FakeMap.peaks) {
+            for (peak in AreaMap.peaks) {
                 for (bearing in rays) {
                     val rad = Math.toRadians(bearing)
                     val dx = sin(rad)
                     val dy = cos(rad)
-                    var prev = FakeMap.elevation(peak.at) ?: continue
+                    var prev = AreaMap.elevation(peak.at) ?: continue
                     var r = 20.0
-                    while (r < 2600.0) {
+                    while (r < 1500.0) {
                         val x = peak.at.x + dx * r
                         val y = peak.at.y + dy * r
-                        val e = FakeMap.elevation(x, y) ?: break
+                        val e = AreaMap.elevation(x, y) ?: break
                         val crossed = floor(prev / 50.0) != floor(e / 50.0)
                         if (crossed) {
                             val level = (maxOf(floor(prev / 50.0), floor(e / 50.0)) * 50).toInt()
@@ -324,8 +346,8 @@ internal class BaseMapData(
             y: Double,
         ): Pair<Double, Double> {
             val h = 5.0
-            val ex = (FakeMap.elevation(x + h, y) ?: 0.0) - (FakeMap.elevation(x - h, y) ?: 0.0)
-            val ey = (FakeMap.elevation(x, y + h) ?: 0.0) - (FakeMap.elevation(x, y - h) ?: 0.0)
+            val ex = (AreaMap.elevation(x + h, y) ?: 0.0) - (AreaMap.elevation(x - h, y) ?: 0.0)
+            val ey = (AreaMap.elevation(x, y + h) ?: 0.0) - (AreaMap.elevation(x, y - h) ?: 0.0)
             val len = hypot(ex, ey).coerceAtLeast(1e-9)
             return ex / len to ey / len
         }

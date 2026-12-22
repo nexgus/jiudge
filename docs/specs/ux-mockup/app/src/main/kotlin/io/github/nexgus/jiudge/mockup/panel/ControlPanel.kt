@@ -52,6 +52,7 @@ import io.github.nexgus.jiudge.mockup.nav.Screen
 import io.github.nexgus.jiudge.mockup.nav.StatsFrom
 import io.github.nexgus.jiudge.mockup.nav.StatsTarget
 import io.github.nexgus.jiudge.mockup.scene.SceneRegistry
+import io.github.nexgus.jiudge.mockup.screens.photo.samplePhotoGroup
 import io.github.nexgus.jiudge.mockup.state.Dataset
 import io.github.nexgus.jiudge.mockup.state.DownloadFailure
 import io.github.nexgus.jiudge.mockup.state.DownloadPhase
@@ -186,7 +187,7 @@ private fun PanelContent(mock: MockController) {
                         listOf(Screen.Map, Screen.Files, Screen.Stats(StatsTarget.Saved(SampleData.PHOTO_TRACK_ID), StatsFrom.FILES)),
                     )
                 }
-                ActionButton("照片檢視畫面") { mock.resetStack(listOf(Screen.Map, Screen.Photo(SampleData.PHOTO_TRACK_ID, 0))) }
+                ActionButton("照片檢視畫面") { mock.resetStack(listOf(Screen.Map, Screen.Photo(SampleData.PHOTO_TRACK_ID, samplePhotoGroup))) }
                 ActionButton("出發前檢查畫面") { mock.resetStack(listOf(Screen.Map, Screen.Preflight)) }
             }
         }
@@ -228,7 +229,7 @@ private fun PanelContent(mock: MockController) {
                     if (v == GuidancePhase.NONE) it.copy(guidance = v, guidanceTarget = null) else it.copy(guidance = v, guidanceTarget = target)
                 }
             }
-            val targets = listOf<String?>(MockState.RETURN_TO_START, "pln-small-qilai", SampleData.OUT_AND_BACK_TRACK_ID)
+            val targets = listOf<String?>(MockState.RETURN_TO_START, "pln-teapot", SampleData.OUT_AND_BACK_TRACK_ID)
             Choice(
                 "導引的對象",
                 targets,

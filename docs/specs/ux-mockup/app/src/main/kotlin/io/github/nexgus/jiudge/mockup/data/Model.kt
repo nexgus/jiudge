@@ -3,8 +3,7 @@ package io.github.nexgus.jiudge.mockup.data
 import java.io.Serializable
 
 /**
- * 假地圖座標系上的一點. 單位為公尺, 原點在假地圖的左下角, x 向東, y 向北.
- * 原點在核心區域 ([FakeMap.WIDTH_M] x [FakeMap.HEIGHT_M]) 的左下角; 有地形的涵蓋範圍為 [FakeMap.COVER_MIN_M] 至 [FakeMap.COVER_MAX_M].
+ * 地圖座標系上的一點. 單位為公尺, x 向東, y 向北, 原點見 [AreaMap.ORIGIN_E]; 涵蓋範圍為 [AreaMap.COVER_MIN_M] 至 [AreaMap.COVER_MAX_M].
  */
 data class MapPoint(
     val x: Double,
@@ -47,7 +46,7 @@ data class PlanWaypoint(
 ) : Serializable
 
 /**
- * 錄製軌跡的照片 (PES §9.9). 空殼沒有真正的照片, 照片檢視畫面以 [subject] 與 [hue] 畫出示意圖.
+ * 錄製軌跡的照片 (PES §9.9). [image] 為真實照片的檔名 (resources/realmap/photos); 為 null 時以 [subject] 與 [hue] 畫出示意圖.
  *
  * @param time 拍攝時刻 (epoch 毫秒).
  * @param at 照片在錄製軌跡上的位置.
@@ -59,6 +58,7 @@ data class SamplePhoto(
     val at: MapPoint,
     val subject: String,
     val hue: Float,
+    val image: String? = null,
 ) : Serializable
 
 /**
