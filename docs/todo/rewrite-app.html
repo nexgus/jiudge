@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jiudge App 重寫計劃書</title>
+<style>
+  :root {
+    --bg: #ffffff;
+    --fg: #1f2328;
+    --muted: #59636e;
+    --border: #c9d1d9;
+    --head-bg: #f3f5f7;
+    --code-bg: #eef1f4;
+    --accent: #0b57d0;
+    --visited: #6b3fa0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171a;
+      --fg: #e3e6ea;
+      --muted: #9aa4af;
+      --border: #3a424b;
+      --head-bg: #1e2328;
+      --code-bg: #242a31;
+      --accent: #8ab4f8;
+      --visited: #c8a8f0;
+    }
+  }
+  html { background: var(--bg); color: var(--fg); }
+  body {
+    margin: 0;
+    padding: 24px 32px 64px;
+    font-family: -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", sans-serif;
+    font-size: 16px;
+    line-height: 1.7;
+  }
+  h1 { font-size: 1.8rem; margin: 0 0 4px; }
+  h2 { font-size: 1.35rem; margin: 40px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 1.1rem; margin: 28px 0 8px; }
+  p { margin: 8px 0; }
+  .meta { color: var(--muted); font-size: 0.9rem; }
+  code {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.9em;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+  table { border-collapse: collapse; width: 100%; margin: 12px 0; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--head-bg); font-weight: 600; }
+  ol, ul { margin: 8px 0; padding-left: 28px; }
+  li { margin: 4px 0; }
+  .nowrap { white-space: nowrap; }
+  a { color: var(--accent); }
+  a:visited { color: var(--visited); }
+  pre { background: var(--code-bg); padding: 10px 14px; border-radius: 6px; overflow-x: auto; }
+  pre code { padding: 0; background: none; }
+  .toc-list { column-width: 20em; list-style: none; padding-left: 0; }
+  .toc-list li { break-inside: avoid; }
+  .toc-d2 { padding-left: 1.2em; }
+  p.back-to-toc { text-align: right; font-size: 0.85rem; }
+</style>
+<style id="doc-table">
+/* 本元素由 doc-table 技能的 fit_tables.py 產生, 請勿手動修改. 計算環境: 視窗寬度 1010 px. */
+table :not(pre) > code{white-space:nowrap!important}
+/* t-def */
+table#t-def > * > tr > :nth-child(1){white-space:nowrap}
+table#t-def > thead > tr > :nth-child(2){white-space:nowrap}
+/* t-arch */
+table#t-arch > * > tr > :nth-child(1){width:48%}
+table#t-arch > thead > tr > :nth-child(1){white-space:nowrap}
+table#t-arch > * > tr > :nth-child(2){width:52%}
+table#t-arch > thead > tr > :nth-child(2){white-space:nowrap}
+/* t-port */
+table#t-port > * > tr > :nth-child(1){width:36%}
+table#t-port > thead > tr > :nth-child(1){white-space:nowrap}
+table#t-port > * > tr > :nth-child(2){width:31%}
+table#t-port > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-port > * > tr > :nth-child(3){width:33%}
+table#t-port > thead > tr > :nth-child(3){white-space:nowrap}
+/* t-s1 */
+table#t-s1 > * > tr > :nth-child(1){white-space:nowrap}
+table#t-s1 > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-s1 > * > tr > :nth-child(3){white-space:nowrap}
+/* t-s2 */
+table#t-s2 > * > tr > :nth-child(1){white-space:nowrap}
+table#t-s2 > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-s2 > * > tr > :nth-child(3){white-space:nowrap}
+/* t-s3 */
+table#t-s3 > * > tr > :nth-child(1){width:17%}
+table#t-s3 > thead > tr > :nth-child(1){white-space:nowrap}
+table#t-s3 > * > tr > :nth-child(2){width:64%}
+table#t-s3 > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-s3 > * > tr > :nth-child(3){width:19%}
+table#t-s3 > thead > tr > :nth-child(3){white-space:nowrap}
+/* t-s4 */
+table#t-s4 > * > tr > :nth-child(1){white-space:nowrap}
+table#t-s4 > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-s4 > * > tr > :nth-child(3){white-space:nowrap}
+/* t-s5 */
+table#t-s5 > * > tr > :nth-child(1){white-space:nowrap}
+table#t-s5 > * > tr > :nth-child(2){width:72%}
+table#t-s5 > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-s5 > * > tr > :nth-child(3){width:28%}
+table#t-s5 > thead > tr > :nth-child(3){white-space:nowrap}
+/* t-dev */
+table#t-dev > * > tr > :nth-child(1){white-space:nowrap}
+table#t-dev > * > tr > :nth-child(2){width:62%}
+table#t-dev > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-dev > * > tr > :nth-child(3){width:38%}
+table#t-dev > thead > tr > :nth-child(3){white-space:nowrap}
+/* t-alt */
+table#t-alt > * > tr > :nth-child(1){white-space:nowrap}
+table#t-alt > * > tr > :nth-child(2){width:62%}
+table#t-alt > thead > tr > :nth-child(2){white-space:nowrap}
+table#t-alt > * > tr > :nth-child(3){width:38%}
+table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
+</style>
+</head>
+<body>
+
+<h1>Jiudge App 重寫計劃書</h1>
+<p class="meta">最後更新: 2026-12-23. 依據: MRS v0.5, PES v0.16, UX 規格書 v0.15, ARCH v0.13, PIS v0.12.</p>
+<details open class="toc-block"><summary>目錄</summary><nav><ul class="toc-list">
+  <li id="toc-1" class="toc-d1"><a href="#sec-1">1. 目的</a></li>
+  <li id="toc-2" class="toc-d1"><a href="#sec-2">2. 定義</a></li>
+  <li id="toc-3" class="toc-d1"><a href="#sec-3">3. 執行規則</a></li>
+  <li id="toc-3-1" class="toc-d2"><a href="#sec-3-1">3.1 依據的順序</a></li>
+  <li id="toc-3-2" class="toc-d2"><a href="#sec-3-2">3.2 每個階段的完成條件</a></li>
+  <li id="toc-3-3" class="toc-d2"><a href="#sec-3-3">3.3 版本編號</a></li>
+  <li id="toc-3-4" class="toc-d2"><a href="#sec-3-4">3.4 同時進行的工作</a></li>
+  <li id="toc-4" class="toc-d1"><a href="#sec-4">4. 舊程式的處理</a></li>
+  <li id="toc-4-1" class="toc-d2"><a href="#sec-4-1">4.1 封存</a></li>
+  <li id="toc-4-2" class="toc-d2"><a href="#sec-4-2">4.2 取回的資源</a></li>
+  <li id="toc-4-3" class="toc-d2"><a href="#sec-4-3">4.3 移植的程式</a></li>
+  <li id="toc-5" class="toc-d1"><a href="#sec-5">5. 實作階段</a></li>
+  <li id="toc-5-1" class="toc-d2"><a href="#sec-5-1">5.1 階段 1, 封存與骨架</a></li>
+  <li id="toc-5-2" class="toc-d2"><a href="#sec-5-2">5.2 階段 2, 地圖</a></li>
+  <li id="toc-5-3" class="toc-d2"><a href="#sec-5-3">5.3 階段 3, 路線</a></li>
+  <li id="toc-5-4" class="toc-d2"><a href="#sec-5-4">5.4 階段 4, 錄製</a></li>
+  <li id="toc-5-5" class="toc-d2"><a href="#sec-5-5">5.5 階段 5, 圖片與影片</a></li>
+  <li id="toc-6" class="toc-d1"><a href="#sec-6">6. 驗證</a></li>
+  <li id="toc-6-1" class="toc-d2"><a href="#sec-6-1">6.1 在 Mac 上的測試</a></li>
+  <li id="toc-6-2" class="toc-d2"><a href="#sec-6-2">6.2 手機的連接</a></li>
+  <li id="toc-6-3" class="toc-d2"><a href="#sec-6-3">6.3 第一次覆蓋安裝</a></li>
+  <li id="toc-6-4" class="toc-d2"><a href="#sec-6-4">6.4 各階段的手機測試</a></li>
+  <li id="toc-6-5" class="toc-d2"><a href="#sec-6-5">6.5 須在手機上確認的做法</a></li>
+</ul></nav></details>
+
+<h2 id="sec-1">1. 目的</h2>
+<p>依 <code>docs/specs/</code> 的規格重新撰寫 Jiudge Android App. 新版以同一個 App 識別碼 <code>io.github.nexgus.jiudge</code> 覆蓋安裝舊版, 手機上既有的路線, 地圖資料與設定保留.</p>
+<p>工作分為五個階段. 開始撰寫新程式之前, 舊程式先移到 git 不追蹤的目錄.</p>
+<p class="back-to-toc"><a href="#toc-1">回到目錄</a></p>
+
+<h2 id="sec-2">2. 定義</h2>
+<table id="t-def">
+  <thead><tr><th>用詞</th><th>定義</th></tr></thead>
+  <tbody>
+  <tr><td><b>規格</b></td><td><code>docs/<wbr>specs/</code> 的五份文件, 即市場需求規格 (MRS), 產品外部規格 (PES), UX 規格書, 系統架構分析 (ARCH) 與產品內部規格 (PIS). 本計劃書以 "PIS §5.1" 的形式指稱其章節.</td></tr>
+  <tr><td><b>空殼</b></td><td><code>docs/<wbr>specs/<wbr>ux-mockup/</code> 的 App, 呈現各畫面的排列與操作流程, 沒有後端.</td></tr>
+  <tr><td><b>封存目錄</b></td><td><code>temp/<wbr>archive/<wbr>0.<wbr>11.<wbr>0/</code>, 存放舊程式. <code>temp/</code> 已列於 <code>.<wbr>gitignore</code>.</td></tr>
+  <tr><td><b>移植</b></td><td>自封存目錄複製一個檔案到新的位置, 依 PIS 修改後使用.</td></tr>
+  </tbody>
+</table>
+<p class="back-to-toc"><a href="#toc-2">回到目錄</a></p>
+
+<h2 id="sec-3">3. 執行規則</h2>
+<p class="back-to-toc"><a href="#toc-3">回到目錄</a></p>
+
+<h3 id="sec-3-1">3.1 依據的順序</h3>
+<ol>
+  <li>使用者看到的行為以 PES 為準. 外觀以 UX 規格書為準. 模組, 格式, 數值與訊息的文字以 PIS 為準.</li>
+  <li>畫面的排列以空殼為準. 空殼的程式碼不複製到新版, 只取用圖示的向量檔.</li>
+  <li>封存目錄的程式與 PIS 不同時, 以 PIS 為準.</li>
+  <li>規格彼此矛盾, 或依規格實作後無法達到 PES 的結果時, 該項工作停止, 提出證據與做法, 由使用者決定. 決定後先修改規格, 再修改程式.</li>
+  <li>PIS 沒有規定的尺寸與排列, 於實作時決定, 並在同一階段寫入 PIS.</li>
+</ol>
+<p class="back-to-toc"><a href="#toc-3-1">回到目錄</a></p>
+
+<h3 id="sec-3-2">3.2 每個階段的完成條件</h3>
+<ol>
+  <li>該階段的模組全部完成, 模組的位置與 PIS 第 11 章相同.</li>
+  <li><code>./gradlew test ktlintCheck</code> 全部通過.</li>
+  <li><code>./build.sh</code> 建置成功.</li>
+  <li>手機測試時, 每個新畫面在淺色與深色下各截圖一次, 與空殼比對. 字級放到最大時, 文字不重疊也不被截斷.</li>
+  <li>該階段的手機測試 (第 6 章) 全部通過. 階段 1 不安裝到手機, 不適用第 4 項與本項.</li>
+  <li>實作中決定的數值已寫入 PIS.</li>
+</ol>
+<p>提交 (commit) 由使用者進行. 每個階段完成後, 回報附上一行建議的提交訊息.</p>
+<p class="back-to-toc"><a href="#toc-3-2">回到目錄</a></p>
+
+<h3 id="sec-3-3">3.3 版本編號</h3>
+<p>舊版的 <code>versionCode</code> 為 23. 覆蓋安裝要求新的編號較大, 因此每次產生要安裝到手機的安裝檔之前, 以 <code>scripts/version.sh</code> 增加一次. 第一次執行 <code>scripts/version.sh --minor --alpha</code>, 版本為 0.12.0-alpha.1. 之後每次執行 <code>scripts/version.sh --alpha</code>. 階段 5 的測試全部通過後執行 <code>scripts/version.sh --final</code>, 版本為 0.12.0.</p>
+<p class="back-to-toc"><a href="#toc-3-3">回到目錄</a></p>
+
+<h3 id="sec-3-4">3.4 同時進行的工作</h3>
+<p>第 5 章各階段的表格把工作分組. 標示 "可同時進行" 的各組使用不同的目錄, 可以分給不同的執行者. <code>MainActivity</code>, <code>MapScreenState</code> 與 <code>LaunchCoordinator</code> 被多組使用, 同一時間只由一個執行者修改, 並在該階段的最後一組完成.</p>
+<p class="back-to-toc"><a href="#toc-3-4">回到目錄</a></p>
+
+<h2 id="sec-4">4. 舊程式的處理</h2>
+<p class="back-to-toc"><a href="#toc-4">回到目錄</a></p>
+
+<h3 id="sec-4-1">4.1 封存</h3>
+<p>封存目錄是一個可以單獨建置的 Gradle 專案, 供比對舊版的行為. 各項目的處理如下.</p>
+<table id="t-arch">
+  <thead><tr><th>項目</th><th>處理</th></tr></thead>
+  <tbody>
+  <tr><td><code>app/</code></td><td>整個移到封存目錄, 包括建置產物.</td></tr>
+  <tr><td><code>settings.<wbr>gradle.<wbr>kts</code>, <code>build.<wbr>gradle.<wbr>kts</code>, <code>gradle.<wbr>properties</code>, <code>gradle/</code>, <code>local.<wbr>properties</code></td><td>複製一份到封存目錄, 原處保留供新版使用.</td></tr>
+  <tr><td><code>build.<wbr>sh</code>, <code>install.<wbr>sh</code>, <code>scripts/</code></td><td>留在原處. 新版的 <code>app/</code> 位於相同的路徑, 這些腳本維持不變.</td></tr>
+  <tr><td><code>gradlew</code>, <code>gradlew.<wbr>bat</code></td><td>留在原處. 空殼與封存目錄以 <code>-p</code> 參數共用它.</td></tr>
+  <tr><td><code>docs/</code>, <code>mapdata/</code>, <code>temp/</code> 的其他內容</td><td>留在原處.</td></tr>
+  </tbody>
+</table>
+<p><code>app/</code> 移走後, git 顯示 125 個檔案被刪除. 這些檔案仍保留在 git 的歷史中.</p>
+<p class="back-to-toc"><a href="#toc-4-1">回到目錄</a></p>
+
+<h3 id="sec-4-2">4.2 取回的資源</h3>
+<p>下列檔案自封存目錄複製到新的 <code>app/</code>, 位置與內容不變:</p>
+<ul>
+  <li>路線計算的設定檔 <code>app/src/main/assets/hiking-mountain.brf</code> 與 <code>hiking-mountain-tough.brf</code>.</li>
+  <li>符號的中文名稱對照 <code>app/src/main/assets/symbols.json</code>.</li>
+  <li>App 圖示 <code>app/src/main/res/mipmap-*/</code> 與其原稿 <code>app/src/main/svg/</code>.</li>
+</ul>
+<p>介面圖示取自空殼的 <code>app/src/main/res/drawable/</code>, 包括 <code>ms_*.xml</code> 與 <code>ic_slope.xml</code>, 只複製新版用到的檔案.</p>
+<p class="back-to-toc"><a href="#toc-4-2">回到目錄</a></p>
+
+<h3 id="sec-4-3">4.3 移植的程式</h3>
+<p>下表的程式可以移植. 表中未列的舊程式不移植, 包括 <code>MainActivity.kt</code> 與各畫面的程式, 因為新版的畫面與狀態的劃分不同. 路徑省略 <code>app/src/main/kotlin/io/github/nexgus/jiudge/</code>.</p>
+<table id="t-port">
+  <thead><tr><th>舊的位置</th><th>新的模組</th><th>須修改之處</th></tr></thead>
+  <tbody>
+  <tr><td><code>core/<wbr>geo/<wbr>Twd97.<wbr>kt</code>, <code>core/<wbr>geo/<wbr>PolylineSimplify.<wbr>kt</code></td><td><code>Twd97</code>, <code>PolylineSimplify</code></td><td>兩點距離等共用的計算移到 <code>GeoMath</code>. 分帶的判定依 PIS §5.8.</td></tr>
+  <tr><td><code>core/<wbr>mapdata/<wbr>Downloader.<wbr>kt</code>, <code>ZipExtractor.<wbr>kt</code></td><td><code>Downloader</code>, <code>ZipExtractor</code></td><td>續傳紀錄依 PIS §2.10, 只在同一個鏡像站續傳. 錯誤改為 PIS §4.6 的代碼.</td></tr>
+  <tr><td><code>core/<wbr>mapdata/<wbr>MapDataCatalog.<wbr>kt</code>, <code>MapDataInstaller.<wbr>kt</code>, <code>MapUpdateChecker.<wbr>kt</code>, <code>MapVersion.<wbr>kt</code></td><td><code>MapDataCatalog</code>, <code>MapDataInstaller</code>, <code>MapUpdateChecker</code></td><td>安裝到版本資料夾並寫入完成標記 (PIS §3.4). 版本紀錄改為地圖資料清單 (PIS §2.4).</td></tr>
+  <tr><td><code>core/<wbr>location/<wbr>GpsSource.<wbr>kt</code>, <code>HeadingProvider.<wbr>kt</code></td><td><code>GpsSource</code>, <code>HeadingProvider</code></td><td>網路定位取代衛星定位的等待時間由 20 秒改為 30 秒 (PIS §5.1).</td></tr>
+  <tr><td><code>core/<wbr>index/</code>, <code>feature/<wbr>search/<wbr>PlaceSearch.<wbr>kt</code></td><td><code>PlaceIndex</code>, <code>PlaceIndexBuilder</code>, <code>PlaceIndexStore</code>, <code>PlaceSearch</code></td><td>同一地點的判定由相距 50 m 改為 5 m (PIS §5.6). 索引移到 <code>places/<wbr>places.<wbr>index</code>. 搜尋加入 TWD67 座標.</td></tr>
+  <tr><td><code>feature/<wbr>map/<wbr>RudyMapView.<wbr>kt</code>, <code>RawLabelStore.<wbr>kt</code>, <code>LabelOverlayView.<wbr>kt</code></td><td><code>RudyMapView</code>, <code>LabelOverlay</code></td><td>依地圖資料清單開啟檔案, 並在清單更換時重新開啟. 加入標示層.</td></tr>
+  <tr><td><code>feature/<wbr>identify/<wbr>SymbolIdentifier.<wbr>kt</code>, <code>SymbolTable.<wbr>kt</code>, <code>SvgSymbol.<wbr>kt</code></td><td><code>SymbolIdentifier</code>, <code>SymbolTable</code></td><td>介面依 PIS §4.2.2.</td></tr>
+  <tr><td><code>core/<wbr>elevation/</code>, <code>core/<wbr>stats/</code></td><td><code>DemElevation</code>, <code>SlopeSampler</code>, <code>SlopeScale</code>, <code>TraceStatsCalculator</code></td><td>區分涵蓋範圍外與無法讀取. 每個不相連的部分各自計算 (PIS §5.2).</td></tr>
+  <tr><td><code>core/<wbr>routing/</code></td><td><code>RouteCalculator</code>, <code>ToughPathDetector</code></td><td>加入第一點的移入, 附近沒有路的判定與 60 秒時限 (PIS §5.3).</td></tr>
+  <tr><td><code>data/<wbr>route/<wbr>Trace.<wbr>kt</code>, <code>PathStore.<wbr>kt</code></td><td><code>TraceCodec</code>, <code>PathStore</code></td><td>格式版本由 2 改為 3, 並讀取版本 1 與 2 (PIS §2.1). 加入鎖定, 照片與兩步驟的儲存 (PIS §4.2.7).</td></tr>
+  <tr><td><code>data/<wbr>route/<wbr>GpxImporter.<wbr>kt</code>, <code>GpxExporter.<wbr>kt</code></td><td><code>GpxImporter</code>, <code>GpxExporter</code></td><td>保留不相連的部分與錄製區段 (PIS §4.4, §4.5).</td></tr>
+  <tr><td><code>feature/<wbr>stats/<wbr>ChartViewport.<wbr>kt</code>, <code>ElevationProfileChart.<wbr>kt</code></td><td><code>ProfileChartPainter</code>, <code>ElevationProfileChart</code></td><td>畫法移到 <code>ProfileChartPainter</code>, 供畫面與圖片共用. 加入地點與時間橫軸 (PIS §5.11).</td></tr>
+  <tr><td><code>feature/<wbr>recording/<wbr>FixGate.<wbr>kt</code></td><td><code>FixGate</code></td><td>門檻與 PIS 表 5-1 相同, 維持不變. 介面改用 <code>LocationFix</code>.</td></tr>
+  </tbody>
+</table>
+<p>對應的單元測試一併移植, 並依新的介面與規則修改. 封存目錄有 23 個測試檔.</p>
+<p>下列實驗程式供參考畫法與計算, 不直接複製. 數值以 PIS 為準:</p>
+<ul>
+  <li><code>temp/pis-work/exp-route/src/</code>, 路線的平滑, 重複經過與標記.</li>
+  <li><code>temp/pis-work/exp-float/</code>, 標示層的樣式與疊放.</li>
+  <li><code>temp/pis-work/exp-twd67/twd67_exp.py</code>, TWD67 的換算.</li>
+  <li><code>temp/photo-test/</code>, 照片的偵測.</li>
+  <li><code>temp/video-exp/androidapp/</code>, 影片的地形, 貼圖, 視角與編碼.</li>
+</ul>
+<p class="back-to-toc"><a href="#toc-4-3">回到目錄</a></p>
+
+<h2 id="sec-5">5. 實作階段</h2>
+<p>各階段依順序進行. 新程式的根目錄為 <code>app/src/main/kotlin/io/github/nexgus/jiudge/</code>, 以下的目錄皆在其中. 單元測試放在 <code>app/src/test/kotlin/</code> 下的相同目錄.</p>
+<table id="t-stage">
+  <thead><tr><th>階段</th><th>完成後, 手機上可以使用的功能</th><th>安裝到手機</th></tr></thead>
+  <tbody>
+  <tr><td>1. 封存與骨架</td><td>無</td><td>否</td></tr>
+  <tr><td>2. 地圖</td><td>下載與更新地圖, 看地圖, 現在位置, 搜尋地點, 符號說明, 出發前檢查</td><td>是, 第一次覆蓋舊版</td></tr>
+  <tr><td>3. 路線</td><td>檔案管理, 規劃, 量測, 統計, GPX 檔的匯入, 匯出與分享</td><td>是</td></tr>
+  <tr><td>4. 錄製</td><td>錄製, 導引, 照片</td><td>是</td></tr>
+  <tr><td>5. 圖片與影片</td><td>存成圖片, 製作影片</td><td>是</td></tr>
+  </tbody>
+</table>
+<p>階段 2 安裝後, 到階段 4 完成之前, 手機上的 Jiudge 不能錄製.</p>
+<p class="back-to-toc"><a href="#toc-5">回到目錄</a></p>
+
+<h3 id="sec-5-1">5.1 階段 1, 封存與骨架</h3>
+<ol>
+  <li>確認 <code>git status</code> 沒有未提交的變更. 有變更時先請使用者提交.</li>
+  <li>建立封存目錄, 依 4.1 節移動與複製.</li>
+  <li><code>temp/pis-work/exp-float/android/app/build.gradle.kts</code> 以絕對路徑引用舊程式, 把路徑改為封存目錄.</li>
+  <li>執行 <code>./gradlew -p temp/archive/0.11.0 assembleDebug</code> 與 <code>./gradlew -p docs/specs/ux-mockup assembleRelease</code>, 確認兩者皆可建置.</li>
+  <li>建立新的 <code>app/</code>, 依 4.2 節取回資源. <code>app/build.gradle.kts</code> 沿用舊版的識別碼, SDK 版本, 簽署方式, git 資訊與 ktlint 的設定.</li>
+  <li>自 <code>gradle/libs.versions.toml</code> 與 <code>app/build.gradle.kts</code> 移除 <code>androidx.documentfile</code> 與 <code>material-icons-extended</code> (PIS §10.1).</li>
+  <li>依下表撰寫模組.</li>
+</ol>
+<table id="t-s1">
+  <thead><tr><th>工作</th><th>模組與目錄</th><th>同時進行</th></tr></thead>
+  <tbody>
+  <tr><td>基礎模組</td><td><code>JiudgeApp.<wbr>kt</code>; <code>core/<wbr>storage/</code> 的 <code>ProcessStartup</code>, <code>AppPaths</code>, <code>JiudgeDirs</code>, <code>SafeWrite</code>, <code>MediaScan</code>, <code>AppSettings</code>, <code>MapDataManifest</code>, <code>MapDataHealth</code></td><td>可同時進行</td></tr>
+  <tr><td>座標換算工具</td><td><code>core/<wbr>geo/</code> 的 <code>CoordinateFormat</code>, <code>Twd97</code>, <code>Twd67</code>, <code>GeoMath</code>, <code>PolylineSimplify</code></td><td>可同時進行</td></tr>
+  <tr><td>共用的介面元件</td><td><code>ui/</code> 的配色, 延伸色彩, 字級, banner, 對話框與限時訊息 (PIS §6.7)</td><td>可同時進行</td></tr>
+  <tr><td>App 的骨架</td><td><code>MainActivity.<wbr>kt</code>; <code>app/</code> 的 <code>ScreenNavigator</code>, <code>LaunchCoordinator</code>, <code>PermissionCoordinator</code>; <code>AndroidManifest.<wbr>xml</code> 的權限</td><td>前三組完成後</td></tr>
+  </tbody>
+</table>
+<p><code>ProcessStartup</code> 在這個階段即完成舊版資料的全部轉換 (PIS §3.4, §10.2), 因為第一次覆蓋安裝時就會執行. 單元測試以舊版的資料夾與檔案為輸入, 包括轉換到一半被結束後重新執行的情形.</p>
+<p class="back-to-toc"><a href="#toc-5-1">回到目錄</a></p>
+
+<h3 id="sec-5-2">5.2 階段 2, 地圖</h3>
+<table id="t-s2">
+  <thead><tr><th>工作</th><th>模組與目錄</th><th>同時進行</th></tr></thead>
+  <tbody>
+  <tr><td>下載服務</td><td><code>service/<wbr>download/</code> 的 <code>DownloadService</code>, <code>MapDataCatalog</code>, <code>Downloader</code>, <code>MapDataInstaller</code>, <code>ZipExtractor</code>, <code>MapUpdateChecker</code>, <code>DownloadStatus</code>; <code>feature/<wbr>download/</code> 的 <code>DownloadScreenState</code></td><td>可同時進行</td></tr>
+  <tr><td>地圖繪製</td><td><code>core/<wbr>map/</code> 的 <code>RudyMapView</code>, <code>MarkingTheme</code>, <code>LabelOverlay</code>, <code>SymbolIdentifier</code>, <code>SymbolTable</code>; <code>core/<wbr>elevation/</code> 的 <code>DemElevation</code></td><td>可同時進行</td></tr>
+  <tr><td>定位</td><td><code>core/<wbr>location/</code> 的 <code>GpsSource</code>, <code>HeadingProvider</code>; <code>feature/<wbr>preflight/</code> 的 <code>PreflightState</code></td><td>可同時進行</td></tr>
+  <tr><td>地點搜尋</td><td><code>core/<wbr>places/</code> 的 <code>PlaceIndex</code>, <code>PlaceIndexBuilder</code>, <code>PlaceIndexStore</code>, <code>PlaceSearch</code></td><td>可同時進行</td></tr>
+  <tr><td>地圖畫面</td><td><code>feature/<wbr>map/</code> 的 <code>MapScreenState</code>, 地圖的操作, 現在位置標記, 座標卡, 搜尋, 符號說明, 地圖更新與關於對話框</td><td>前四組完成後</td></tr>
+  </tbody>
+</table>
+<p>錄製, 規劃, 檔案管理與 "量測到此" 的入口在這個階段停用, 於階段 3 與階段 4 啟用.</p>
+<p class="back-to-toc"><a href="#toc-5-2">回到目錄</a></p>
+
+<h3 id="sec-5-3">5.3 階段 3, 路線</h3>
+<table id="t-s3">
+  <thead><tr><th>工作</th><th>模組與目錄</th><th>同時進行</th></tr></thead>
+  <tbody>
+  <tr><td>路線檔案</td><td><code>core/<wbr>paths/</code> 的 <code>PathStore</code>, <code>TraceCodec</code>, <code>PhotoStore</code>, <code>GpxImporter</code>, <code>GpxExporter</code>; <code>core/<wbr>storage/</code> 的 <code>PathSummaryCache</code>, <code>ShareProvider</code></td><td>可同時進行</td></tr>
+  <tr><td>統計與剖面圖</td><td><code>core/<wbr>elevation/</code> 的 <code>SlopeSampler</code>, <code>SlopeScale</code>, <code>TraceStatsCalculator</code>; <code>core/<wbr>profile/</code> 的 <code>ProfileChartPainter</code>, <code>ElevationProfileChart</code>; <code>core/<wbr>places/</code> 的 <code>ProfilePlaces</code></td><td>可同時進行</td></tr>
+  <tr><td>路線計算</td><td><code>core/<wbr>routing/</code> 的 <code>RouteCalculator</code>, <code>ToughPathDetector</code></td><td>可同時進行</td></tr>
+  <tr><td>路線的畫法</td><td><code>core/<wbr>overlay/</code> 的 <code>PathPainter</code>, <code>PathOverlayLayer</code></td><td>統計與剖面圖完成後</td></tr>
+  <tr><td>檔案管理, 統計, 匯入與匯出</td><td><code>feature/<wbr>files/</code> 的 <code>FileManagerState</code>; <code>feature/<wbr>stats/</code> 的 <code>StatsScreenState</code>; <code>feature/<wbr>transfer/</code> 的 <code>ImportCoordinator</code>, <code>ExportCoordinator</code> (GPX 檔)</td><td>路線檔案, 統計與剖面圖完成後</td></tr>
+  <tr><td>規劃與量測</td><td><code>feature/<wbr>planning/</code> 的 <code>PlanEditor</code>; <code>feature/<wbr>map/</code> 的 <code>OpenedPaths</code>, 路線卡與路線清單</td><td>前五組完成後</td></tr>
+  </tbody>
+</table>
+<p>接續錄製, 導引, 照片, 存成圖片與製作影片的入口在這個階段停用, 於階段 4 與階段 5 啟用.</p>
+<p class="back-to-toc"><a href="#toc-5-3">回到目錄</a></p>
+
+<h3 id="sec-5-4">5.4 階段 4, 錄製</h3>
+<table id="t-s4">
+  <thead><tr><th>工作</th><th>模組與目錄</th><th>同時進行</th></tr></thead>
+  <tbody>
+  <tr><td>錄製的寫入</td><td><code>service/<wbr>recording/</code> 的 <code>FixGate</code>, <code>RecordingJournal</code>, <code>RecordingSession</code>, <code>RecordingStatus</code></td><td>可同時進行</td></tr>
+  <tr><td>導引</td><td><code>service/<wbr>recording/</code> 的 <code>Guidance</code></td><td>可同時進行</td></tr>
+  <tr><td>照片檢視</td><td><code>feature/<wbr>photo/</code> 的 <code>PhotoViewerState</code>; 照片標記的合一與縮圖 (PIS §5.5)</td><td>可同時進行</td></tr>
+  <tr><td>錄製服務</td><td><code>service/<wbr>recording/</code> 的 <code>RecordingService</code>, <code>PhotoWatcher</code>, <code>RecordingAlerts</code>; <code>AndroidManifest.<wbr>xml</code> 查詢相機 App 的宣告 (PIS §4.3.4)</td><td>錄製的寫入與導引完成後</td></tr>
+  <tr><td>錄製的畫面</td><td><code>feature/<wbr>map/</code> 的錄製面板, 錄製狀態列, 導引對話框與錄製中地圖的移動; <code>LaunchCoordinator</code> 的恢復</td><td>前四組完成後</td></tr>
+  </tbody>
+</table>
+<p class="back-to-toc"><a href="#toc-5-4">回到目錄</a></p>
+
+<h3 id="sec-5-5">5.5 階段 5, 圖片與影片</h3>
+<table id="t-s5">
+  <thead><tr><th>工作</th><th>模組與目錄</th><th>同時進行</th></tr></thead>
+  <tbody>
+  <tr><td>圖片</td><td><code>core/<wbr>map/</code> 的 <code>MapImageRenderer</code>; <code>feature/<wbr>transfer/</code> 的 <code>ExportCoordinator</code> (圖片)</td><td>可同時進行</td></tr>
+  <tr><td>影片的計算</td><td><code>core/<wbr>elevation/</code> 的 <code>ElevationGrid</code>; <code>service/<wbr>video/</code> 的 <code>VideoSnapshot</code>, <code>TerrainMeshBuilder</code>, <code>VideoCameraPlanner</code></td><td><code>MapImageRenderer</code> 完成後</td></tr>
+  <tr><td>影片的繪製與編碼</td><td><code>service/<wbr>video/</code> 的 <code>VideoRenderer</code>, <code>VideoEncoder</code>, <code>VideoService</code>, <code>VideoStatus</code></td><td>影片的計算完成後</td></tr>
+  <tr><td>影片的畫面</td><td><code>feature/<wbr>files/</code> 的製作影片對話框; <code>feature/<wbr>map/</code> 的影片 banner; <code>ExportCoordinator</code> (影片)</td><td>影片的繪製與編碼完成後</td></tr>
+  <tr><td>收尾</td><td>依新版改寫 <code>README.<wbr>md</code>; 核對 PIS 與程式一致</td><td>最後</td></tr>
+  </tbody>
+</table>
+<p class="back-to-toc"><a href="#toc-5-5">回到目錄</a></p>
+
+<h2 id="sec-6">6. 驗證</h2>
+<p class="back-to-toc"><a href="#toc-6">回到目錄</a></p>
+
+<h3 id="sec-6-1">6.1 在 Mac 上的測試</h3>
+<p>單元測試涵蓋不需要手機的規則. 除了移植的測試, 另新增下列項目:</p>
+<ul>
+  <li>TWD67 的換算, 以 <code>temp/pis-work/exp-twd67/data</code> 的控制點核對.</li>
+  <li>路線檔案版本 1 與 2 的讀取, 寫入中斷的最後一行, 未知種類的紀錄.</li>
+  <li>錄製暫存檔在每一個儲存步驟中斷後的恢復 (PIS §2.2).</li>
+  <li>導引的剩餘距離, 偏離, 抵達與原路返回起點, 包括原路來回的路線.</li>
+  <li>照片的判定, 包括存入的 App, 資料夾, 相機資訊, 以及不足一秒的拍攝時刻.</li>
+  <li>影片的分段與視角的計算.</li>
+</ul>
+<p class="back-to-toc"><a href="#toc-6-1">回到目錄</a></p>
+
+<h3 id="sec-6-2">6.2 手機的連接</h3>
+<p>手機平時不連接. 需要安裝時依下列順序進行:</p>
+<ol>
+  <li>Mac 上的測試與建置全部通過.</li>
+  <li>Claude 說明這次測試的項目與預估時間, 請使用者接上手機並解鎖.</li>
+  <li>使用者回覆已接上後, Claude 才執行 <code>adb devices</code> 確認, 並以 <code>./install.sh</code> 安裝.</li>
+  <li>Claude 進行可以用電腦操作的測試. 需要走動或拍照的項目由使用者進行.</li>
+  <li>Claude 告知可以拔除, 並回報結果.</li>
+</ol>
+<p>測試期間不執行 <code>scripts/clear.sh</code>, 也不解除安裝 Jiudge, 因為兩者會刪除手機上的資料. 測試中改變的手機設定, 例如定位功能, 權限, 字級與深色模式, 於測試結束時還原.</p>
+<p class="back-to-toc"><a href="#toc-6-2">回到目錄</a></p>
+
+<h3 id="sec-6-3">6.3 第一次覆蓋安裝</h3>
+<p>階段 2 第一次安裝時, 手機上的舊版資料即為升級的測試資料. 依下列順序進行:</p>
+<ol>
+  <li>以 <code>adb shell dumpsys package io.github.nexgus.jiudge</code> 記下已安裝的版本.</li>
+  <li>以 <code>adb pull</code> 把手機的 <code>Documents/Jiudge</code> 複製到 <code>temp/archive/phone-backup/</code>, 並比對檔案的數量與大小.</li>
+  <li>請使用者在舊版開始一段錄製, 移動至少 50 m, 不儲存. 這段錄製用於確認錄製暫存檔的轉換.</li>
+  <li>以 <code>./install.sh</code> 覆蓋安裝. 系統因簽署不同而拒絕時, 停止安裝並告知使用者, 不解除安裝舊版.</li>
+  <li>開啟 Jiudge. 不出現下載畫面, 直接顯示地圖, 即表示地圖資料的轉換成功.</li>
+  <li>確認 <code>Documents/Jiudge/paths</code> 的路線檔案與備份相同, 並確認錄製暫存檔已移到專屬空間.</li>
+</ol>
+<p>階段 3 安裝後, 檔案管理畫面須列出備份中的全部路線. 階段 4 安裝後, 須出現 "未儲存的錄製" 對話框, 其內容為第 3 步的錄製.</p>
+<p class="back-to-toc"><a href="#toc-6-3">回到目錄</a></p>
+
+<h3 id="sec-6-4">6.4 各階段的手機測試</h3>
+<table id="t-dev">
+  <thead><tr><th>階段</th><th>Claude 以電腦操作</th><th>使用者操作</th></tr></thead>
+  <tbody>
+  <tr><td>2</td><td>地圖更新的檢查, 中斷下載後續傳, 地圖旋轉與縮放, 五種座標格式, 地點搜尋, 符號說明, 出發前檢查</td><td>戶外的現在位置與方向</td></tr>
+  <tr><td>3</td><td>規劃, 編輯與量測; 開啟, 改名與刪除測試用的路線; 統計與剖面圖; GPX 檔的匯入與匯出; 強制結束後恢復規劃草稿</td><td>分享 GPX 檔給其他 App; 從電腦的檔案管理程式查看 Jiudge 資料夾</td></tr>
+  <tr><td>4</td><td>開始, 暫停, 繼續與儲存; 強制結束後恢復錄製; 關閉定位功能的異常通知</td><td>實際走一段路, 包括螢幕關閉, 導引, 刻意偏離, 拍照與原路返回</td></tr>
+  <tr><td>5</td><td>存成圖片; 三種影片長度的製作時間; 取消製作; 製作中強制結束</td><td>檢視圖片與影片; 分享影片</td></tr>
+  </tbody>
+</table>
+<p>錄製與照片在使用者可提供的每一支手機上各測試一次, 因為各廠牌存放照片與限制背景工作的方式不同.</p>
+<p class="back-to-toc"><a href="#toc-6-4">回到目錄</a></p>
+
+<h3 id="sec-6-5">6.5 須在手機上確認的做法</h3>
+<p>下列做法在該階段最先測試. 結果不符合時採用右欄的做法, 並修改規格.</p>
+<table id="t-alt">
+  <thead><tr><th>階段</th><th>做法與判定條件</th><th>不符合時的做法</th></tr></thead>
+  <tbody>
+  <tr><td>3</td><td>規劃的第一點以該點與東方 1 m 之處計算一段, 取得路網上的位置 (PIS §5.3). 在步道旁, 路口與沒有路的地方各試三處, 結果須與地圖上的路相符.</td><td>改以東, 南, 西, 北四個方向依序計算, 取移動距離最短的結果.</td></tr>
+  <tr><td>3</td><td>寫入檔案後通知媒體掃描 (PIS §3.5). 手機保持連接時, 電腦上須看得到新檔案.</td><td>規格改為重新連接 USB 後可見.</td></tr>
+  <tr><td>4</td><td>沒有位置權限而恢復錄製時, 以綁定維持錄製服務 (PIS §7.3). 切換到其他 App 10 分鐘後返回, 錄製須仍為已暫停.</td><td>取消綁定. 錄製暫存檔已寫入儲存裝置, 使用者返回時重新執行恢復.</td></tr>
+  <tr><td>4</td><td>照片存入相簿後隨即加入錄製軌跡 (PIS §5.5). 螢幕關閉時由鎖定畫面開啟相機拍照, 解鎖後照片須已加入.</td><td>返回 Jiudge 與儲存時的查詢仍會加入照片. 記錄該手機的延遲, 由使用者決定是否增加定時查詢.</td></tr>
+  <tr><td>5</td><td>在 Pixel 10a 上, 30, 45 與 60 秒的影片分別在 45, 60 與 75 秒內製作完成 (PIS §5.13.5).</td><td>找出最耗時的步驟並改善. 仍不符合時, 以測得的時間提出新的條件, 由使用者決定.</td></tr>
+  </tbody>
+</table>
+<p class="back-to-toc"><a href="#toc-6-5">回到目錄</a></p>
+</body>
+</html>

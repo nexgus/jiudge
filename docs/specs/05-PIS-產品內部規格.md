@@ -8,9 +8,9 @@ table :not(pre) > code{white-space:nowrap!important}
 %23_html > table:nth-of-type(1) > thead > tr > :nth-child(2){white-space:nowrap}
 /* tab-1-1 */
 blockquote:has(%23tab-1-1) + table > * > tr > :nth-child(1){white-space:nowrap}
-blockquote:has(%23tab-1-1) + table > * > tr > :nth-child(2){width:54%25}
+blockquote:has(%23tab-1-1) + table > * > tr > :nth-child(2){width:51%25}
 blockquote:has(%23tab-1-1) + table > thead > tr > :nth-child(2){white-space:nowrap}
-blockquote:has(%23tab-1-1) + table > * > tr > :nth-child(3){width:46%25}
+blockquote:has(%23tab-1-1) + table > * > tr > :nth-child(3){width:49%25}
 blockquote:has(%23tab-1-1) + table > thead > tr > :nth-child(3){white-space:nowrap}
 /* tab-1-2 */
 blockquote:has(%23tab-1-2) + table > * > tr > :nth-child(1){white-space:nowrap}
@@ -108,15 +108,15 @@ blockquote:has(%23tab-4-1) + table > thead > tr > :nth-child(4){white-space:nowr
 blockquote:has(%23tab-4-1) + table > * > tr > :nth-child(5){width:23%25}
 blockquote:has(%23tab-4-1) + table > thead > tr > :nth-child(5){white-space:nowrap}
 /* tab-4-2 */
-blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(1){width:15%25}
+blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(1){width:16%25}
 blockquote:has(%23tab-4-2) + table > thead > tr > :nth-child(1){white-space:nowrap}
-blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(2){width:17%25}
+blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(2){width:22%25}
 blockquote:has(%23tab-4-2) + table > thead > tr > :nth-child(2){white-space:nowrap}
-blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(3){width:32%25}
+blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(3){width:27%25}
 blockquote:has(%23tab-4-2) + table > thead > tr > :nth-child(3){white-space:nowrap}
 blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(4){width:19%25}
 blockquote:has(%23tab-4-2) + table > thead > tr > :nth-child(4){white-space:nowrap}
-blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(5){width:17%25}
+blockquote:has(%23tab-4-2) + table > * > tr > :nth-child(5){width:16%25}
 blockquote:has(%23tab-4-2) + table > thead > tr > :nth-child(5){white-space:nowrap}
 /* tab-4-3 */
 blockquote:has(%23tab-4-3) + table > * > tr > :nth-child(1){width:25%25}
@@ -226,10 +226,10 @@ blockquote:has(%23tab-12-1) + table > thead > tr > :nth-child(3){white-space:now
 
 | 項目 | 內容 |
 |---|---|
-| 文件版本 | v0.11 |
-| 撰寫日期 | 2026-12-22 |
+| 文件版本 | v0.12 |
+| 撰寫日期 | 2026-12-23 |
 | 狀態 | 草案 (Draft) |
-| 依據 | Jiudge 市場需求規格 (MRS) v0.5, 產品外部規格 (PES) v0.15, UX 規格書 v0.14, 系統架構分析 v0.12 |
+| 依據 | Jiudge 市場需求規格 (MRS) v0.5, 產品外部規格 (PES) v0.16, UX 規格書 v0.15, 系統架構分析 v0.13 |
 | 文件範疇 | 定義各元件的內部設計, 即模組的劃分, 保存的資料與格式, 資料夾與檔名, 介面, 核心邏輯與參數, 背景執行與建置, 以及達成 PES 與 UX 規格書所定結果的門檻, 時間與尺寸, 和訊息的逐字文字. 不規定使用者得到的結果與操作的行為 (由 PES 規定), 畫面的外觀與排列 (由 UX 規格書與空殼畫面規定), 以及元件的劃分與選型的理由 (由系統架構分析規定) |
 
 本文件沿用 MRS, PES, UX 規格書與系統架構分析的用語, 包括規劃路線, 錄製軌跡, 地圖資料, Jiudge 資料夾, 地點索引, 規劃草稿, 錄製區段, 錄製暫存檔, 更新暫存區與地圖資料清單, 以及系統架構分析的單位名稱 (主 Activity, 下載服務, 錄製服務, 影片製作服務) 與共用元件名稱. 另沿用系統架構分析的三個簡稱:
@@ -258,7 +258,7 @@ Jiudge 的程式在一個行程內執行, 由系統架構分析的四個單位 (
 |---|---|---|
 | `MainActivity` | 唯一的 Activity. 建立並持有本表其餘模組; 接收啟動器, 通知與其他 App 傳來的 intent ([§4.3](#sec-4-3)); 持有向系統要求權限與開啟系統設定頁的 launcher; 依 `ScreenNavigator` 顯示目前的畫面 | 本表其餘模組 |
 | `ScreenNavigator` | 畫面堆疊. 記錄目前的畫面與統計畫面, 照片檢視畫面的開啟來源, 處理返回鍵 | 無 |
-| `LaunchCoordinator` | 主 Activity 建立時決定第一個畫面 (下載畫面或地圖畫面), 要求錄製服務進行恢復的檢查, 套用待套用的地圖資料清單, 並依 [§6.5](#sec-6-5) 的順序排定進入地圖畫面時的事項 (未儲存的錄製, 未儲存的規劃或規劃草稿無法讀取, 待匯入的 GPX 檔, 照片未能加入, 影片製作的結果). 錄製服務因沒有位置權限而未成為前景服務時, 維持與它的連接 ([§7.3](#sec-7-3)) | `RecordingService` 的命令, `RecordingStatus`, `PlanEditor`, `ImportCoordinator`, `MapDataManifest`, `MapDataHealth`, `AppSettings` |
+| `LaunchCoordinator` | 主 Activity 建立時決定第一個畫面 (下載畫面或地圖畫面), 要求錄製服務進行恢復的檢查, 套用待套用的地圖資料清單, 並依 [§6.5](#sec-6-5) 的順序排定進入地圖畫面時的事項 (未儲存的錄製, 未儲存的規劃或規劃草稿無法讀取, 待匯入的 GPX 檔, 照片未能加入, 影片製作的結果). 錄製服務因沒有位置權限而未成為前景服務時, 維持與它的連接 ([§7.3](#sec-7-3)). 錄製期間主 Activity 進入 `onStart` 時, 要求錄製服務查詢新照片 | `RecordingService` 的命令, `RecordingStatus`, `PlanEditor`, `ImportCoordinator`, `MapDataManifest`, `MapDataHealth`, `AppSettings` |
 | `DownloadScreenState` | 下載畫面. 計算所需空間, 發出下載的命令, 顯示 `DownloadStatus` 的進度與失敗原因 | `DownloadService` 的命令, `DownloadStatus`, `MapDataManifest`, `AppSettings` |
 | `MapScreenState` | 地圖畫面. 地圖的位置, 縮放與方向模式, 定位鍵與錄製中的移動, 照片標記的合一與縮圖, 地圖畫面的狀態 (地圖狀態, 編輯, 量測, 符號說明), 卡片, 面板與 banner 的條件. 地圖畫面可見時向定位元件提出開啟定位的要求 | `OpenedPaths`, `PlanEditor`, `GpsSource`, `HeadingProvider`, `RudyMapView`, `PathOverlayLayer`, `PhotoStore`, `SymbolIdentifier`, `PlaceIndex`, `RecordingStatus`, `DownloadStatus`, `VideoStatus`, `AppSettings`, `DownloadService` 的命令, `RecordingService` 的命令, `ImportCoordinator`, `ScreenNavigator`, `StatsScreenState` |
 | `OpenedPaths` | 已開啟路線的清單與疊放順序, 讀取路線檔案供地圖顯示, 寫入與還原已開啟路線的清單 ([§2.8](#sec-2-8)). 導引的路線被關閉時結束導引 | `PathStore`, `AppSettings`, `AppPaths`, `RecordingService` 的命令 |
@@ -304,7 +304,7 @@ Jiudge 的程式在一個行程內執行, 由系統架構分析的四個單位 (
 | `FixGate` | 依[表 5-1](#tab-5-1) 判定每個定位是否寫入 | `GeoMath` |
 | `RecordingJournal` | 錄製暫存檔 ([§2.2](#sec-2-2)) 唯一的讀寫者. 建立, 逐點附加並同步寫入儲存裝置, 恢復時讀取, 儲存成功或確認不儲存後刪除 | `AppPaths` |
 | `Guidance` | 導引的位置判定, 剩餘距離, 偏離與抵達的判定, 原路返回起點的返回路線 | `GeoMath`, `AppSettings` |
-| `PhotoWatcher` | 錄製中監看媒體資料庫的新照片, 取得拍攝時間, 縮小並寫入照片複本, 累計未能加入的數量 | `PhotoStore`, `RecordingSession`, `AppSettings` |
+| `PhotoWatcher` | 錄製中監看媒體資料庫的新照片, 判定照片是否由相機 App 存入 ([§5.5](#sec-5-5)), 取得拍攝時間, 縮小並寫入照片複本, 累計未能加入的數量 | `PhotoStore`, `RecordingSession`, `AppSettings` |
 | `RecordingAlerts` | 判定定位功能關閉, 定位訊號中斷與寫入失敗三種異常的開始與結束, 以及偏離通知的時機, 使同一次異常只發出一則異常通知 | `GpsSource` |
 | `RecordingStatus` | 行程內共享的狀態, 提供錄製的狀態, 點序列, 錄製的資訊, 導引, 異常與接續錄製的原檔 ([§4.1.2](#sec-4-1-2)). 唯一的寫入者為 `RecordingSession` 與 `RecordingService` | 無 |
 
@@ -917,6 +917,7 @@ data class ItemCheck(val item: String, val status: ItemStatus,   // UP_TO_DATE, 
 | `reverseGuidance()` | 導引對話框 | 導引的方向反轉 | 對象為原路返回起點時忽略 | 每次呼叫反轉一次 |
 | `endGuidance(reason)` | 導引對話框, `OpenedPaths` (導引的路線被關閉), `FileManagerState` (被刪除), `PlanEditor` (進入編輯) | 輸入: `USER` 或 `OTHER`. 導引結束; `reason` 為 `OTHER` 時結果為 `GuidanceEnded`, 主 Activity 以限時訊息告知 (PES §9.8) | 無 | 沒有導引時忽略 |
 | `photoRemoved(file)` | `PhotoViewerState`, 刪除照片複本之後 | 輸入: 照片複本的檔名. `RecordingStatus.photos` 移除該張照片 | 無 | 清單中沒有該張照片, 或未錄製時忽略 |
+| `checkPhotos()` | `LaunchCoordinator`, 主 Activity 進入 `onStart` 而狀態不是未錄製時 | 查詢一次尚未處理的照片, 依 [§5.5](#sec-5-5) 加入 | 單張照片的錯誤計入未能加入的數量 ([§2.11](#sec-2-11)) | 查詢進行中時, 結束後再查詢一次. 未錄製時忽略 |
 
 導引的對象以點序列傳入, 錄製服務因此不必讀取路線檔案, 也不受該路線之後被改名的影響. "偏離時提醒" 的開關由 `Guidance` 直接讀取 `AppSettings`.
 
@@ -929,12 +930,12 @@ object RecordingStatus {
     val sourceFile: StateFlow<String?>             // 接續錄製的原檔檔名, 檔案管理畫面據以註明 "錄製中"
     val parts: StateFlow<List<List<TrackPoint>>>   // 本次錄製的各錄製區段 (接續錄製時含原檔)
     val sourcePoints: StateFlow<Int>               // 其中屬於原檔的點數
-    val provisional: StateFlow<LatLon?>            // 寫入第一點之前的暫定起點 (PES 表 9-3)
+    val provisional: StateFlow<LatLong?>           // 寫入第一點之前的暫定起點 (PES 表 9-3)
     val accuracyM: StateFlow<Float?>               // 寫入第一點之前顯示的目前精度
     val info: StateFlow<RecInfo>                   // 距離 m, 經過時間 ms, 累計爬升 m (高程資料無法讀取時為 null)
     val photos: StateFlow<List<PhotoMark>>         // 照片的檔名, 拍攝時刻, 位置, 以及是否來自原檔 (接續錄製時)
-    val guidance: StateFlow<GuidanceState?>        // 對象, 方向, 剩餘距離 m, 偏離距離 m, 是否已抵達; 沒有導引時為 null
-    val alerts: StateFlow<Set<RecAlert>>           // LOCATION_OFF, NO_FIX (附分鐘數), WRITE_FAILED
+    val guidance: StateFlow<GuidanceState?>        // 型別見 §4.2.11; 沒有導引時為 null
+    val alerts: StateFlow<Set<RecAlert>>           // 目前的異常, 型別見 §4.2.11
     val recovered: StateFlow<RecoveryInfo?>        // 恢復為已暫停時的開始時刻與距離; "未儲存的錄製" 對話框處理後清除
     val outcome: StateFlow<RecOutcome?>            // Saved, SaveFailed, Discarded, StartFailed, ResumeDenied, WriteFailed, GuidanceEnded
     fun consume(outcome: RecOutcome); fun consumeRecovered()
@@ -959,6 +960,8 @@ object VideoStatus {
     val state: StateFlow<VideoState>   // Idle, Running(檔名, percent), Done(匯出的檔名), Failed(錯誤)
 }
 ```
+
+`percent` 涵蓋製作的全部步驟, 包括繪製貼圖與決定視角, 依各步驟預估所需的時間分配. 逐格繪製開始之前的步驟需時較久, 進度在這段期間同樣增加.
 
 高程資料無法讀取時不是錯誤, 影片依 PES §10.4 以平面的地形製作. `PlaceIndex.places()` 為 `null` 時同樣不是錯誤, 影片不標示山頭.
 
@@ -1005,6 +1008,7 @@ object MarkingTheme {
 }
 object SymbolIdentifier {
     // 依點選處查詢底圖的地物 (PES §4.6). 結果依 [第 5 章] 的規則排序.
+    // SymbolCandidate 的欄位為中文名稱 (沒有對照時為 null), name 與 ref 標籤的值, 圖示, 以及與點選處的距離 m.
     fun query(at: LatLong, zoom: Int, radiusPx: Float): Result<List<SymbolCandidate>>
 }
 ```
@@ -1248,7 +1252,87 @@ object ProcessStartup { fun run(context: Context) }   // 由 JiudgeApp.onCreate 
 
 ### <a id="sec-4-2-11"></a>4.2.11 單位內部與其他共用模組的介面
 
-本節列出前述各節以外, 被其他模組呼叫的模組介面. 已存在於程式中的類別 (`FixGate`, `Downloader`, `MapDataInstaller`, `MapUpdateChecker`, `GpxImporter`, `GpxExporter`, `SlopeSampler`, `ElevationProfileChart`) 沿用其現行的呼叫形式, 依下列宣告調整參數.
+本節列出前述各節以外, 被其他模組呼叫的模組介面. 介面傳遞的資料型別如下, 經緯度為 WGS84 的度數, 時刻為 epoch 毫秒:
+
+```kotlin
+data class LocationFix(val lat: Double, val lon: Double, val timeMs: Long,
+                       val fromGps: Boolean,                    // true 為衛星定位, false 為網路定位 (§5.1)
+                       val accuracyM: Float?,                   // 水平精度, m; 以下各欄在定位沒有該值時為 null
+                       val speedMps: Float?, val bearingDeg: Float?,   // bearingDeg 只在移動時有值 (§5.1)
+                       val altitudeM: Double?, val verticalAccuracyM: Float?)
+fun interface Progress { fun onProgress(done: Long, total: Long) }     // 位元組數; 網站沒有提供大小時 total 為 0
+fun interface Verifier { fun verify(file: File) }                      // 不合格時拋出 FILE_CORRUPT (§8.2)
+data class Completed(val lastModified: Long?, val size: Long)          // 網站沒有回應 Last-Modified 時為 null
+data class InstallProgress(val phase: Phase, val done: Long, val total: Long)   // phase 見 §4.1.1; 位元組數
+data class GpxContent(val name: String?, val parts: List<List<GpxPoint>>)       // name 依表 4-7 的順位, 皆沒有時為 null
+data class GpxPoint(val lat: Double, val lon: Double, val timeMs: Long?)
+data class SlopeProfile(val samples: List<SlopeSample>)                // 一個不相連的部分的取樣點 (§5.2)
+data class SlopeSample(val distanceM: Double,                          // 沿該部分的距離
+                       val elevationM: Float?, val slopeDeg: Float?)   // 上坡為正
+data class Profile(val samples: List<ProfileSample>, val breaks: List<Int>)     // breaks 為第二個起各部分的第一個取樣點
+data class ProfileSample(val distanceM: Double, val elapsedMs: Long?,  // 沿整條路線的距離與經過時間; 規劃路線的時間為 null
+                         val timeMs: Long?, val elevationM: Float?, val slopeDeg: Float?, val at: LatLong)
+data class ProfileMark(val name: String, val sample: Int,              // sample 為最接近的取樣點
+                       val addedId: String?,                           // 自行加入的地點的 id; 自動標示的地點為 null
+                       val place: Place?)                              // 自動標示的地點; 自行加入的地點為 null
+enum class Axis { DISTANCE, TIME }
+data class Viewport(val start: Double, val end: Double)                // 橫軸的可見範圍; 單位依 Axis 為 m 或 ms
+data class ChartColors(val grid: Int, val label: Int, val cursor: Int, val place: Int, val halo: Int)   // 色值依 UX 第 6 章與表 3-1
+data class TraceStats(val distanceM: Double, val ascentM: Double?, val descentM: Double?,   // 各項的定義見 PES 表 8-1
+                      val uphillM: Double?, val downhillM: Double?, val maxElevationM: Float?, val minElevationM: Float?,
+                      val profile: Profile, val time: TimeStats?)      // profile 供剖面圖使用; 規劃路線的 time 為 null
+data class TimeStats(val startedAt: Long, val endedAt: Long, val totalMs: Long, val movingMs: Long,
+                     val avgMps: Double?, val movingAvgMps: Double?, val maxMps: Double?)    // 除數為 0 時為 null
+
+enum class PathKind { PLAN, TRACK }
+data class SavedPath(val name: String, val kind: PathKind, val createdAt: Long, val origin: String,   // 前四項與 recId 見表 2-1
+                     val recId: String?, val waypoints: List<LatLong>, val segments: List<PlanSegment>,  // 後兩項只用於規劃路線
+                     val sections: List<TrackSection>, val photos: List<PhotoMark>,                      // 只用於錄製軌跡
+                     val added: List<AddedPlace>, val hidden: List<HiddenPlace>,
+                     val unknown: List<String>)                                          // 未知種類的紀錄的原文 (§2.1.2)
+data class PlanSegment(val points: List<LatLong>, val imported: Boolean, val gap: Boolean)
+data class TrackSection(val points: List<TrackPoint>, val endedAt: Long?)                // endedAt 為 end 紀錄的時刻
+data class TrackPoint(val lat: Double, val lon: Double, val timeMs: Long, val network: Boolean)   // network 為 true 時寫入 src
+data class PhotoMark(val file: String, val takenAt: Long, val at: LatLong, val fromSource: Boolean)   // fromSource 見 §5.5
+data class Place(val name: String, val kind: String, val elevationM: Int?, val at: LatLong, val near: String?)   // §2.6 的一行
+data class AddedPlace(val id: String, val name: String, val at: LatLong, val distanceM: Double)
+data class HiddenPlace(val name: String, val kind: String, val at: LatLong)
+data class GnssSummary(val visible: Int, val used: Int, val averageCn0: Float?)          // 載波雜訊比, dB-Hz
+sealed interface VideoResult {                                                           // §2.11 的 video_result
+    data class Done(val file: String) : VideoResult
+    data class Failed(val error: ErrorCode) : VideoResult
+}
+data class PathSummary(val file: String, val name: String, val kind: PathKind, val origin: String,
+                       val createdAt: Long, val activityAt: Long, val distanceM: Double)  // §2.9
+data class Summary(val size: Long, val mtime: Long, val path: PathSummary?)              // 摘要快取的一筆; 無法讀取的檔案 path 為 null
+data class Listing(val paths: List<PathSummary>, val unreadable: Int)
+data class TempFile(val temp: File, val target: String)                                  // target 為正式的檔名 (§2.2)
+data class SearchResult(val places: List<Place>, val coordinate: LatLong?, val overflow: Boolean)   // 輸入為座標時 coordinate 有值
+
+sealed interface GuidanceTarget {
+    data class Path(val file: String, val name: String, val parts: List<List<LatLong>>, val reversed: Boolean) : GuidanceTarget
+    data object Backtrack : GuidanceTarget                                               // 原路返回起點
+}
+data class GuidanceState(val target: GuidanceTarget, val route: List<List<LatLong>>,     // route 為依導引方向排列的路線
+                         val remainingM: Double, val offRouteM: Double?, val arrived: Boolean)   // offRouteM 未偏離時為 null
+sealed interface RecAlert {
+    data object LocationOff : RecAlert
+    data class NoFix(val minutes: Int) : RecAlert
+    data object WriteFailed : RecAlert
+}
+sealed interface StatsTarget {
+    data class Saved(val file: String) : StatsTarget
+    data object Recording : StatsTarget                                                  // 本次錄製
+    data object Editing : StatsTarget                                                    // 編輯中的規劃路線
+}
+enum class MapMode { MAP, EDITING, MEASURE, SYMBOL }                                     // 地圖狀態, 編輯, 量測, 符號說明
+sealed interface ImportEvent {
+    data class Imported(val file: String) : ImportEvent
+    data class Failed(val error: ErrorCode) : ImportEvent
+}
+```
+
+`MapDataItem` 為表 8-1 的一個項目, 內含項目的代碼, 各檔案依順序的網址, 解壓縮時取出的檔案與驗證條件, 由 `MapDataCatalog` 提供. `ManifestItem` 為地圖資料清單 `items` 的一筆 ([§2.4](#sec-2-4)). `TraceCodec` 的 `Header` 與 `Record` 對應[表 2-1](#tab-2-1) 的檔頭與[表 2-2](#tab-2-2) 的各種紀錄, 未知種類的紀錄以原文保留; `Parsed` 為兩者的組合. `ErrorCode` 為 [§4.6](#sec-4-6) 的錯誤代碼, `CoordFormat` 為 PES 表 4-5 的五種格式. 只在一個介面使用的列舉與資料型別, 其值與欄位寫於該介面的註解.
 
 錄製服務內的模組只由錄製服務呼叫, 皆在錄製服務的專用執行緒上執行 ([§7.4](#sec-7-4)):
 
@@ -1272,6 +1356,7 @@ class RecordingAlerts {
 class PhotoWatcher {
     fun start(recId: String, sinceId: Long); fun stop()    // 開始與結束監看 (§4.3.4)
     fun setRecordingIntervals(intervals: List<LongRange>)  // 本行程中錄製中的期間 (§5.5)
+    suspend fun checkNow()                                 // 查詢一次, 並等待查得的與處理中的照片完成或失敗
 }
 ```
 
@@ -1390,12 +1475,15 @@ class ExportCoordinator {
 
 ### <a id="sec-4-3-4"></a>4.3.4 媒體資料庫
 
-錄製服務的 `PhotoWatcher` 在錄製期間 (錄製中與已暫停) 以 `ContentResolver.registerContentObserver` 監看 `MediaStore.Images.Media.EXTERNAL_CONTENT_URI` (含子項目), 錄製轉為未錄製時取消監看. 儲存之前另查詢一次 ([§5.5](#sec-5-5)). 收到變更時, 查詢上次處理之後新增的照片, 取得下列欄位:
+錄製服務的 `PhotoWatcher` 在錄製期間 (錄製中與已暫停) 以 `ContentResolver.registerContentObserver` 監看 `MediaStore.Images.Media.EXTERNAL_CONTENT_URI` (含子項目), 錄製轉為未錄製時取消監看. 查詢的時機見 [§5.5](#sec-5-5). 每次查詢開始錄製之後新增而尚未處理的照片, 取得下列欄位:
 
 - `_ID`, 照片在媒體資料庫中的識別碼, 用於避免重複處理 ([§2.11](#sec-2-11)) 與開啟照片檔.
 - `DISPLAY_NAME`, 照片複本的檔名來源 ([§3.2](#sec-3-2)).
 - `DATE_TAKEN`, 拍攝時刻 (epoch 毫秒), 以及 `DATE_ADDED`, 存入相簿的時刻 (epoch 秒). 兩者的用法見[第 5 章](#sec-5).
-- Android 10 以上為 `RELATIVE_PATH`, Android 9 以下為 `DATA`, 用於判定照片是否位於相機資料夾. 判定規則見[第 5 章](#sec-5).
+- `OWNER_PACKAGE_NAME`, 存入照片的 App 的套件名稱, 只有 Android 10 以上提供. 它與其他欄位分開查詢, 使它無法取得時, 照片仍依其他欄位判定.
+- Android 10 以上為 `RELATIVE_PATH`, Android 9 以下為 `DATA`, 用於取得照片所在的資料夾. 判定規則見 [§5.5](#sec-5-5).
+
+相機 App 為能處理 `STILL_IMAGE_CAMERA`, `STILL_IMAGE_CAMERA_SECURE` 或 `IMAGE_CAPTURE` 三個 intent 之一的 App, 以 `PackageManager.queryIntentActivities` 取得. 這三個 intent 在 `AndroidManifest.xml` 的 `<queries>` 宣告, 因為 Android 11 以上只列出已宣告的對象.
 
 照片檔以 `ContentResolver.openInputStream` 讀取. 讀取需要所有檔案存取權 (Android 10 以下為儲存權限), 開始錄製前已取得 (PES §9.2). 查詢或讀取失敗時為 `SOURCE_UNREADABLE`, 該照片計入未能加入的數量. 照片在監看中被刪除時, 查詢不到它, 不處理也不計數.
 
@@ -1630,12 +1718,14 @@ PES 與 UX 規格書規定使用者得到的結果與外觀的意義, 本章規�
 
 `PhotoWatcher` 依下列規則加入照片 (PES §9.9):
 
-- 只處理位於相機資料夾的照片. Android 10 以上, `RELATIVE_PATH` 以 `DCIM/Camera/` 開頭者; Android 9 以下, `DATA` 含 `/DCIM/Camera/` 者.
-- 開始錄製時記下媒體資料庫中照片最大的 `_ID`, 之後只處理 `_ID` 較大者. 除了監看的通知 ([§4.3.4](#sec-4-3-4)), 另每 30 秒查詢一次, 使通知被系統合併或延遲時仍在 1 分鐘內加入.
-- 使用者按 "儲存" 時, 先查詢一次, 並等待查得的與處理中的照片寫入完成或失敗, 再進行 [§2.2](#sec-2-2) 的儲存. 定時查詢的間隔為 30 秒, 沒有這次查詢時, 結束前剛拍攝的照片可能遺漏. 儲存失敗而錄製的狀態不變時, 監看照常繼續.
+- 查得存入照片的 App 時, 該 App 為相機 App ([§4.3.4](#sec-4-3-4)) 才加入, 不論照片位於哪一個資料夾. 各廠牌的相機存放照片的資料夾不同, 因此不以資料夾判定.
+- 查不到存入照片的 App 時 (Android 9 以下, 或 `OWNER_PACKAGE_NAME` 為 `null`), 照片位於儲存空間根目錄的 `DCIM/` 之下 (不分大小寫, 含記憶卡), 且 EXIF 的 `Make` 與 `Model` 皆不為空白, 才加入.
+- 開始錄製時記下媒體資料庫中照片最大的 `_ID`, 之後只處理 `_ID` 較大者.
+- 查詢的時機有三, 即收到監看的通知 ([§4.3.4](#sec-4-3-4)), 主 Activity 進入 `onStart`, 以及使用者按 "儲存". 後兩者使通知被系統合併或延遲時, 照片仍會加入 (PES §9.9).
+- 使用者按 "儲存" 時, 等待查得的與處理中的照片寫入完成或失敗, 再進行 [§2.2](#sec-2-2) 的儲存. 儲存失敗而錄製的狀態不變時, 監看照常繼續.
 - 拍攝時刻取 `DATE_TAKEN`. 沒有值時讀取照片的 EXIF 的 `DateTimeOriginal` 與 `OffsetTimeOriginal`, 沒有時區時視為手機目前的時區. 兩者皆沒有時, 以 `DATE_ADDED` (存入相簿的時刻) 代替 (PES §9.9).
 - 原始照片無法開啟或讀取 (`SOURCE_UNREADABLE`), 或照片複本無法寫入時, 該照片不加入, 計入未能加入的數量 ([§2.11](#sec-2-11)).
-- 拍攝時刻落在本行程中錄製中的期間 (開始或繼續錄製, 至暫停或結束) 之內才加入.
+- 拍攝時刻落在本行程中錄製中的期間 (開始或繼續錄製, 至暫停或結束) 之內才加入. 比較時, 期間的開始時刻捨去不足一秒的部分, 因為部分相機記錄的拍攝時刻只到秒.
 - 照片複本依 EXIF 的方向旋轉像素, 長邊大於 2048 像素時等比例縮小至 2048 像素, 不放大, 以 JPEG 品質 90 寫出. 複本保留原始照片的 EXIF 的拍攝時刻, 時區, 相機的廠牌與型號, 以及 GPS 的各欄; 方向設為正常. EXIF 以 Android 平台的 `android.media.ExifInterface` 讀寫.
 - 照片的位置依 PES §9.9 由拍攝時刻內插. 拍攝時刻落在兩個錄製區段之間時, 取前一區段的最後一點. 位置不存入路線檔案, 每次讀取時由 `photo` 的時刻與 `pt` 計算.
 
@@ -2017,7 +2107,8 @@ Z' = 472.186 + s (-rY X + rX Y + Z)
 - 片頭與片尾的旗幟不碰到標題方塊與指北針.
 - 鏡頭附近的錄製軌跡不過寬, 不遮住推進的位置附近的地形.
 - 文字在任何地形上可閱讀 (UX §7.2).
-- 編碼所需的時間短於影片的長度, 螢幕關閉時亦能完成 (AD-15).
+- 繪製與編碼所需的時間短於影片的長度, 螢幕關閉時亦能完成 (AD-15).
+- 在 Pixel 10a 上, 螢幕關閉且不含照片時, 長度 30, 45 與 60 秒的影片, 自開始製作至完成分別不超過 45, 60 與 75 秒.
 
 視角的條件以長度與形狀不同的錄製軌跡判定, 包括原路折返, 環形與單程的軌跡, 並涵蓋影片最短, 預設與最長三種長度.
 
@@ -2532,7 +2623,7 @@ Android 不直接回報 "不再詢問". `PermissionCoordinator` 依下列規則�
 
 本 App 不使用 `androidx.documentfile` 與 `material-icons-extended` ([§6.7](#sec-6-7)), 兩者不列入 `libs.versions.toml` 與 `app/build.gradle.kts`.
 
-`AndroidManifest.xml` 依本文件宣告三個服務與其前景服務類型 ([§7.2](#sec-7-2)), 內容提供者 `ShareProvider` 與其可分享的路徑 ([§4.3.3](#sec-4-3-3)), 主 Activity 的 intent filter ([§4.3.1](#sec-4-3-1)), 以及權限 ([§9.1](#sec-9-1)).
+`AndroidManifest.xml` 依本文件宣告三個服務與其前景服務類型 ([§7.2](#sec-7-2)), 內容提供者 `ShareProvider` 與其可分享的路徑 ([§4.3.3](#sec-4-3-3)), 主 Activity 的 intent filter ([§4.3.1](#sec-4-3-1)), 查詢相機 App 的 `<queries>` ([§4.3.4](#sec-4-3-4)), 以及權限 ([§9.1](#sec-9-1)).
 
 ## <a id="sec-10-2"></a>10.2 升級時既有資料的轉換
 
@@ -2598,6 +2689,7 @@ jiudge/
 
 | 版本 | 日期 | 變更內容 |
 |---|---|---|
+| v0.12 | 2026-12-23 | 依據 PES v0.16, UX 規格書 v0.15 與系統架構分析 v0.13.<br/><b>新增</b><ul><li>表 4-2 的 `checkPhotos()` 與 `PhotoWatcher.checkNow()`.</li><li>§4.2.11 介面所用的資料型別.</li><li>§5.13.5 製作時間的判定條件, §4.1.3 製作進度涵蓋的步驟.</li></ul><b>修改</b><ul><li>§4.3.4 與 §5.5, 照片依存入它的 App 判定, 並以三個時機查詢.</li><li>表 1-1, 表 1-3 與 §10.1 隨上列各項修改.</li></ul><b>刪除</b><ul><li>§5.5 每 30 秒的查詢.</li><li>§4.2.11 沿用先前版本的呼叫形式的規定, 改為完整的宣告.</li></ul> |
 | v0.11 | 2026-12-22 | 依據 PES v0.15, UX 規格書 v0.14 與系統架構分析 v0.12.<br/><b>新增</b><ul><li>§7.3, §4.1, 表 4-2 與表 4-5, 沒有位置權限時恢復與繼續錄製的做法, 以及 `RecordingStatus.foreground` 與 `ResumeDenied`.</li><li>§4.2.7 與表 4-4, 共用錄製識別碼時保留其他檔案使用的照片複本, 新增 `exclusivePhotos` 與 `removePhoto`.</li><li>表 2-6 的 `video_active` 與表 4-9 的 `INTERRUPTED`, 影片製作途中行程被結束時判定為失敗.</li><li>§5.5, 儲存前的最後一次照片查詢.</li><li>§5.3 與表 6-3, 由現在位置開始量測而附近沒有路網時的判定與訊息.</li></ul><b>修改</b><ul><li>§6.3 與表 6-2, 自檔案管理畫面接續錄製後回到地圖畫面.</li><li>§4.6, 寫入失敗的載體改為對話框, `STATS_FAILED` 的原因文字改為符合實際的原因.</li><li>表 1-1 啟動協調模組的職責, §6.2 還原的照片開關.</li><li>表 1-4, 表 1-6, §2.1.2, §2.2, §2.11, §3.2, 表 4-3, §4.2.10, §4.3.2, §4.3.4, §6.5, 表 6-3, §7.1, 第 9 章隨上列各項修改.</li></ul> |
 | v0.10 | 2026-12-22 | 依據 MRS v0.5, PES v0.14, UX 規格書 v0.13 與系統架構分析 v0.11. 起點與終點改為旗幟, 新增旗幟的尺寸與方向的判定, 刪除合一標記; 影片新增旗幟與指北針, 寫明文字方塊的位置與字級, 片尾範圍的上緣改為 410 像素; 圖片與影片的來源標示改為規定列出的來源, 文字於實作時決定; 影片製作的結果可顯示於鎖定畫面, 並於使用者回到 Jiudge 時呈現; 貼圖縮放的基準改為 1,093 m. 修改表 1-4, §2.11 (表 2-6), §4.3.5, §5.10 (表 5-4), §5.12, §5.13, §5.13.2, §5.13.3, §5.13.4, §5.13.5, §6.5 與 §6.9. |
 | v0.9 | 2026-12-22 | 依據 MRS v0.5, PES v0.13, UX 規格書 v0.12 與系統架構分析 v0.10. 影片的長度可設定為 30 至 60 秒, 預設 45 秒, 不含照片; 片頭的錄製軌跡在移動前淡出, 推進段只畫已走過的部分; 鏡頭距離不隨影片長度改變, 坡面側對鏡頭的代價提高. 修改 §4.1.3 (表 4-3), §4.2.11, §5.13.1, §5.13.2 (表 5-5), §5.13.4, §5.13.5 與表 6-3. |
