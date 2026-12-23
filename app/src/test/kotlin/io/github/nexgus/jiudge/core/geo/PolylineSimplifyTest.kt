@@ -7,10 +7,7 @@ import org.mapsforge.core.model.LatLong
 import kotlin.random.Random
 
 /**
- * Covers the Douglas-Peucker simplification guarantees documented on [simplifyPolyline]: endpoints
- * are always kept, collinear points are dropped, a tolerance-dependent deviation is kept or dropped
- * as appropriate, and large inputs complete without a stack overflow (the algorithm must be
- * iterative, not recursive).
+ * 驗證 [simplifyPolyline] 保留首末兩點, 移除共線的點, 依容許偏差取捨, 並在大量的點時不使堆疊溢位.
  */
 class PolylineSimplifyTest {
     @Test
@@ -33,7 +30,7 @@ class PolylineSimplifyTest {
         val points =
             listOf(
                 LatLong(24.0, 121.0),
-                // Roughly 0.01 degrees of latitude offset, i.e. ~1100m, deviating from the straight line.
+                // 中間點偏離首末連線約 11 km.
                 LatLong(24.05, 121.11),
                 LatLong(24.1, 121.0),
             )
@@ -73,7 +70,7 @@ class PolylineSimplifyTest {
 
     @Test
     fun `zigzag - small tolerance keeps points, large tolerance drops them`() {
-        // A small zigzag deviating roughly 5m off the straight line between endpoints.
+        // 中間點偏離首末連線約 4 m.
         val points =
             listOf(
                 LatLong(24.0, 121.0),
@@ -94,7 +91,7 @@ class PolylineSimplifyTest {
         val points = ArrayList<LatLong>(50_000)
         for (i in 0 until 50_000) {
             val lat = 24.0 + i * 0.00001
-            // Tiny noise, well under the tolerance used below, on an otherwise straight line.
+            // 雜訊遠小於容許偏差, 其餘為直線.
             val noise = (random.nextDouble() - 0.5) * 0.0000005
             points.add(LatLong(lat, 121.0 + noise))
         }

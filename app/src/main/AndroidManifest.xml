@@ -1,109 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only network use: downloading RudyMap/BRouter data from public mirrors (see CLAUDE.md). -->
+    <!-- 只用於下載地圖資料. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Foreground service keeps the ~400 MB first-run download alive across screen-off/background. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- 下載, 錄製與影片製作以前景服務執行, 使螢幕關閉後仍繼續. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!-- Background track recording runs as a foreground service of type=location so it keeps the
-         GPS subscription alive while the app is backgrounded. Required on Android 14+ for any
-         foreground service that uses the location runtime permission. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
-    <!-- Long-running background work (map-data download, background track recording) must hold
-         PARTIAL_WAKE_LOCK so Doze does not suspend the CPU between fixes / mid-transfer. WifiLock
-         does not require its own permission. -->
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <!-- Doze ignores wake locks unless the app is exempt from battery optimizations, so a recording
-         through a long stationary rest (screen off, device still) would drop fixes. Normal
-         (install-time) permission; the actual grant is the system dialog fired by
-         ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS from the pre-recording rationale flow. -->
-    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Runtime-requested on Android 13+ so the download / recording notifications are visible. -->
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
 
-    <!-- Current-location marker on the map (foreground-only) and background track recording
-         (foreground service). ACCESS_BACKGROUND_LOCATION is required on Android 10+ for the
-         recording service to keep receiving GPS fixes with the app in the background; it must be
-         granted via the system settings page ("Always allow"), which the in-app rationale routes
-         the user to. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- Route plans live in a fixed public folder (Documents/Jiudge) so they survive uninstall and a
-         reinstall can re-read them (see CLAUDE.md storage rationale). On Android 11+ this needs All
-         files access; on Android 10 and below, legacy WRITE_EXTERNAL_STORAGE. -->
+    <!-- 路線檔案存放於公開的 "文件" 資料夾, 解除安裝後仍保留. Android 10 以下以儲存權限讀寫. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission
+        android:name="android.permission.READ_EXTERNAL_STORAGE"
+        android:maxSdkVersion="29" />
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
+    <!-- allowBackup 為 false, 因為解除安裝時設定項與專屬空間的資料須隨之刪除, 不得由雲端備份還原. -->
     <application
         android:name=".JiudgeApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:requestLegacyExternalStorage="true"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Jiudge">
-        <!-- singleTask: opening a .gpx from another app (the VIEW filters below) must route into
-             the already-running instance via onNewIntent. The default standard mode would spawn a
-             second MainActivity inside the caller's task - a second MapView plus a second claim on
-             the process-wide GpsSource lease. -->
+        <!-- singleTask 使其他 App 傳來的檔案送達執行中的同一個 Activity. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|density|fontScale|locale|layoutDirection|keyboard|keyboardHidden"
             android:theme="@style/Theme.Jiudge">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Opening a .gpx from a file manager / mail / chat app lands here and runs the
-                 import-as-plan flow (see MainActivity.handleGpxViewIntent). GPX has no reliably
-                 reported MIME type in the wild - providers commonly hand out
-                 application/octet-stream or a generic XML type - so two filters: this one matches
-                 the proper GPX MIME types regardless of file name... -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:mimeType="application/gpx+xml" />
-                <data android:mimeType="application/gpx" />
-            </intent-filter>
-            <!-- ...and this one matches any MIME type whose URI path ends in .gpx. Best-effort by
-                 nature: pathPattern's ".*" will not cross a later literal, so multi-dot names need
-                 their own patterns, and some providers expose opaque document ids with no file name
-                 in the path at all - those are only caught by the MIME filter above. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:scheme="content" />
-                <data android:scheme="file" />
-                <data android:host="*" />
-                <data android:mimeType="*/*" />
-                <data android:pathPattern=".*\\.gpx" />
-                <data android:pathPattern=".*\\..*\\.gpx" />
-                <data android:pathPattern=".*\\..*\\..*\\.gpx" />
-                <data android:pathPattern=".*\\.GPX" />
-                <data android:pathPattern=".*\\..*\\.GPX" />
-                <data android:pathPattern=".*\\..*\\..*\\.GPX" />
-            </intent-filter>
         </activity>
-
-        <service
-            android:name=".core.mapdata.DownloadService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <service
-            android:name=".core.recording.RecordingService"
-            android:exported="false"
-            android:foregroundServiceType="location" />
     </application>
 
 </manifest>

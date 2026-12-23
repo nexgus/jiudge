@@ -1,112 +1,171 @@
 package io.github.nexgus.jiudge.core.geo
 
+import org.mapsforge.core.model.LatLong
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tan
 
 /**
- * Converts WGS84 geographic coordinates to TWD97 TM2 (二度分帶) grid coordinates - the projected
- * easting/northing in metres that Taiwanese topographic maps and hikers use. TWD97's datum is
- * GRS80-based and, for field use at this app's precision, interchangeable with WGS84, so the lat/lon
- * a GPS reports is fed in directly without a datum shift.
+ * 二度分帶座標, 單位 m.
  *
- * TM2 is a transverse Mercator with a 0.9999 scale factor, a 250 km false easting and no false
- * northing. Taiwan officially uses two zones by central meridian: 119°E for the four outlying-island
- * regions (Kinmen, Wuqiu, Penghu, Matsu) and 121°E for everywhere else, including the offshore
- * islands administered with main-island counties (Green Island, Orchid Island, Liuqiu, Guishan).
- * The 119°E and 121°E zones overlap in longitude - Matsu's Dongyin reaches 120.5°E, east of
- * Taiwan's west coast around 120.0°E - so a single longitude threshold cannot pick the right zone.
- * [convert] tests the point against per-region bounding boxes for the 119°E zones and falls back to
- * 121°E elsewhere.
+ * @property centralMeridianDeg 分帶的中央經線, 本島為 121, 澎湖, 金門, 烏坵與馬祖為 119.
+ */
+data class GridCoordinate(
+    val easting: Double,
+    val northing: Double,
+    val centralMeridianDeg: Int,
+)
+
+/**
+ * WGS84 與 TWD97 二度分帶的換算. TWD97 以 GRS80 為橢球, 在本 App 的精度下與 WGS84 視為相同,
+ * 不做基準轉換.
+ *
+ * 119 度與 121 度兩帶的經度範圍重疊 (馬祖東引在 120.5 度, 比本島西岸更東), 不能以單一經度界線
+ * 判定, 因此以離島的範圍框判定.
  */
 object Twd97 {
-    /** A TWD97 TM2 grid coordinate in metres, tagged with the central meridian of the zone used. */
-    data class Coordinate(
-        val easting: Double,
-        val northing: Double,
-        /** Central meridian of the zone (121 for the main island, 119 for the outlying islands). */
-        val centralMeridianDeg: Int,
-    )
+    internal val projection = TransverseMercator(Ellipsoid(a = 6_378_137.0, f = 1.0 / 298.257222101))
 
-    // GRS80 ellipsoid (the TWD97 reference), with the TM2 projection constants.
-    private const val A = 6_378_137.0
-    private const val F = 1.0 / 298.257222101
-    private const val K0 = 0.9999
-    private const val FALSE_EASTING = 250_000.0
+    // 範圍框涵蓋島嶼外緣, 另留約 5 km 給海岸線, 堤防與定位誤差.
+    private val kinmen = LatLonBox(24.30..24.60, 118.15..118.55)
+    private val wuqiu = LatLonBox(24.94..25.05, 119.40..119.51)
+    private val penghu = LatLonBox(23.13..23.84, 119.25..119.76)
+    private val matsu = LatLonBox(25.91..26.43, 119.88..120.55)
+    private val zone119Boxes = listOf(kinmen, wuqiu, penghu, matsu)
 
-    private data class LatLonBox(
-        val latRange: ClosedFloatingPointRange<Double>,
-        val lonRange: ClosedFloatingPointRange<Double>,
-    ) {
-        fun contains(
-            lat: Double,
-            lon: Double,
-        ): Boolean = lat in latRange && lon in lonRange
-    }
+    /** [p] 所用分帶的中央經線, 119 或 121. */
+    fun centralMeridianOf(p: LatLong): Int = if (zone119Boxes.any { p in it }) 119 else 121
 
-    // Bounding boxes of regions that use the 119°E zone. Each box wraps the actual island geometry
-    // plus ~0.05° (~5 km) of slack to cover irregular coastlines, jetties and GPS jitter at the edge.
-    // Anything outside all of these falls back to the 121°E main-island zone.
-    private val OUTLYING_ISLAND_BOXES =
-        listOf(
-            // 金門 (大金門, 烈嶼, 大膽, 二膽, 復興嶼)
-            LatLonBox(latRange = 24.30..24.60, lonRange = 118.15..118.55),
-            // 烏坵 (烏坵嶼, 小坵嶼; 行政屬金門縣, 地理上孤立於金門與馬祖之間)
-            LatLonBox(latRange = 24.94..25.05, lonRange = 119.40..119.51),
-            // 澎湖 (七美, 望安, 馬公, 白沙, 西嶼, 吉貝, 目斗嶼, 花嶼, 查母嶼)
-            LatLonBox(latRange = 23.13..23.84, lonRange = 119.25..119.76),
-            // 馬祖 (莒光, 南竿, 北竿, 亮島, 東引)
-            LatLonBox(latRange = 25.91..26.43, lonRange = 119.88..120.55),
-        )
+    internal fun isInPenghu(p: LatLong): Boolean = p in penghu
 
-    /** Projects WGS84 [lat]/[lon] (decimal degrees) onto the appropriate TWD97 TM2 zone. */
-    fun convert(
-        lat: Double,
-        lon: Double,
-    ): Coordinate {
-        val centralMeridianDeg = if (OUTLYING_ISLAND_BOXES.any { it.contains(lat, lon) }) 119 else 121
-        val phi = Math.toRadians(lat)
-        val lambda = Math.toRadians(lon)
-        val lambda0 = Math.toRadians(centralMeridianDeg.toDouble())
+    fun fromWgs84(p: LatLong): GridCoordinate = projection.forward(p.latitude, p.longitude, centralMeridianOf(p))
 
-        val e2 = F * (2 - F)
-        val ep2 = e2 / (1 - e2)
+    /** 依 [grid] 指定的中央經線換回經緯度; 數值超出投影可換算的範圍時為 null. */
+    fun toWgs84(grid: GridCoordinate): LatLong? = projection.inverse(grid)?.let { (lat, lon) -> latLongOrNull(lat, lon) }
+}
+
+private class LatLonBox(
+    private val latRange: ClosedFloatingPointRange<Double>,
+    private val lonRange: ClosedFloatingPointRange<Double>,
+) {
+    operator fun contains(p: LatLong): Boolean = p.latitude in latRange && p.longitude in lonRange
+}
+
+/** [LatLong] 的建構子對超出範圍的值拋出例外, 換算與輸入所得的值須先經此檢查. */
+internal fun latLongOrNull(
+    latitude: Double,
+    longitude: Double,
+): LatLong? = if (latitude in -90.0..90.0 && longitude in -180.0..180.0) LatLong(latitude, longitude) else null
+
+internal class Ellipsoid(
+    val a: Double,
+    f: Double,
+) {
+    val e2 = f * (2 - f)
+}
+
+/** 二度分帶的橫麥卡托投影, 尺度 0.9999, 東偏 250,000 m, 北偏 0 m. */
+internal class TransverseMercator(
+    val ellipsoid: Ellipsoid,
+) {
+    private val a = ellipsoid.a
+    private val e2 = ellipsoid.e2
+    private val ep2 = e2 / (1 - e2)
+
+    // 子午線弧長級數的係數.
+    private val m0 = 1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256
+    private val m2 = 3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 * e2 * e2 / 1024
+    private val m4 = 15 * e2 * e2 / 256 + 45 * e2 * e2 * e2 / 1024
+    private val m6 = 35 * e2 * e2 * e2 / 3072
+
+    fun forward(
+        latitude: Double,
+        longitude: Double,
+        centralMeridianDeg: Int,
+    ): GridCoordinate {
+        val phi = Math.toRadians(latitude)
         val sinPhi = sin(phi)
         val cosPhi = cos(phi)
         val tanPhi = tan(phi)
 
-        val n = A / sqrt(1 - e2 * sinPhi * sinPhi)
+        val n = a / sqrt(1 - e2 * sinPhi * sinPhi)
         val t = tanPhi * tanPhi
         val c = ep2 * cosPhi * cosPhi
-        val a1 = (lambda - lambda0) * cosPhi
-
-        // Meridional arc length from the equator to phi.
-        val m =
-            A * (
-                (1 - e2 / 4 - 3 * e2 * e2 / 64 - 5 * e2 * e2 * e2 / 256) * phi -
-                    (3 * e2 / 8 + 3 * e2 * e2 / 32 + 45 * e2 * e2 * e2 / 1024) * sin(2 * phi) +
-                    (15 * e2 * e2 / 256 + 45 * e2 * e2 * e2 / 1024) * sin(4 * phi) -
-                    (35 * e2 * e2 * e2 / 3072) * sin(6 * phi)
-            )
+        val a1 = Math.toRadians(longitude - centralMeridianDeg) * cosPhi
+        val m = a * (m0 * phi - m2 * sin(2 * phi) + m4 * sin(4 * phi) - m6 * sin(6 * phi))
 
         val easting =
             FALSE_EASTING +
                 K0 * n * (
                     a1 +
-                        (1 - t + c) * a1 * a1 * a1 / 6 +
-                        (5 - 18 * t + t * t + 72 * c - 58 * ep2) * a1 * a1 * a1 * a1 * a1 / 120
+                        (1 - t + c) * a1.pow(3) / 6 +
+                        (5 - 18 * t + t * t + 72 * c - 58 * ep2) * a1.pow(5) / 120
                 )
         val northing =
             K0 * (
                 m +
                     n * tanPhi * (
                         a1 * a1 / 2 +
-                            (5 - t + 9 * c + 4 * c * c) * a1 * a1 * a1 * a1 / 24 +
-                            (61 - 58 * t + t * t + 600 * c - 330 * ep2) * a1 * a1 * a1 * a1 * a1 * a1 / 720
+                            (5 - t + 9 * c + 4 * c * c) * a1.pow(4) / 24 +
+                            (61 - 58 * t + t * t + 600 * c - 330 * ep2) * a1.pow(6) / 720
                     )
             )
+        return GridCoordinate(easting, northing, centralMeridianDeg)
+    }
 
-        return Coordinate(easting, northing, centralMeridianDeg)
+    /**
+     * 反算為 (緯度, 經度). 級數只在中央經線附近成立, 因此以正算驗證結果, 不能還原到 [grid] 時為 null.
+     */
+    fun inverse(grid: GridCoordinate): Pair<Double, Double>? {
+        val mu = grid.northing / K0 / (a * m0)
+        val e1 = (1 - sqrt(1 - e2)) / (1 + sqrt(1 - e2))
+        val phi1 =
+            mu +
+                (3 * e1 / 2 - 27 * e1.pow(3) / 32) * sin(2 * mu) +
+                (21 * e1 * e1 / 16 - 55 * e1.pow(4) / 32) * sin(4 * mu) +
+                (151 * e1.pow(3) / 96) * sin(6 * mu) +
+                (1097 * e1.pow(4) / 512) * sin(8 * mu)
+        val sinPhi = sin(phi1)
+        val cosPhi = cos(phi1)
+        val tanPhi = tan(phi1)
+        val n1 = a / sqrt(1 - e2 * sinPhi * sinPhi)
+        val t1 = tanPhi * tanPhi
+        val c1 = ep2 * cosPhi * cosPhi
+        val r1 = a * (1 - e2) / (1 - e2 * sinPhi * sinPhi).pow(1.5)
+        val d = (grid.easting - FALSE_EASTING) / (n1 * K0)
+
+        val latitude =
+            Math.toDegrees(
+                phi1 -
+                    (n1 * tanPhi / r1) * (
+                        d * d / 2 -
+                            (5 + 3 * t1 + 10 * c1 - 4 * c1 * c1 - 9 * ep2) * d.pow(4) / 24 +
+                            (61 + 90 * t1 + 298 * c1 + 45 * t1 * t1 - 252 * ep2 - 3 * c1 * c1) * d.pow(6) / 720
+                    ),
+            )
+        val longitude =
+            grid.centralMeridianDeg +
+                Math.toDegrees(
+                    (
+                        d -
+                            (1 + 2 * t1 + c1) * d.pow(3) / 6 +
+                            (5 - 2 * c1 + 28 * t1 - 3 * c1 * c1 + 8 * ep2 + 24 * t1 * t1) * d.pow(5) / 120
+                    ) / cosPhi,
+                )
+        if (abs(latitude) > 90 || abs(longitude) > 180) return null
+
+        val back = forward(latitude, longitude, grid.centralMeridianDeg)
+        val error = hypot(back.easting - grid.easting, back.northing - grid.northing)
+        return if (error <= INVERSE_TOLERANCE_M) latitude to longitude else null
+    }
+
+    private companion object {
+        const val K0 = 0.9999
+        const val FALSE_EASTING = 250_000.0
+        const val INVERSE_TOLERANCE_M = 1.0
     }
 }

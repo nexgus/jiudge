@@ -4,36 +4,48 @@ import android.content.Context
 import java.io.File
 
 /**
- * Single source of truth for the app's on-device file locations.
+ * 專屬空間各資料夾與檔案的位置 (PIS §3.4 表 3-2). 只提供位置, 不建立資料夾.
  *
- * Downloadable RudyMap/BRouter data lives under [getExternalFilesDir][Context.getExternalFilesDir]
- * - it is wiped on uninstall, which is fine because it re-downloads. User-created routes are NOT
- * here: they are precious and must survive uninstall, so they live in a SAF folder the user picks
- * (handled separately via DocumentFile, not java.io.File). See the storage-layout decision.
- *
- * Layout under the external files root:
- * ```
- * <root>/map/        RudyMap basemap .map + MOI_OSM.xml theme + moiosmhs_res/ + hgt/ DEM
- * <root>/brouter/    BRouter routing data: segments4/ + profiles2/
- * <root>/.staging/   in-progress downloads, promoted into place only after full verify
- * ```
+ * 由 JiudgeApp 在行程啟動時初始化, 早於任何其他模組.
  */
-class AppPaths internal constructor(
-    private val root: File,
-) {
-    // getExternalFilesDir is null only when external storage is unmounted (essentially never on
-    // these devices); fall back to internal storage so path resolution cannot crash. The File-root
-    // constructor is internal so unit tests can point the layout at a temp directory.
-    constructor(context: Context) : this(
-        context.getExternalFilesDir(null) ?: File(context.filesDir, "external"),
-    )
+object AppPaths {
+    /** 版本資料夾所在的資料夾, 也是地圖資料清單中 `dir` 的第一段. */
+    internal const val MAP_DATA_DIR = "mapdata"
 
-    /** RudyMap rendering data: basemap, theme + `moiosmhs_res/` symbols, and `hgt/` DEM. */
-    val mapDir: File = File(root, "map")
+    @Volatile
+    private var rootDir: File? = null
 
-    /** BRouter routing data root, holding `segments4/` and `profiles2/`. */
-    val brouterDir: File = File(root, "brouter")
+    fun init(context: Context) = setRoot(context.getExternalFilesDir(null) ?: File(context.filesDir, "external"))
 
-    /** Staging area for in-progress downloads (Step 2); promoted into place after verify. */
-    val stagingDir: File = File(root, ".staging")
+    internal fun setRoot(dir: File) {
+        rootDir = dir
+    }
+
+    val root: File get() = checkNotNull(rootDir) { "AppPaths is not initialised" }
+
+    val mapData: File get() = File(root, MAP_DATA_DIR)
+    val manifest: File get() = File(mapData, "manifest.json")
+    val pendingManifest: File get() = File(mapData, "manifest.pending.json")
+    val unreadable: File get() = File(mapData, "unreadable.json")
+
+    /** [item] 於 [startedAt] 開始下載的版本資料夾. */
+    fun versionDir(
+        item: String,
+        startedAt: Long,
+    ): File = File(mapData, "$item-$startedAt")
+
+    /** 地圖資料清單中以相對路徑 [dir] 記錄的資料夾. */
+    fun resolve(dir: String): File = File(root, dir)
+
+    val routingProfiles: File get() = File(root, "routing-profiles")
+    val placesIndex: File get() = File(root, "places/places.index")
+    val journal: File get() = File(root, "recording/journal.jsonl")
+    val brokenJournal: File get() = File(root, "recording/journal.broken.jsonl")
+    val draft: File get() = File(root, "planning/draft.jsonl")
+    val openedPaths: File get() = File(root, "state/opened.json")
+    val pathSummaries: File get() = File(root, "state/path_summaries.json")
+    val pendingGpx: File get() = File(root, "import/pending.gpx")
+    val pendingGpxInfo: File get() = File(root, "import/pending.json")
+    val share: File get() = File(root, "share")
+    val video: File get() = File(root, "video")
 }
