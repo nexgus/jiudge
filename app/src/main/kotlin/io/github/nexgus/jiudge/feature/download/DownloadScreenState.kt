@@ -93,7 +93,7 @@ class ServiceDownloadCommands(
  * 下載畫面的狀態 (PIS 表 1-1). 只在負責畫面的執行緒上呼叫.
  *
  * [requestNotifications] 於開始下載前要求通知權限, 不論結果皆繼續. [onCompleted] 於四項皆可使用時呼叫,
- * 參數為是否接著開啟出發前檢查畫面.
+ * 參數為是否接著開啟狀態檢查畫面.
  */
 class DownloadScreenState(
     private val scope: CoroutineScope,

@@ -121,14 +121,8 @@ fun FilesScreen(
     var menuId by rememberSaveable { mutableStateOf(args["menu"]) }
     var dialogCode by rememberSaveable { mutableStateOf(args["dialog"].orEmpty()) }
     var dupError by rememberSaveable { mutableStateOf(args["dup"] == "1") }
-    var introDone by rememberSaveable { mutableStateOf(false) }
     var argsUsed by rememberSaveable { mutableStateOf(false) }
     val dialog = FilesDialog.parse(dialogCode)
-
-    LaunchedEffect(Unit) {
-        if (!introDone && dupError) mock.showMessage(Msg.Common.duplicateName)
-        introDone = true
-    }
 
     // 讀取 GPX 檔: 處理中的標示結束後, 依匯入失敗的模擬進入名稱對話框或失敗對話框 (PES 表 6-1).
     LaunchedEffect(dialogCode) {
@@ -626,10 +620,7 @@ private fun FilesDialogs(
                     onDismiss = onClose,
                     onConfirm = { name ->
                         when {
-                            mock.state.isDuplicateName(name, p.id) -> {
-                                onDupError(true)
-                                mock.showMessage(Msg.Common.duplicateName)
-                            }
+                            mock.state.isDuplicateName(name, p.id) -> onDupError(true)
                             mock.state.failing(FailureKind.RENAME) -> onDialog(FilesDialog.Failure("rename"))
                             else -> {
                                 mock.update { it.copy(renamedPaths = it.renamedPaths + (p.id to name)) }
@@ -681,10 +672,7 @@ private fun FilesDialogs(
                     onDismiss = onClose,
                     onConfirm = { name ->
                         when {
-                            mock.state.isDuplicateName(name) -> {
-                                onDupError(true)
-                                mock.showMessage(Msg.Common.duplicateName)
-                            }
+                            mock.state.isDuplicateName(name) -> onDupError(true)
                             mock.state.importFailure == ImportFailure.WRITE -> onDialog(FilesDialog.Failure("import:${ImportFailure.WRITE.name}"))
                             else -> {
                                 onClose()

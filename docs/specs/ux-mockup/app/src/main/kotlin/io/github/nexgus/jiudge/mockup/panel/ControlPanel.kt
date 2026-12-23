@@ -188,7 +188,7 @@ private fun PanelContent(mock: MockController) {
                     )
                 }
                 ActionButton("照片檢視畫面") { mock.resetStack(listOf(Screen.Map, Screen.Photo(SampleData.PHOTO_TRACK_ID, samplePhotoGroup))) }
-                ActionButton("出發前檢查畫面") { mock.resetStack(listOf(Screen.Map, Screen.Preflight)) }
+                ActionButton("狀態檢查畫面") { mock.resetStack(listOf(Screen.Map, Screen.Preflight)) }
             }
         }
 
@@ -255,20 +255,20 @@ private fun PanelContent(mock: MockController) {
             Text("實際的標記: ${s.effectiveFix.label}", color = PanelColors.textDim, fontSize = 12.sp)
         }
 
-        Section("權限與手機設定 (出發前檢查)") {
+        Section("權限與手機設定 (狀態檢查)") {
             Toggle("所有檔案存取權", s.fileAccess) { on -> set { it.copy(fileAccess = on) } }
             Choice("位置權限", LocationPermission.entries, s.locationPermission, { it.label }) { v -> set { it.copy(locationPermission = v) } }
             Toggle("背景定位 (一律允許)", s.backgroundLocation) { on -> set { it.copy(backgroundLocation = on) } }
             Toggle("通知", s.notifications) { on -> set { it.copy(notifications = on) } }
             Toggle("已解除電池用量限制", s.batteryUnrestricted) { on -> set { it.copy(batteryUnrestricted = on) } }
             Toggle("手機的定位功能", s.locationService) { on -> set { it.copy(locationService = on) } }
-            Toggle("Android 10 以下", s.legacyAndroid) { on -> set { it.copy(legacyAndroid = on) } }
+            Toggle("Android 9 以下", s.legacyAndroid) { on -> set { it.copy(legacyAndroid = on) } }
             Toggle("權限被拒且系統不再詢問", s.permissionsDeniedForever) { on -> set { it.copy(permissionsDeniedForever = on) } }
         }
 
         Section("地圖資料與下載畫面") {
             Toggle("地圖資料齊全 (否則啟動時進入下載畫面)", s.mapDataInstalled) { on -> set { it.copy(mapDataInstalled = on) } }
-            Toggle("首次下載 (完成後開啟出發前檢查)", s.firstDownload) { on -> set { it.copy(firstDownload = on) } }
+            Toggle("首次下載 (完成後開啟狀態檢查)", s.firstDownload) { on -> set { it.copy(firstDownload = on) } }
             Choice("下載畫面的時機", DownloadPhase.entries, s.downloadPhase, { it.label }) { v -> set { it.copy(downloadPhase = v) } }
             Choice("下載失敗的原因", DownloadFailure.entries, s.downloadFailure, { it.label }) { v -> set { it.copy(downloadFailure = v) } }
             Choice("下載中的項目", (0..3).toList(), s.downloadItem, { Labels.MapData.ALL[it] }) { v -> set { it.copy(downloadItem = v) } }

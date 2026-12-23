@@ -24,6 +24,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import io.github.nexgus.jiudge.mockup.text.DialogText
+import io.github.nexgus.jiudge.mockup.text.Msg
 import io.github.nexgus.jiudge.mockup.theme.JIcon
 import io.github.nexgus.jiudge.mockup.theme.Jiudge
 import io.github.nexgus.jiudge.mockup.theme.Sym
@@ -114,8 +115,8 @@ fun ConfirmDialog(
  * 名稱欄對話框 (UX §4.8): 儲存規劃路線, 改名, 匯入 GPX, 結束錄製.
  *
  * 名稱欄在對話框開啟時取得焦點並顯示鍵盤; 輸入欄不接受超過 50 字; 名稱前後空白去除後為空白時確認鍵停用 (PES §6.1).
- * 名稱重複等送出後才能判斷的錯誤, 由呼叫端以限時訊息告知並重新顯示對話框, 此時傳 [isError] = true,
- * 名稱欄以錯誤樣式顯示. 輸入內容跨旋轉保留.
+ * 名稱重複時由呼叫端重新顯示對話框並傳 [isError] = true, 名稱欄以錯誤樣式顯示, 訊息在欄位下方, 修改名稱後消失.
+ * 輸入內容跨旋轉保留.
  *
  * @param text 標題, 欄位名稱 (field), 確認鍵 (confirm), 取消鍵 (dismiss), 第三個按鍵 (neutral, 結束錄製的 "不儲存").
  * @param initialName 預填的名稱; 超過 50 字時只預填前 50 字.
@@ -138,8 +139,10 @@ fun NameFieldDialog(
         val init = initialName.take(NAME_MAX_LENGTH)
         androidx.compose.runtime.mutableStateOf(TextFieldValue(init, TextRange(init.length)))
     }
+    var submitted by rememberSaveable(key) { androidx.compose.runtime.mutableStateOf(initialName.trim()) }
     val focus = remember { FocusRequester() }
     val trimmed = value.text.trim()
+    val showsError = isError && trimmed == submitted
     AlertDialog(
         onDismissRequest = onDismiss,
         title = text.title?.let { { Text(it, style = Jiudge.type.dialogTitle) } },
@@ -150,7 +153,8 @@ fun NameFieldDialog(
                     onValueChange = { v -> value = if (v.text.length <= NAME_MAX_LENGTH) v else v.copy(text = v.text.take(NAME_MAX_LENGTH)) },
                     label = text.field?.let { { Text(it) } },
                     singleLine = true,
-                    isError = isError,
+                    isError = showsError,
+                    supportingText = if (showsError) ({ Text(Msg.Common.DUPLICATE_NAME) }) else null,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
@@ -159,7 +163,13 @@ fun NameFieldDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(trimmed) }, enabled = confirmEnabled && trimmed.isNotEmpty()) {
+            Button(
+                onClick = {
+                    submitted = trimmed
+                    onConfirm(trimmed)
+                },
+                enabled = confirmEnabled && trimmed.isNotEmpty(),
+            ) {
                 Text(text.confirm.orEmpty(), style = Jiudge.type.button)
             }
         },

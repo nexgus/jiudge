@@ -7,6 +7,7 @@ object Messages {
         const val SAVE_FAILED_TITLE = "儲存失敗"
         const val OK = "確定"
         const val CANCEL = "取消"
+        const val NAME_FIELD = "名稱"
 
         /** 沒有資料的項目. */
         const val NO_DATA = "--"
@@ -15,10 +16,10 @@ object Messages {
     }
 
     object Permission {
-        const val ALL_FILES_TITLE = "需要『所有檔案存取權』"
+        const val ALL_FILES_TITLE = "需要「所有檔案存取權」"
         const val ALL_FILES_BODY =
-            "Jiudge 會把規劃路線和錄製軌跡存在『文件／Jiudge』資料夾，這樣即使解除安裝，檔案仍會保留，" +
-                "重新安裝後也能直接讀取。因此需要取得『所有檔案存取權』。" +
+            "Jiudge 會把規劃路線和錄製軌跡存在「文件／Jiudge」資料夾，這樣即使解除安裝，檔案仍會保留，" +
+                "重新安裝後也能直接讀取。因此需要取得「所有檔案存取權」。" +
                 "Jiudge 只會讀寫這個資料夾，以及讀取錄製時拍的照片。"
         const val GO_TO_SETTINGS = "前往設定"
         const val LATER = "以後再說"
@@ -26,14 +27,14 @@ object Messages {
         const val NO_PRECISE_LOCATION = "沒有精確定位的權限，無法錄製。"
         const val BACKGROUND_TITLE = "需要在背景使用定位"
         const val BACKGROUND_BODY =
-            "為了在螢幕關閉或切換到其他 App 時繼續錄製，請把 Jiudge 的定位權限設為『一律允許』。" +
-                "按『繼續』會開啟系統設定，設定好後回到 Jiudge 即可錄製。"
+            "為了在螢幕關閉或切換到其他 App 時繼續錄製，請把 Jiudge 的定位權限設為「一律允許」。" +
+                "按「繼續」會開啟系統設定，設定好後回到 Jiudge 即可錄製。"
         const val CONTINUE = "繼續"
-        const val NO_BACKGROUND_LOCATION = "定位權限尚未設為『一律允許』，無法錄製。"
+        const val NO_BACKGROUND_LOCATION = "定位權限尚未設為「一律允許」，無法錄製。"
         const val BATTERY_TITLE = "建議解除電池用量限制"
         const val BATTERY_BODY =
             "手機長時間靜止且螢幕關閉時（例如休息時），系統的省電功能可能暫停錄製，導致軌跡出現缺口。" +
-                "按『前往允許』後，請在系統對話框中選擇『允許』。按『略過』仍會開始錄製。"
+                "按「前往允許」後，請在系統對話框中選擇「允許」。按「略過」仍會開始錄製。"
         const val BATTERY_ALLOW = "前往允許"
         const val SKIP = "略過"
         const val APPROXIMATE_ONLY_BANNER = "目前只允許概略位置，誤差可能達數百公尺。點此改為精確位置。"
@@ -50,7 +51,7 @@ object Messages {
 
         fun deniedTitle(permissionName: String): String = "需要$permissionName"
 
-        fun deniedBody(purpose: String): String = "$purpose。請按『前往設定』，在 Jiudge 的權限設定中開啟。"
+        fun deniedBody(purpose: String): String = "$purpose。請按「前往設定」，在 Jiudge 的權限設定中開啟。"
     }
 
     /** 地圖資料四項的名稱 (PES 表 3-1), 代入各訊息的項目. */
@@ -104,8 +105,8 @@ object Messages {
 
         fun failed(reason: String): String = "下載失敗：$reason。已下載的部分會保留，重試時會接續下載。"
 
-        /** 下載與地圖更新的通知共用. */
-        fun notificationText(
+        /** 下載與地圖更新的通知, 以及其他畫面顯示的更新進度共用. */
+        fun downloading(
             item: String,
             percent: String,
         ): String = "正在下載$item（$percent）"
@@ -119,11 +120,14 @@ object Messages {
         const val CHECK_FAILED = "無法連上地圖網站，請檢查網路連線。"
         const val RETRY = "重試"
         const val CLOSE = "關閉"
-        const val IN_PROGRESS = "正在更新，進度顯示在地圖上方。"
-        const val READY = "新版地圖已下載完成，請點選地圖上方的提示套用。"
+        const val READY = "新版地圖已下載完成。"
         const val DOWNLOADED_BANNER = "新版地圖已下載完成，點此套用。"
         const val APPLIED = "已改用新版地圖。"
         const val CANCEL = "取消"
+
+        /** 用於對話框, 避免與關閉對話框混淆. */
+        const val CANCEL_UPDATE = "取消更新"
+        const val APPLY = "套用"
         const val FAILED_TITLE = "地圖更新失敗"
         const val NOTIFICATION_TITLE = "更新地圖資料"
 
@@ -242,7 +246,7 @@ object Messages {
     val DIRECTIONS = listOf("北", "東北", "東", "東南", "南", "西南", "西", "西北")
 
     object Identify {
-        const val HINT = "點一下地圖上的符號，或把符號移到中央的準心後按『查詢』。"
+        const val HINT = "點一下地圖上的符號，或把符號移到中央的準心後按「查詢」。"
         const val NO_SYMBOL = "這裡沒有可查詢的符號。"
         const val CANCEL = "取消"
         const val UNKNOWN_SYMBOL = "未知的符號"
@@ -252,13 +256,76 @@ object Messages {
         fun candidates(count: Int): String = "選擇符號（$count）"
     }
 
+    /** 規劃路線的編輯與量測. */
+    object Planning {
+        const val NO_ROAD_NEARBY = "準心附近沒有步道或道路。"
+        const val NO_ROAD_AT_START = "現在位置附近沒有步道或道路，請自行選擇起點。"
+        const val NO_ROAD_AT_LOCATION = "現在位置附近沒有步道或道路，無法量測。"
+        const val NO_ROAD_AT_PLACE = "這個地點附近沒有步道或道路，無法量測。"
+        const val ROUTE_NOT_FOUND = "找不到通往這裡的步道或道路。"
+        const val ROUTE_TIMEOUT = "路線計算太久，請在近一點的地方加點。"
+        const val TOO_CLOSE = "這裡和相鄰的點太近了。"
+        const val ROUTING_UNREADABLE_TITLE = "無法讀取路網資料"
+        const val ROUTING_UNREADABLE_BODY = "請重新開啟 Jiudge，再依畫面指示重新下載路網資料。"
+
+        const val ADD_POINT = "+"
+        const val REMOVE_LAST = "−"
+        const val MOVE_POINT = "移動此點"
+        const val REMOVE_POINT = "移除此點"
+        const val INSERT_POINT = "插入點"
+        const val CONFIRM_MOVE = "確定"
+        const val CANCEL_MOVE = "取消移動"
+        const val STATS = "統計"
+        const val SAVE = "儲存"
+        const val CANCEL = "取消"
+        const val END_MEASURE = "結束"
+
+        const val TOTAL_DISTANCE = "總距離"
+        const val TOTAL_ASCENT = "總爬升"
+        const val ASCENT = "累計爬升"
+        const val DESCENT = "累計下降"
+
+        const val DISCARD_TITLE = "放棄規劃"
+        const val DISCARD_BODY = "有變更尚未儲存，確定要放棄嗎？"
+        const val DISCARD = "放棄"
+        const val KEEP_EDITING = "繼續編輯"
+
+        const val SAVE_TITLE = "儲存規劃路線"
+        const val DRAFT_TITLE = "未儲存的規劃"
+        const val DRAFT_BODY = "上次的規劃還沒有儲存，要繼續編輯嗎？"
+        const val DRAFT_UNREADABLE = "上次未儲存的規劃無法讀取，已捨棄。"
+
+        fun saved(name: String): String = "已儲存「$name」。"
+    }
+
+    /** 地圖上已開啟的路線, 路線卡與路線清單 (PES §11.4). */
     object MapRoutes {
+        const val TRACK = "錄製軌跡"
+        const val PLAN = "規劃路線"
+        const val DISTANCE = "距離"
+        const val ASCENT = "累計爬升"
+        const val PHOTOS = "照片"
+
+        const val STATS = "統計"
+        const val SWITCH_PASS = "切換去回程"
+        const val EDIT = "編輯"
+        const val CONTINUE_RECORDING = "接續錄製"
+        const val CLOSE = "關閉"
+
+        const val LIST_TITLE = "地圖上的路線"
+        const val CLOSE_ALL = "全部關閉"
+        const val CHOOSE_TITLE = "選擇路線"
+        const val CANCEL = "取消"
+        const val SLOPE_HINT = "打開坡度開關，路線會依坡度顯示不同的顏色。"
+
+        fun photoCount(count: Int): String = "$count 張"
+
         const val NO_DEM_FOR_SLOPE = "沒有高程資料，無法顯示坡度。"
         const val BUTTONS_HIDDEN = "再點一下地圖，即可恢復顯示按鍵。"
     }
 
     object MainMenu {
-        const val PREFLIGHT = "出發前檢查"
+        const val PREFLIGHT = "狀態檢查"
         const val SETTINGS = "設定"
         const val MAP_UPDATE = "地圖更新"
         const val ABOUT = "關於"
@@ -282,8 +349,122 @@ object Messages {
         const val CLOSE = "關閉"
     }
 
+    /** 檔案管理畫面 (PES §11.5). */
+    object Files {
+        const val TITLE = "檔案"
+        const val IMPORT = "匯入 GPX"
+        const val SEARCH_HINT = "搜尋名稱"
+        const val BY_ADDED = "依加入時間"
+        const val BY_ACTIVITY = "依活動日期"
+        const val TRACKS = "錄製軌跡"
+        const val PLANS = "規劃路線"
+        const val NO_TRACKS = "還沒有錄製軌跡。"
+        const val NO_PLANS = "還沒有規劃路線。"
+        const val NO_MATCH = "找不到符合的名稱。"
+        const val IMPORTED_TAG = "匯入"
+        const val RECORDING_TAG = "錄製中"
+        const val ALREADY_ON_MAP = "這條軌跡正在接續錄製，已經顯示在地圖上。"
+
+        const val STATS = "統計"
+        const val CONTINUE_RECORDING = "接續錄製"
+        const val RENAME = "改名"
+        const val EXPORT_GPX = "匯出 GPX"
+        const val SHARE_GPX = "分享 GPX"
+        const val SAVE_IMAGE = "存成圖片"
+        const val MAKE_VIDEO = "製作影片"
+        const val DELETE = "刪除"
+
+        const val OPEN_FAILED_TITLE = "無法開啟"
+        const val RENAME_TITLE = "改名"
+        const val RENAME_FAILED_TITLE = "改名失敗"
+        const val DELETE_TITLE = "刪除"
+        const val DELETE_ON_MAP = "它會從地圖上移除。"
+        const val DELETE_PHOTOS = "它的照片也會一併刪除。"
+        const val DELETE_FAILED_TITLE = "刪除失敗"
+
+        fun location(path: String): String = "檔案位置：$path"
+
+        fun unreadable(count: Int): String = "有 $count 個檔案無法讀取。"
+
+        fun renamed(name: String): String = "已改名為「$name」。"
+
+        fun deleteBody(name: String): String = "確定要刪除「$name」嗎？刪除後無法復原。"
+
+        fun deleted(name: String): String = "已刪除「$name」。"
+    }
+
+    object Import {
+        const val TITLE = "匯入 GPX"
+        const val CONFIRM = "匯入"
+        const val FAILED_TITLE = "無法匯入"
+        const val TOO_LARGE = "檔案超過 50 MB。"
+        const val INVALID = "這不是有效的 GPX 檔。"
+        const val TOO_FEW_POINTS = "檔案裡的點少於 2 個。"
+        const val UNREADABLE = "無法讀取這個檔案。"
+        const val WHILE_EDITING = "正在編輯規劃路線，無法匯入 GPX。請先儲存或取消編輯。"
+
+        fun imported(name: String): String = "已匯入「$name」。"
+    }
+
+    object Export {
+        const val FAILED_TITLE = "匯出失敗"
+        const val SHARE = "分享"
+
+        fun saved(location: String): String = "已存到 $location。"
+    }
+
+    /** 統計畫面 (PES 第 8 章, §11.6). */
+    object Stats {
+        const val RECORDING_TITLE = "本次錄製"
+        const val NEW_PLAN_TITLE = "新規劃"
+        const val NO_DEM = "沒有高程資料，無法顯示高程剖面圖。"
+        const val FAILED_TITLE = "無法計算統計資料"
+        const val AXIS_DISTANCE = "距離"
+        const val AXIS_TIME = "時間"
+
+        const val GROUP_DISTANCE = "距離與高程"
+        const val GROUP_TIME = "時間"
+        const val GROUP_SPEED = "速度"
+        const val DISTANCE = "距離"
+        const val ASCENT = "累計爬升"
+        const val DESCENT = "累計下降"
+        const val UPHILL = "上坡里程"
+        const val DOWNHILL = "下坡里程"
+        const val MAX_ELEVATION = "最高海拔"
+        const val MIN_ELEVATION = "最低海拔"
+        const val ELEVATION_RANGE = "高低差"
+        const val STARTED_AT = "開始時刻"
+        const val ENDED_AT = "結束時刻"
+        const val TOTAL_TIME = "總時間"
+        const val MOVING_TIME = "移動時間"
+        const val STILL_TIME = "靜止時間"
+        const val AVERAGE_SPEED = "平均速率"
+        const val MOVING_SPEED = "移動均速"
+        const val MAX_SPEED = "最高速率"
+
+        const val CURSOR_DISTANCE = "距離"
+        const val CURSOR_ELEVATION = "海拔"
+        const val CURSOR_SLOPE = "坡度"
+        const val CURSOR_TIME = "時刻"
+        const val CURSOR_ELAPSED = "經過時間"
+        const val ADDED_KIND = "自行加入"
+
+        const val ADD_PLACE = "加入地點"
+        const val RENAME_PLACE = "改名"
+        const val REMOVE_PLACE = "移除"
+        const val ADD = "加入"
+        const val RENAME_PLACE_TITLE = "地點改名"
+        const val HIDDEN_PLACES = "已移除的地點"
+        const val RESTORE = "恢復"
+        const val CLOSE = "關閉"
+        const val UNDO = "復原"
+        const val PLACE_FAILED_TITLE = "無法儲存地點"
+
+        fun placeRemoved(name: String): String = "已移除「$name」。"
+    }
+
     object Preflight {
-        const val TITLE = "出發前檢查"
+        const val TITLE = "狀態檢查"
 
         const val GROUP_REQUIRED = "必要項目"
         const val GROUP_RECOMMENDED = "建議項目"
@@ -341,11 +522,19 @@ object Messages {
         const val PHOTOS = "照片"
         const val SLOPE = "坡度"
         const val MILEAGE = "里程"
+        const val ADD_POINT = "加入一點"
+        const val REMOVE_LAST_POINT = "移除最後一點"
         const val CLOSE = "關閉"
+        const val CLEAR = "清除文字"
+        const val MORE = "更多"
+        const val CLOSE_CURSOR = "關閉游標"
+        const val PROFILE_AXIS = "剖面圖的橫軸"
         const val CURRENT_LOCATION = "現在位置"
         const val MAP_LATEST = "已是最新版"
         const val MAP_NEWER = "有新版"
         const val ON = "開啟"
         const val OFF = "關閉"
+
+        fun placeMark(name: String): String = "地點, $name"
     }
 }

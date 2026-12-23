@@ -74,16 +74,14 @@ class MapDataInstallerTest {
     }
 
     @Test
-    fun `routing data needs three files but lists two versions`() {
+    fun `routing data needs every file but lists only the versions of the segments`() {
         val item = install(MapDataManifest.ROUTING)
-        assertEquals(listOf("segments4/E120_N20.rd5", "segments4/E120_N25.rd5", "profiles2/lookups.dat"), item.files.map { it.path })
-        assertEquals(
-            listOf(ManifestSource("E120_N20.rd5", MapDataFixture.T0), ManifestSource("E120_N25.rd5", MapDataFixture.T0)),
-            item.sources,
-        )
-        assertEquals(setOf(585_000L), progress.map { it.total }.toSet())
+        val segments = listOf("E120_N20.rd5", "E120_N25.rd5", "E115_N20.rd5", "E115_N25.rd5")
+        assertEquals(segments.map { "segments4/$it" } + "profiles2/lookups.dat", item.files.map { it.path })
+        assertEquals(segments.map { ManifestSource(it, MapDataFixture.T0) }, item.sources)
+        assertEquals(setOf(1_145_000L), progress.map { it.total }.toSet())
         assertEquals(progress.map { it.done }.sorted(), progress.map { it.done })
-        assertEquals(585_000L, progress.last().done)
+        assertEquals(1_145_000L, progress.last().done)
         assertEquals(setOf(Phase.DOWNLOADING), progress.map { it.phase }.toSet())
     }
 
@@ -116,7 +114,10 @@ class MapDataInstallerTest {
         site.requests.clear()
         assertEquals(first, versionDir(MapDataManifest.ROUTING))
         install(MapDataManifest.ROUTING)
-        assertEquals(listOf("segments/E120_N25.rd5", "profiles/lookups.dat"), site.gets.map { it.path })
+        assertEquals(
+            listOf("segments/E120_N25.rd5", "segments/E115_N20.rd5", "segments/E115_N25.rd5", "profiles/lookups.dat"),
+            site.gets.map { it.path },
+        )
     }
 
     @Test
@@ -128,7 +129,7 @@ class MapDataInstallerTest {
         site.requests.clear()
         val item = install(MapDataManifest.ROUTING)
         assertEquals(listOf("segments/E120_N20.rd5", "profiles/lookups.dat"), site.gets.map { it.path })
-        assertEquals(listOf(MapDataFixture.T0 + 60_000, MapDataFixture.T0), item.sources.map { it.lastModified })
+        assertEquals(listOf(MapDataFixture.T0 + 60_000) + List(3) { MapDataFixture.T0 }, item.sources.map { it.lastModified })
     }
 
     @Test

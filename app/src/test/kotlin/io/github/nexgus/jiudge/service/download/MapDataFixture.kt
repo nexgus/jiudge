@@ -26,6 +26,8 @@ internal class MapDataFixture(
         publish(DEM_ZIP, TestSite.zip("N23E120.hgt" to ByteArray(4_000), "N24E121.hgt" to ByteArray(6_000), "VERSION" to ByteArray(3)))
         site.files["segments/E120_N20.rd5"] = SiteFile(Random(20).nextBytes(300_000), T0)
         site.files["segments/E120_N25.rd5"] = SiteFile(Random(25).nextBytes(280_000), T0)
+        site.files["segments/E115_N20.rd5"] = SiteFile(Random(15).nextBytes(270_000), T0)
+        site.files["segments/E115_N25.rd5"] = SiteFile(Random(16).nextBytes(290_000), T0)
         site.files["profiles/lookups.dat"] = SiteFile(ByteArray(5_000) { 1 }, lastModified = null)
     }
 

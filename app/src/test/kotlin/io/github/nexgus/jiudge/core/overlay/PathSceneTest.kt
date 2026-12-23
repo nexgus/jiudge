@@ -1,0 +1,179 @@
+package io.github.nexgus.jiudge.core.overlay
+
+import io.github.nexgus.jiudge.core.elevation.SlopeProfile
+import io.github.nexgus.jiudge.core.elevation.SlopeSample
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.mapsforge.core.model.LatLong
+import kotlin.math.hypot
+
+class PathSceneTest {
+    private fun track(
+        vararg parts: List<LatLong>,
+        selected: Boolean = false,
+        topPass: Int = 1,
+    ) = PaintedPath(PathStyleKind.TRACK, parts.toList(), isSelected = selected, topPass = topPass)
+
+    private fun distances(item: SceneItem) = item.arrows.map { Math.round(it.distanceM).toInt() }
+
+    @Test
+    fun `arrows are placed every 64 dp from 32 dp and stay clear of the end`() {
+        assertEquals(listOf(32, 96, 160), distances(sceneOf(track(walk(0.0 to 0.0, 175.0 to 0.0))).items.single()))
+        assertEquals(listOf(32, 96), distances(sceneOf(track(walk(0.0 to 0.0, 172.0 to 0.0))).items.single()))
+        assertEquals(emptyList<Int>(), distances(sceneOf(track(walk(0.0 to 0.0, 45.0 to 0.0))).items.single()))
+    }
+
+    @Test
+    fun `arrows start again on every part and point forward`() {
+        val scene = sceneOf(track(walk(0.0 to 0.0, 100.0 to 0.0), walk(0.0 to 300.0, 0.0 to 200.0)))
+        val arrows = scene.items.single().arrows
+        assertEquals(listOf(32, 132), distances(scene.items.single()))
+        assertEquals(1.0, arrows[0].directionX, 1e-3)
+        assertEquals(0.0, arrows[0].directionY, 1e-3)
+        // 平面座標的 y 向南遞增.
+        assertEquals(1.0, arrows[1].directionY, 1e-3)
+    }
+
+    @Test
+    fun `only the pass on top has arrows`() {
+        val out = walk(0.0 to 0.0, 600.0 to 0.0)
+        val there = sceneOf(track(out + out.reversed(), topPass = 1)).items.single()
+        assertTrue(there.arrows.count { it.directionX > 0 } >= 8)
+        assertTrue(there.arrows.none { it.directionX < 0 && it.pass == 2 })
+        assertEquals(listOf(2, 1), there.runs.map { it.pass })
+        for (top in listOf(0, 2, 5)) {
+            val back = sceneOf(track(out + out.reversed(), topPass = top)).items.single()
+            assertTrue(back.arrows.count { it.directionX < 0 } >= 7)
+            assertTrue(back.arrows.filter { it.pass == 1 }.all { it.distanceM > 480 })
+            assertEquals(listOf(1, 2), back.runs.map { it.pass })
+        }
+    }
+
+    @Test
+    fun `arrows under another path are left out`() {
+        val under = track(walk(-300.0 to 0.0, 300.0 to 0.0))
+        val alone = sceneOf(under).items.single()
+        val at = alone.arrows[4].distanceM - 300
+        val over = PaintedPath(PathStyleKind.PLAN, listOf(walk(at + 7 to -20.0, at + 7 to 20.0)))
+        val scene = sceneOf(under, over)
+        assertEquals(alone.arrows.size - 1, scene.items[0].arrows.size)
+        val clear = PaintedPath(PathStyleKind.PLAN, listOf(walk(at + 9 to -20.0, at + 9 to 20.0)))
+        assertEquals(alone.arrows.size, sceneOf(under, clear).items[0].arrows.size)
+    }
+
+    @Test
+    fun `arrows are never closer than 14 dp to each other`() {
+        val winding = List(500) { ground((it % 40) * 6.0, (it / 40) * 20.0) }
+        val scene = sceneOf(track(winding), track(winding.map { LatLong(it.latitude + 0.0001, it.longitude) }))
+        val arrows = scene.items.flatMap { it.arrows }
+        assertTrue(arrows.size > 10)
+        for ((i, a) in arrows.withIndex()) {
+            for (b in arrows.drop(i + 1)) assertTrue(hypot(a.x - b.x, a.y - b.y) >= 14)
+        }
+    }
+
+    @Test
+    fun `paths are stacked by kind and the selected one is on top`() {
+        val line = listOf(walk(0.0 to 0.0, 100.0 to 0.0))
+        val selected = track(line[0], selected = true)
+        val kinds = listOf(PathStyleKind.GUIDANCE, PathStyleKind.RECORDING, PathStyleKind.PLAN)
+        val paths = listOf(selected) + kinds.map { PaintedPath(it, line) } + track(line[0])
+        val order = stacked(paths)
+        val expected = listOf(PathStyleKind.PLAN, PathStyleKind.TRACK, PathStyleKind.RECORDING, PathStyleKind.GUIDANCE, PathStyleKind.TRACK)
+        assertEquals(expected, order.map { it.kind })
+        assertSame(selected, order.last())
+    }
+
+    @Test
+    fun `other paths are muted while one is selected or being placed`() {
+        val line = listOf(walk(0.0 to 0.0, 100.0 to 0.0))
+        val selected = PaintedPath(PathStyleKind.TRACK, line, isSelected = true)
+        val opened = PaintedPath(PathStyleKind.PLAN, line)
+        val guided = PaintedPath(PathStyleKind.PLAN, line, isGuided = true)
+        val recording = PaintedPath(PathStyleKind.RECORDING, line)
+        val back = PaintedPath(PathStyleKind.GUIDANCE, line)
+        val editing = PaintedPath(PathStyleKind.EDITING, line)
+
+        fun muted(vararg paths: PaintedPath) = paths.filter { isMuted(it, paths.toList()) }
+        assertEquals(emptyList<PaintedPath>(), muted(opened, guided, recording, back))
+        assertEquals(listOf(opened), muted(selected, opened, guided, recording, back))
+        assertEquals(listOf(opened, guided, recording, back), muted(opened, guided, recording, back, editing))
+    }
+
+    @Test
+    fun `other paths are muted before the first point is placed`() {
+        val opened = track(walk(0.0 to 0.0, 900.0 to 0.0))
+        val editing = PaintedPath(PathStyleKind.EDITING, emptyList())
+        val scene = SceneBuilder().update(listOf(opened, editing), samplingOf(viewOf(1.0), 1f))
+        assertEquals(listOf(true), scene.items.map { it.isMuted })
+    }
+
+    @Test
+    fun `unchanged paths are not traced again`() {
+        val builder = SceneBuilder()
+        val sampling = samplingOf(viewOf(1.0), 1f)
+        val first = track(walk(0.0 to 0.0, 900.0 to 0.0))
+        val second = track(walk(0.0 to 200.0, 900.0 to 200.0))
+        val before = builder.update(listOf(first, second), sampling)
+        val after = builder.update(listOf(second.copy(isSelected = true), first), sampling)
+        assertSame(before.items[1].shape, after.items[1].shape)
+        assertSame(before.items[0].shape, after.items[0].shape)
+        val zoomed = builder.update(listOf(first), samplingOf(viewOf(2.0), 1f))
+        assertNotSame(before.items[0].shape, zoomed.items[0].shape)
+    }
+
+    @Test
+    fun `slopes are sampled once per part and continued when it grows`() {
+        val calls = mutableListOf<Pair<Int, Int?>>()
+        val source =
+            SlopeSource { part, previous ->
+                calls += part.size to previous?.samples?.size
+                SlopeProfile(List(part.size) { SlopeSample(it * 5.0, 100f + it, 11f) })
+            }
+        val builder = SceneBuilder()
+        val fixed = walk(0.0 to 0.0, 400.0 to 0.0)
+        val growing = walk(0.0 to 50.0, 400.0 to 50.0)
+        builder.update(listOf(track(fixed, growing.take(40))), samplingOf(viewOf(1.0), 1f))
+        assertEquals(
+            1,
+            builder
+                .withSlopes(source)
+                .items
+                .single()
+                .slopes
+                .count { it.part == 0 },
+        )
+        assertEquals(listOf(81 to null, 40 to null), calls)
+        calls.clear()
+        // 縮放改變時由原本的取樣重新合併, 不再查詢高程資料.
+        assertEquals(
+            2,
+            builder
+                .update(listOf(track(fixed, growing.take(40))), samplingOf(viewOf(2.0), 1f))
+                .items
+                .single()
+                .slopes.size,
+        )
+        builder.withSlopes(source)
+        assertEquals(emptyList<Pair<Int, Int?>>(), calls)
+        builder.update(listOf(track(fixed, growing.take(41))), samplingOf(viewOf(2.0), 1f))
+        builder.withSlopes(source)
+        assertEquals(listOf<Pair<Int, Int?>>(41 to 40), calls)
+        calls.clear()
+        builder.forgetSlopes()
+        builder.withSlopes(source)
+        assertEquals(listOf(81 to null, 41 to null), calls)
+    }
+
+    @Test
+    fun `a path of one point and an empty path can be shown`() {
+        val point = PaintedPath(PathStyleKind.MEASURE, listOf(listOf(ground(0.0, 0.0))))
+        val scene = sceneOf(point, track(), track(emptyList()), slopes = { _, _ -> SlopeProfile(listOf(SlopeSample(0.0, 10f, null))) })
+        assertEquals(1, scene.items.size)
+        assertEquals(emptyList<ArrowSpot>(), scene.items.single().arrows)
+        assertEquals(emptyList<SlopeRun>(), scene.items.single().slopes)
+    }
+}

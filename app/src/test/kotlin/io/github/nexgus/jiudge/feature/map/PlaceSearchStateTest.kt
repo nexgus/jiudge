@@ -31,6 +31,10 @@ class PlaceSearchStateTest {
     private val town = CompletableDeferred<String?>()
     private val queries =
         object : MapQueries {
+            override suspend fun ascent(parts: List<List<LatLong>>): Double? = null
+
+            override suspend fun canReadElevation(parts: List<List<LatLong>>) = false
+
             override suspend fun elevation(at: LatLong): Float? = null
 
             override suspend fun settlement(at: LatLong): String? = town.await()

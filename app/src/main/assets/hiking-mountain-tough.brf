@@ -43,7 +43,7 @@ assign footaccess =
 # --- cost = distance for every walkable way; block only the non-walkable ------
 # NOTE: no is_tough branch here - tough paths cost 1.0 like any other walkable way.
 assign costfactor =
-       if      ( and highway= not route=ferry )                  then 10000   # not a routable way
+       if      highway=                                          then 10000   # not a walkable way; also excludes ferries
        else if ( highway=motorway|motorway_link )                then 10000   # no foot traffic
        else if ( highway=trunk|trunk_link )                      then 10000
        else if ( highway=proposed|abandoned|construction )       then 10000

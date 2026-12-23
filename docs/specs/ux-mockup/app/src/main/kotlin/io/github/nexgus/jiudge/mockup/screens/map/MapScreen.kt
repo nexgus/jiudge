@@ -391,7 +391,7 @@ private fun LeftKeys(
     }
 }
 
-/** 主選單 (PES §11.4): 出發前檢查, 設定, 地圖更新, 關於. */
+/** 主選單 (PES §11.4): 狀態檢查, 設定, 地圖更新, 關於. */
 @Composable
 private fun MainMenu(
     logic: MapLogic,

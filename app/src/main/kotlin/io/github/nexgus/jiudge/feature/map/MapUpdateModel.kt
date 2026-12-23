@@ -6,7 +6,9 @@ import io.github.nexgus.jiudge.service.download.DownloadSpace
 import io.github.nexgus.jiudge.service.download.ItemCheck
 import io.github.nexgus.jiudge.service.download.ItemStatus
 import io.github.nexgus.jiudge.service.download.JobState
+import io.github.nexgus.jiudge.service.download.downloadProgressText
 import io.github.nexgus.jiudge.service.download.mapDataItemName
+import io.github.nexgus.jiudge.service.download.shownPercent
 import io.github.nexgus.jiudge.ui.Messages
 import java.time.Instant
 import java.time.ZoneId
@@ -30,6 +32,8 @@ internal data class MapUpdateButton(
  *
  * @property message 項目之下的說明; 沒有項目時為唯一的說明.
  * @property button 沒有可更新的項目時為 null.
+ * @property percent 更新進行中的百分比, 此時可以取消更新.
+ * @property canApply 新版已下載完成, 可以套用.
  */
 internal data class MapUpdateModel(
     val version: String,
@@ -38,6 +42,8 @@ internal data class MapUpdateModel(
     val message: String? = null,
     val button: MapUpdateButton? = null,
     val canRetry: Boolean = false,
+    val percent: Int? = null,
+    val canApply: Boolean = false,
 )
 
 /** 依更新與檢查的狀態決定對話框的內容. [label] 為目前的地圖版本, 讀不到時為 null. */
@@ -51,8 +57,9 @@ internal fun mapUpdateModel(
 ): MapUpdateModel {
     val version = label?.let(Messages.MapUpdate::currentVersion) ?: Messages.MapUpdate.VERSION_UNREADABLE
     val base = MapUpdateModel(version)
-    if (update is JobState.Running) return base.copy(message = Messages.MapUpdate.IN_PROGRESS)
-    if (isReady) return base.copy(message = Messages.MapUpdate.READY)
+    if (update is JobState.Running) return base.copy(message = downloadProgressText(update), percent = update.shownPercent)
+    // 是否有待套用的新版於下載完成後才讀取, 讀取前依下載的結果.
+    if (isReady || update == JobState.ReadyToApply) return base.copy(message = Messages.MapUpdate.READY, canApply = true)
     return when (check) {
         // 檢查的命令已送出而服務尚未開始時, 狀態仍為 Idle.
         CheckState.Idle, CheckState.Checking -> base.copy(isChecking = true, message = Messages.MapUpdate.CHECKING)
@@ -119,7 +126,7 @@ private fun dateText(
     zone: ZoneId,
 ): String = DateTimeFormatter.ISO_LOCAL_DATE.format(Instant.ofEpochMilli(epochMs).atZone(zone))
 
-/** 出發前檢查畫面顯示的版本狀態. */
+/** 狀態檢查畫面顯示的版本狀態. */
 internal fun mapVersionStatus(check: CheckState): MapVersionStatus {
     val items = (check as? CheckState.Checked)?.items.orEmpty()
     return when {

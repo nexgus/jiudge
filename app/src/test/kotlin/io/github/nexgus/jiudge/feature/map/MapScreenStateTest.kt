@@ -3,188 +3,23 @@ package io.github.nexgus.jiudge.feature.map
 import io.github.nexgus.jiudge.app.LocationAccess
 import io.github.nexgus.jiudge.core.geo.CoordFormat
 import io.github.nexgus.jiudge.core.geo.CoordinateReading
-import io.github.nexgus.jiudge.core.location.GnssSummary
 import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.map.MapCamera
-import io.github.nexgus.jiudge.core.map.MapProjection
 import io.github.nexgus.jiudge.core.map.SymbolCandidate
 import io.github.nexgus.jiudge.core.places.Place
-import io.github.nexgus.jiudge.core.places.SearchResult
-import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.ErrorCode
-import io.github.nexgus.jiudge.core.storage.FakePreferences
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.MapOrientation
 import io.github.nexgus.jiudge.ui.Messages
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.mapsforge.core.model.LatLong
-import org.mapsforge.core.model.Point
 import org.mapsforge.core.model.Rectangle
 
-class MapScreenStateTest {
-    private val here = LatLong(24.0, 121.0)
-    private val far = LatLong(23.0, 120.5)
-    private val layout =
-        MapLayout(width = 1000, height = 2000, bannersBottom = 100, barTop = 1800, card = null, isLandscape = false, density = 2f)
-
-    /** 動畫立即完成的地圖. */
-    private inner class FakeMap : MapHandle {
-        var camera = MapCamera(LatLong(0.0, 0.0), 5.0)
-        val moves = mutableListOf<LatLong>()
-        val turns = mutableListOf<Pair<Float, LatLong?>>()
-        var fitted: Rectangle? = null
-        var marks = MapMarks()
-
-        override val projection get() = MapProjection(camera, 1000, 2000, 256)
-        override var isMoving = false
-        override var gesturesEnabled = true
-
-        override fun jumpTo(camera: MapCamera) {
-            this.camera = camera
-        }
-
-        override fun moveTo(
-            at: LatLong,
-            to: Point,
-            zoom: Double?,
-        ) {
-            moves += at
-            camera = projection.cameraWith(at, to.x, to.y, zoom ?: camera.zoom)
-            state.onCameraChanged(byUser = false)
-        }
-
-        override fun fitTo(
-            points: List<LatLong>,
-            area: Rectangle,
-        ) {
-            fitted = area
-        }
-
-        override fun rotateTo(
-            rotation: Float,
-            pivot: LatLong?,
-        ) {
-            turns += rotation to pivot
-            camera = camera.copy(rotation = rotation)
-            state.onCameraChanged(byUser = false)
-        }
-
-        override fun show(marks: MapMarks) {
-            this.marks = marks
-        }
-
-        fun onScreen(at: LatLong): Point = projection.toScreen(at)
-    }
-
-    private class FakeDevice : MapDevice {
-        override val fix = MutableStateFlow<LocationFix?>(null)
-        override val fixStale = MutableStateFlow(true)
-        override val gnss = MutableStateFlow<GnssSummary?>(null)
-        override val serviceEnabled = MutableStateFlow(true)
-        override var hasCompass = true
-        override val heading = MutableStateFlow<Float?>(null)
-        override val headingAccuracyDeg = MutableStateFlow<Float?>(null)
-        var starts = 0
-        var stops = 0
-
-        override fun start() {
-            starts++
-        }
-
-        override fun stop() {
-            stops++
-        }
-
-        fun locate(
-            at: LatLong,
-            bearing: Float? = null,
-        ) {
-            fixStale.value = false
-            fix.value = LocationFix(at.latitude, at.longitude, 0, true, 5f, null, bearing, null, null)
-        }
-    }
-
-    private class FakeHost : MapScreenHost {
-        override var locationAccess = LocationAccess.PRECISE
-        var answer = LocationAccess.PRECISE
-        var requests = 0
-        var settingsOpened = 0
-        var copied: String? = null
-        val messages = mutableListOf<String>()
-
-        override suspend fun requestLocation() {
-            requests++
-            locationAccess = answer
-        }
-
-        override fun openLocationSettings() {
-            settingsOpened++
-        }
-
-        override fun copy(text: String) {
-            copied = text
-        }
-
-        override fun showMessage(text: String) {
-            messages += text
-        }
-    }
-
-    private class FakeQueries : MapQueries {
-        var found: Result<List<SymbolCandidate>> = Result.success(emptyList())
-        val asked = mutableListOf<Pair<LatLong, Int>>()
-
-        override suspend fun elevation(at: LatLong): Float? = null
-
-        override suspend fun settlement(at: LatLong): String? = null
-
-        override suspend fun search(query: String) = SearchResult(emptyList(), emptyList(), false)
-
-        override suspend fun identify(
-            at: LatLong,
-            zoom: Int,
-        ): Result<List<SymbolCandidate>> {
-            asked += at to zoom
-            return found
-        }
-    }
-
-    private val scope = CoroutineScope(Dispatchers.Unconfined)
-    private val settings = AppSettings(FakePreferences())
-    private val device = FakeDevice()
-    private val host = FakeHost()
-    private val queries = FakeQueries()
-    private var noticeClaimed = false
-    private var state = newState()
-    private val map = FakeMap()
-
-    private fun newState() =
-        MapScreenState(scope, settings, device, queries, host, xdpi = 400f) { !noticeClaimed.also { noticeClaimed = true } }
-
-    /** 已顯示過地圖, 且啟動時的置中已完成或取消. */
-    private fun settle(zoom: Double = 14.0) {
-        settings.mapLat = here.latitude
-        settings.mapLon = here.longitude
-        settings.mapZoom = zoom
-        state = newState()
-        state.attach(map)
-        state.onLayout(layout)
-        state.onCameraChanged(byUser = true)
-    }
-
-    @After
-    fun tearDown() = scope.cancel()
-
+internal class MapScreenStateTest : MapScreenFixture() {
     // 位置.
 
     @Test
@@ -426,8 +261,7 @@ class MapScreenStateTest {
         settle()
         state.onLongPress(500f, 1500f)
         val at =
-            state.ui.value.card!!
-                .at
+            (state.ui.value.card as MapCard.Pinned).at
         assertEquals(at, map.marks.pin)
         assertNull(map.marks.pinName)
         assertTrue(map.moves.isEmpty())
@@ -481,7 +315,7 @@ class MapScreenStateTest {
     fun crosshairQueryShowsSymbolAndLocksMap() {
         settle(zoom = 14.6)
         state.onIdentifyKey()
-        assertTrue(map.marks.hasCrosshair)
+        assertEquals(CrosshairMark.PLAIN, map.marks.crosshair)
         queries.found = Result.success(listOf(symbol))
         state.identifyAtCrosshair()
         assertEquals(15, queries.asked.single().second)
@@ -541,14 +375,5 @@ class MapScreenStateTest {
         state.copyCoordinate("24, 121")
         assertEquals("24, 121", host.copied)
         assertEquals(listOf(Messages.Coordinate.COPIED), host.messages)
-    }
-
-    private fun assertPoint(
-        x: Double,
-        y: Double,
-        actual: Point,
-    ) {
-        assertEquals(x, actual.x, 0.01)
-        assertEquals(y, actual.y, 0.01)
     }
 }

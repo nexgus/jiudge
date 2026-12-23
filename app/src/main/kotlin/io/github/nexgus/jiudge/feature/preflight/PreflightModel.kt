@@ -3,12 +3,15 @@ package io.github.nexgus.jiudge.feature.preflight
 import android.os.Build
 import io.github.nexgus.jiudge.app.LocationAccess
 import io.github.nexgus.jiudge.app.PermissionStatus
+import io.github.nexgus.jiudge.service.download.JobState
+import io.github.nexgus.jiudge.service.download.downloadProgressText
+import io.github.nexgus.jiudge.service.download.shownPercent
 import io.github.nexgus.jiudge.ui.Messages
 
 /** 地圖版本是否有新版. 尚未檢查, 檢查失敗與無法確認版本皆為 [UNKNOWN]. */
 enum class MapVersionStatus { UNKNOWN, UP_TO_DATE, NEWER }
 
-/** 出發前檢查的項目, 依 PES 表 11-8 的順序. */
+/** 狀態檢查的項目, 依 PES 表 11-8 的順序. */
 enum class PreflightItemId {
     FILES,
     PRECISE_LOCATION,
@@ -22,7 +25,10 @@ enum class PreflightItemId {
 /** 項目的標記 (UX 表 2-1). */
 enum class PreflightMark { DONE, ERROR, WARNING, NEW_VERSION, NONE }
 
-/** 清單的一列. [button] 為 null 時不顯示按鍵. */
+/** 地圖版本一列目前的操作. */
+enum class MapVersionAction { CHECK, CANCEL, APPLY }
+
+/** 清單的一列. [button] 為 null 時不顯示按鍵, [percent] 為 null 時不顯示進度. */
 data class PreflightItem(
     val id: PreflightItemId,
     val name: String,
@@ -30,22 +36,31 @@ data class PreflightItem(
     val mark: PreflightMark,
     val button: String? = null,
     val buttonEnabled: Boolean = true,
+    val percent: Int? = null,
 )
 
 data class PreflightModel(
     val required: List<PreflightItem>,
     val recommended: List<PreflightItem>,
     val map: List<PreflightItem>,
+    val mapAction: MapVersionAction,
     /** 錄製的必要項目是否皆已完成. */
     val requiredDone: Boolean,
 )
 
-/** 出發前檢查畫面的內容 (PES §11.8). [mapLabel] 為地圖版本, 讀不到時為 null. */
+/**
+ * 狀態檢查畫面的內容 (PES §11.8).
+ *
+ * @param mapLabel 地圖版本, 讀不到時為 null.
+ * @param isUpdateReady 新版地圖已下載完成而尚未套用.
+ */
 fun preflightModel(
     permissions: PermissionStatus,
     serviceEnabled: Boolean,
     mapLabel: String?,
     mapVersion: MapVersionStatus,
+    update: JobState,
+    isUpdateReady: Boolean,
     sdkInt: Int,
 ): PreflightModel {
     val precise = permissions.location == LocationAccess.PRECISE
@@ -95,26 +110,51 @@ fun preflightModel(
                 missingMark = PreflightMark.WARNING,
             ),
         )
-    val map =
-        PreflightItem(
-            id = PreflightItemId.MAP_VERSION,
-            name = Messages.Preflight.MAP_VERSION,
-            status = mapLabel?.let(Messages.MapUpdate::currentVersion) ?: Messages.MapUpdate.VERSION_UNREADABLE,
-            mark =
-                when {
-                    mapLabel == null -> PreflightMark.NONE
-                    mapVersion == MapVersionStatus.UP_TO_DATE -> PreflightMark.DONE
-                    mapVersion == MapVersionStatus.NEWER -> PreflightMark.NEW_VERSION
-                    else -> PreflightMark.NONE
-                },
-            button = Messages.Preflight.CHECK_UPDATE,
-        )
+    val mapAction =
+        when {
+            update is JobState.Running -> MapVersionAction.CANCEL
+            // 是否有待套用的新版於下載完成後才讀取, 讀取前依下載的結果.
+            isUpdateReady || update == JobState.ReadyToApply -> MapVersionAction.APPLY
+            else -> MapVersionAction.CHECK
+        }
     return PreflightModel(
         required = required,
         recommended = recommended,
-        map = listOf(map),
+        map = listOf(mapVersionItem(mapAction, mapLabel, mapVersion, update)),
+        mapAction = mapAction,
         requiredDone = required.all { it.mark == PreflightMark.DONE },
     )
+}
+
+private fun mapVersionItem(
+    action: MapVersionAction,
+    label: String?,
+    version: MapVersionStatus,
+    update: JobState,
+): PreflightItem {
+    val item = PreflightItem(PreflightItemId.MAP_VERSION, Messages.Preflight.MAP_VERSION, status = "", mark = PreflightMark.NONE)
+    return when (action) {
+        MapVersionAction.CANCEL -> {
+            val job = update as JobState.Running
+            item.copy(status = downloadProgressText(job), button = Messages.MapUpdate.CANCEL, percent = job.shownPercent)
+        }
+
+        MapVersionAction.APPLY ->
+            item.copy(status = Messages.MapUpdate.READY, mark = PreflightMark.NEW_VERSION, button = Messages.MapUpdate.APPLY)
+
+        MapVersionAction.CHECK ->
+            item.copy(
+                status = label?.let(Messages.MapUpdate::currentVersion) ?: Messages.MapUpdate.VERSION_UNREADABLE,
+                mark =
+                    when {
+                        label == null -> PreflightMark.NONE
+                        version == MapVersionStatus.UP_TO_DATE -> PreflightMark.DONE
+                        version == MapVersionStatus.NEWER -> PreflightMark.NEW_VERSION
+                        else -> PreflightMark.NONE
+                    },
+                button = Messages.Preflight.CHECK_UPDATE,
+            )
+    }
 }
 
 private fun item(

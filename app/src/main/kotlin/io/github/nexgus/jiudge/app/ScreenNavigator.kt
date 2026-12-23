@@ -78,7 +78,7 @@ class ScreenNavigator {
         if (_stack.value.firstOrNull() == Screen.Map) _stack.value = listOf(Screen.Map)
     }
 
-    /** 地圖資料下載完成. [showPreflight] 為 true 時接著開啟出發前檢查畫面. */
+    /** 地圖資料下載完成. [showPreflight] 為 true 時接著開啟狀態檢查畫面. */
     fun downloadCompleted(showPreflight: Boolean) {
         _stack.value = if (showPreflight) listOf(Screen.Map, Screen.Preflight) else listOf(Screen.Map)
     }

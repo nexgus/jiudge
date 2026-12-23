@@ -95,7 +95,11 @@ internal class MarksOverlay(
         }
         shown.candidates.forEach { canvas.at(projection, it) { drawDot(5f, BLACK, 2f) } }
         shown.identified?.let { canvas.at(projection, it) { drawIdentified() } }
-        if (shown.hasCrosshair) canvas.withTranslation(projection.width / 2f, projection.height / 2f) { drawCrosshair() }
+        if (shown.crosshair != CrosshairMark.NONE) {
+            canvas.withTranslation(projection.width / 2f, projection.height / 2f) {
+                drawCrosshair(isOnPath = shown.crosshair == CrosshairMark.ON_PATH)
+            }
+        }
     }
 
     private inline fun Canvas.at(
@@ -201,9 +205,13 @@ internal class MarksOverlay(
         drawCircle(0f, 0f, radius, line(BLACK, IDENTIFIED_WIDTH_DP))
     }
 
-    private fun Canvas.drawCrosshair() {
-        drawCross(CROSS_GAP_DP / 2 - OUTLINE_DP, CROSS_GAP_DP / 2 + CROSS_ARM_DP + OUTLINE_DP, line(WHITE, CROSS_WIDTH_DP + 2 * OUTLINE_DP))
-        drawCross(CROSS_GAP_DP / 2, CROSS_GAP_DP / 2 + CROSS_ARM_DP, line(BLACK, CROSS_WIDTH_DP))
+    /** 落在點或路線上時, 十字加粗並外加圓圈 (UX §5.6). */
+    private fun Canvas.drawCrosshair(isOnPath: Boolean) {
+        val width = if (isOnPath) CROSS_ON_PATH_WIDTH_DP else CROSS_WIDTH_DP
+        if (isOnPath) drawCircle(0f, 0f, dp(CROSS_RING_RADIUS_DP), line(WHITE, CROSS_WIDTH_DP + 2 * OUTLINE_DP))
+        drawCross(CROSS_GAP_DP / 2 - OUTLINE_DP, CROSS_GAP_DP / 2 + CROSS_ARM_DP + OUTLINE_DP, line(WHITE, width + 2 * OUTLINE_DP))
+        if (isOnPath) drawCircle(0f, 0f, dp(CROSS_RING_RADIUS_DP), line(BLACK, CROSS_WIDTH_DP))
+        drawCross(CROSS_GAP_DP / 2, CROSS_GAP_DP / 2 + CROSS_ARM_DP, line(BLACK, width))
     }
 
     private fun Canvas.drawCross(
@@ -250,5 +258,7 @@ internal class MarksOverlay(
         const val CROSS_ARM_DP = 10f
         const val CROSS_WIDTH_DP = 2f
         const val CROSS_GAP_DP = 6f
+        const val CROSS_ON_PATH_WIDTH_DP = 3f
+        const val CROSS_RING_RADIUS_DP = 14f
     }
 }

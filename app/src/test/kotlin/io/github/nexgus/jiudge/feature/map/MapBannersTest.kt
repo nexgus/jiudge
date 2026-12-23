@@ -2,6 +2,7 @@ package io.github.nexgus.jiudge.feature.map
 
 import io.github.nexgus.jiudge.app.LocationAccess
 import io.github.nexgus.jiudge.core.places.PlaceIndexState
+import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.service.download.JobState
 import io.github.nexgus.jiudge.service.download.Phase
 import io.github.nexgus.jiudge.ui.Messages
@@ -37,7 +38,7 @@ class MapBannersTest {
                 access = LocationAccess.DENIED,
                 index = PlaceIndexState.Building(35),
                 isReady = true,
-                mode = MapMode.IDENTIFY,
+                mode = MapMode.SYMBOL,
             ).map { it.kind }
         assertEquals(
             listOf(MapBannerKind.LOCATION_ACCESS, MapBannerKind.PLACE_INDEX, MapBannerKind.UPDATE_READY, MapBannerKind.IDENTIFY_HINT),

@@ -39,7 +39,7 @@ sealed interface Screen : Serializable {
         val index: Int = 0,
     ) : Screen
 
-    /** 出發前檢查畫面. */
+    /** 狀態檢查畫面. */
     data object Preflight : Screen
 
     companion object {

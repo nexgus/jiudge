@@ -1,14 +1,31 @@
 package io.github.nexgus.jiudge.feature.map
 
 import io.github.nexgus.jiudge.app.LocationAccess
+import io.github.nexgus.jiudge.app.StatsTarget
 import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.map.MapCamera
 import io.github.nexgus.jiudge.core.map.SymbolCandidate
 import io.github.nexgus.jiudge.core.map.normalizeDegrees
 import io.github.nexgus.jiudge.core.map.turn
+import io.github.nexgus.jiudge.core.overlay.CrosshairTarget
+import io.github.nexgus.jiudge.core.overlay.PaintOptions
+import io.github.nexgus.jiudge.core.overlay.PaintedPath
+import io.github.nexgus.jiudge.core.overlay.PathPoint
+import io.github.nexgus.jiudge.core.overlay.PathStyleKind
 import io.github.nexgus.jiudge.core.places.PlaceKind
 import io.github.nexgus.jiudge.core.storage.AppSettings
+import io.github.nexgus.jiudge.core.storage.MapDataManifest
 import io.github.nexgus.jiudge.core.storage.MapOrientation
+import io.github.nexgus.jiudge.core.storage.PathKind
+import io.github.nexgus.jiudge.feature.planning.Crosshair
+import io.github.nexgus.jiudge.feature.planning.MovingPoint
+import io.github.nexgus.jiudge.feature.planning.PlanDoc
+import io.github.nexgus.jiudge.feature.planning.PlanEditor
+import io.github.nexgus.jiudge.feature.planning.PlanHost
+import io.github.nexgus.jiudge.feature.planning.PlanKeyItem
+import io.github.nexgus.jiudge.feature.planning.PlanMode
+import io.github.nexgus.jiudge.feature.planning.PlanTotals
+import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -32,6 +49,13 @@ internal interface MapScreenHost {
     /** 要求精確定位的權限, 使用者回應後返回. */
     suspend fun requestLocation()
 
+    /** 檢查檔案存取權. 未授予時顯示訊息並回傳 false. */
+    suspend fun requireFiles(): Boolean
+
+    fun openFiles()
+
+    fun openStats(target: StatsTarget)
+
     fun openLocationSettings()
 
     fun copy(text: String)
@@ -40,30 +64,77 @@ internal interface MapScreenHost {
 }
 
 /**
+ * 編輯與量測中, 地圖畫面顯示的內容. 準心沿路線移動時不改變, 使畫面不必在地圖移動的每一格重新組合.
+ *
+ * @property isMoving 移動一點的步驟中.
+ * @property isComputing 路線計算中.
+ */
+internal data class PlanView(
+    val mode: PlanMode,
+    val keys: List<PlanKeyItem>,
+    val totals: PlanTotals,
+    val isMoving: Boolean = false,
+    val isComputing: Boolean = false,
+)
+
+/**
  * 地圖畫面的狀態 (PIS 表 1-1). 只在負責畫面的執行緒上呼叫.
  *
  * 地圖檢視建立後以 [attach] 交付, 釋放前呼叫 [detach]. 檢視不存在期間, 位置由本類別保存.
+ * 須在 [opened] 第一次開啟路線之前建立, 才會收到它發出的 [OpenedPaths.shown].
+ *
+ * @param planEditor 以所給的 [PlanHost] 建立編輯與量測的狀態持有者.
  */
 internal class MapScreenState(
     private val scope: CoroutineScope,
     private val settings: AppSettings,
     private val device: MapDevice,
     private val queries: MapQueries,
+    private val opened: OpenedPaths,
+    planEditor: (PlanHost) -> PlanEditor,
     private val host: MapScreenHost,
     private val xdpi: Float,
     private val claimUnreadableNotice: () -> Boolean = { unreadableNoticeShown.compareAndSet(false, true) },
 ) {
+    /** 因開啟卡片, 或開始編輯而須保持看得到的內容 (PIS §5.15). */
+    private sealed interface Kept {
+        /** [isCentered] 為 true 時維持在目的位置, 否則只在看不到時移動. */
+        class Point(
+            val at: LatLong,
+            val isCentered: Boolean,
+        ) : Kept
+
+        /** 框住整條路線. */
+        class Path(
+            val points: List<LatLong>,
+        ) : Kept
+    }
+
     /**
-     * 因開啟卡片而須保持看得到的點 (PIS §5.15).
+     * 決定地圖上各路線的全部條件, 與目前相同時不重新產生 (PIS §4.2.3).
      *
-     * @property isCentered 為 true 時維持在目的位置, 否則只在看不到時移動.
+     * @property onPoint 準心所在的點.
      */
-    private class Kept(
-        val at: LatLong,
-        val isCentered: Boolean,
+    private data class PathsKey(
+        val opened: List<OpenedPath>,
+        val selected: Long?,
+        val editedFile: String?,
+        val mode: PlanMode?,
+        val doc: PlanDoc?,
+        val moving: MovingPoint?,
+        val onPoint: Int?,
     )
 
+    val plan: PlanEditor = planEditor(PlanMap())
+
     private val _ui = MutableStateFlow(MapUi())
+    private val _mode = MutableStateFlow(MapMode.MAP)
+    private val _planView = MutableStateFlow<PlanView?>(null)
+    private val _hasPaths = MutableStateFlow(false)
+    private val _showSlope = MutableStateFlow(settings.showSlope)
+    private val _showMileage = MutableStateFlow(settings.showDistanceMarkers)
+    private val _ascent = MutableStateFlow<Double?>(null)
+    private val _isLocated = MutableStateFlow(false)
     private val _orientation = MutableStateFlow(settings.mapOrientation)
     private val _rotation = MutableStateFlow(0f)
     private val _markerOnScreen = MutableStateFlow<Point?>(null)
@@ -71,6 +142,26 @@ internal class MapScreenState(
     private val _placement = MutableStateFlow<MapLayout?>(null)
 
     val ui: StateFlow<MapUi> = _ui.asStateFlow()
+
+    /** 地圖畫面的狀態 (PES 表 11-3), 由 [ui] 與 [plan] 決定. */
+    val mode: StateFlow<MapMode> = _mode.asStateFlow()
+
+    /** 不在編輯或量測中時為 null. */
+    val planView: StateFlow<PlanView?> = _planView.asStateFlow()
+
+    /** 已開啟的路線, 由下層到上層. */
+    val routes: StateFlow<List<OpenedPath>> get() = opened.paths
+
+    /** 地圖上有路線, 包括編輯中與量測的路線. 坡度與里程開關只在此時顯示. */
+    val hasPaths: StateFlow<Boolean> = _hasPaths.asStateFlow()
+    val showSlope: StateFlow<Boolean> = _showSlope.asStateFlow()
+    val showMileage: StateFlow<Boolean> = _showMileage.asStateFlow()
+
+    /** 路線卡所說明的路線的累計爬升. 計算完成之前與沒有高程資料時為 null. */
+    val ascent: StateFlow<Double?> = _ascent.asStateFlow()
+
+    /** 已取得定位且位置沒有過舊, 可以由現在位置開始量測. */
+    val isLocated: StateFlow<Boolean> = _isLocated.asStateFlow()
     val orientation: StateFlow<MapOrientation> = _orientation.asStateFlow()
 
     /** 地圖在畫面上順時針轉過的角度, 供方向鍵的指針使用. */
@@ -101,7 +192,29 @@ internal class MapScreenState(
     private var isVisible = false
     private var query: Job? = null
 
+    private var pathsKey: PathsKey? = null
+    private var painted = emptyList<PaintedPath>()
+
+    /** 坡度開關開啟時, 路線經過之處的高程資料可以讀取. */
+    private var isElevationReadable = true
+    private var elevationCheck: Job? = null
+
+    /** 使用者剛開啟坡度開關, 沒有高程資料時須告知. */
+    private var mustTellNoElevation = false
+
+    /** [ascent] 所計算的路線. */
+    private var measured: OpenedPath? = null
+    private var measuring: Job? = null
+    private var planMode: PlanMode? = null
+    private var pointCount = 0
+    private var opening: Job? = null
+
     init {
+        // shown 於 paths 之後發出, 因此先收集 paths.
+        scope.launch { opened.paths.collect { paths -> update(_ui.value.routesChanged(paths.mapTo(mutableSetOf()) { it.id })) } }
+        scope.launch { opened.shown.collect(::onShown) }
+        scope.launch { plan.state.collect { onPlanChanged() } }
+        scope.launch { MapDataManifest.generation.collect { onMapDataChanged() } }
         scope.launch {
             combine(device.fix, device.fixStale, device.serviceEnabled, device.heading, device.headingAccuracyDeg) { _, _, _, _, _ -> }
                 .collect { onDeviceChanged() }
@@ -115,7 +228,9 @@ internal class MapScreenState(
         camera?.let(handle::jumpTo)
         handle.gesturesEnabled = _ui.value.symbol == null
         handle.show(marks)
+        handle.showPaths(painted, paintOptions())
         showOverviewIfNeeded()
+        plan.onCrosshairMoved()
     }
 
     fun detach() {
@@ -147,6 +262,7 @@ internal class MapScreenState(
         kept?.let(::keepInSight)
         centerIfPending()
         updateMarkerOnScreen()
+        plan.onCrosshairMoved()
     }
 
     fun onCameraChanged(byUser: Boolean) {
@@ -156,6 +272,7 @@ internal class MapScreenState(
         }
         _rotation.value = map?.projection?.camera?.rotation ?: 0f
         updateMarkerOnScreen()
+        plan.onCrosshairMoved()
     }
 
     fun onCameraIdle() = followHeading()
@@ -166,9 +283,11 @@ internal class MapScreenState(
     ) {
         val at = map?.projection?.toLatLong(x.toDouble(), y.toDouble()) ?: return
         val current = _ui.value
-        when (current.mode) {
-            MapMode.MAP -> update(current.tapped(isOnMarker(x, y)))
-            MapMode.IDENTIFY -> identify(at)
+        when (_mode.value) {
+            MapMode.MAP -> update(current.tapped(hitAt(x, y)))
+            MapMode.SYMBOL -> identify(at)
+            // 依準心操作 (PES 表 11-5).
+            MapMode.EDITING, MapMode.MEASURE -> return
         }
         if (!current.isHidden && _ui.value.isHidden && !settings.hintHideButtonsShown) {
             settings.hintHideButtonsShown = true
@@ -180,6 +299,7 @@ internal class MapScreenState(
         x: Float,
         y: Float,
     ) {
+        if (_mode.value != MapMode.MAP) return
         val at = map?.projection?.toLatLong(x.toDouble(), y.toDouble()) ?: return
         val current = _ui.value
         val next = current.longPressed(at, isOnMarker(x, y))
@@ -219,8 +339,18 @@ internal class MapScreenState(
 
     /** 收起一層或離開目前的狀態. 沒有可以收起者時為 false. */
     fun back(): Boolean {
+        // 搜尋檢視蓋住編輯與量測的畫面, 因此先關閉它.
+        if (!_ui.value.isSearchOpen && plan.back()) return true
         update(_ui.value.back() ?: return false)
         return true
+    }
+
+    /** 結束量測或符號說明, 回到地圖狀態. 供匯入其他 App 傳來的檔案之前使用 (PIS §6.4). */
+    fun leaveMode() {
+        plan.endMeasure()
+        // 收集 plan.state 的工作可能尚未執行.
+        onPlanChanged()
+        if (_ui.value.isIdentifying) update(_ui.value.identifyKeyPressed())
     }
 
     /** PES 表 4-2. */
@@ -251,11 +381,16 @@ internal class MapScreenState(
         if (next == MapOrientation.NORTH_UP) map?.rotateTo(0f, visibleLocation()) else followHeading()
     }
 
-    /** 選擇搜尋的結果 (PES 表 4-7 步驟 3). */
+    /** 選擇搜尋的結果 (PES 表 4-7 步驟 3). 編輯與量測中使準心對準該點, 不顯示地點卡. */
     fun pick(place: PickedPlace) {
         isCenterPending = false
-        update(_ui.value.picked(place))
-        kept = Kept(place.at, isCentered = true)
+        if (_mode.value == MapMode.MAP) {
+            update(_ui.value.picked(place))
+            kept = Kept.Point(place.at, isCentered = true)
+        } else {
+            update(_ui.value.pickedWhilePlanning(place))
+            kept = null
+        }
         val handle = map ?: return
         val needed =
             when (place) {
@@ -263,6 +398,72 @@ internal class MapScreenState(
                 is PickedPlace.Typed -> zoomForScale(place.at, TRAIL_SCALE, xdpi, handle.projection.tileSize)
             }
         handle.moveTo(place.at, target(handle), maxOf(handle.projection.camera.zoom, needed))
+    }
+
+    // 已開啟的路線.
+
+    fun onRoutesKey() = update(_ui.value.routesKeyPressed())
+
+    /** 由 "選擇路線" 對話框選擇一條. */
+    fun chooseRoute(id: Long) = update(_ui.value.routeSelected(id))
+
+    fun closeChoices() = update(_ui.value.copy(choices = emptyList()))
+
+    /** 點選路線清單的一列. 框住該路線並顯示路線卡. */
+    fun openRoute(id: Long) = showRoute(id, isFromList = true)
+
+    fun closeRoute() {
+        selected()?.let { opened.close(it.file) }
+    }
+
+    fun closeAllRoutes() = opened.closeAll()
+
+    fun nextPass() {
+        selected()?.let { opened.nextPass(it.file) }
+    }
+
+    fun openRouteStats() {
+        val id = selected()?.id ?: return
+        // 要求權限期間路線可能已改名, 因此之後才取得檔名.
+        withFiles {
+            opened.paths.value
+                .firstOrNull { it.id == id }
+                ?.let { host.openStats(StatsTarget.Saved(it.file)) }
+        }
+    }
+
+    fun openFiles() = withFiles(host::openFiles)
+
+    fun onSlopeKey() {
+        val on = !_showSlope.value
+        _showSlope.value = on
+        settings.showSlope = on
+        mustTellNoElevation = on
+        showPaths()
+        checkElevation()
+    }
+
+    fun onMileageKey() {
+        val on = !_showMileage.value
+        _showMileage.value = on
+        settings.showDistanceMarkers = on
+        showPaths()
+    }
+
+    // 編輯與量測.
+
+    fun startPlan() = plan.startNew()
+
+    fun editRoute() {
+        selected()?.let { plan.startEdit(it.file) }
+    }
+
+    fun startMeasure() = plan.startMeasure(located())
+
+    /** 由現在位置量測到地點卡或座標卡所指之處. */
+    fun measureToCard() {
+        val card = _ui.value.card as? MapCard.Pinned ?: return
+        plan.measureTo(located() ?: return, card.at)
     }
 
     // 符號說明模式.
@@ -314,18 +515,158 @@ internal class MapScreenState(
 
     private fun update(next: MapUi) {
         val previous = _ui.value
+        val mode = next.mode(planMode)
+        val isModeChanged = mode != _mode.value
         _ui.value = next
-        if (next.mode != previous.mode) {
+        _mode.value = mode
+        if (isModeChanged) {
             isCenterPending = false
+            kept = null
             query?.cancel()
         }
         if (next.card != previous.card || next.symbol != previous.symbol) kept = null
         map?.gesturesEnabled = next.symbol == null
         updateMarks()
-        if (next.mode != previous.mode) followHeading()
+        updatePaths()
+        updateAscent()
+        if (isModeChanged) followHeading()
     }
 
+    private fun onPlanChanged() {
+        val current = plan.state.value
+        val count = current?.doc?.waypoints?.size ?: 0
+        val isPointAdded = count > pointCount
+        pointCount = count
+        _planView.value =
+            current?.let { PlanView(it.mode, it.keys, it.totals, isMoving = it.moving != null, isComputing = it.isComputing) }
+        if (current?.mode != planMode) {
+            planMode = current?.mode
+            update(_ui.value.planningChanged())
+        } else if (isPointAdded && _ui.value.pin != null) {
+            update(_ui.value.copy(pin = null))
+        } else {
+            updateMarks()
+            updatePaths()
+        }
+    }
+
+    private fun onShown(shown: ShownPath) {
+        val path = opened.paths.value.firstOrNull { it.file == shown.file } ?: return
+        isCenterPending = false
+        showRoute(path.id)
+        if (shown.hintSlope) host.showMessage(Messages.MapRoutes.SLOPE_HINT)
+    }
+
+    private fun showRoute(
+        id: Long,
+        isFromList: Boolean = false,
+    ) {
+        val path = opened.paths.value.firstOrNull { it.id == id } ?: return
+        update(_ui.value.routeSelected(id, isFromList))
+        frame(path.parts.flatten())
+    }
+
+    private fun frame(points: List<LatLong>) {
+        isCenterPending = false
+        Kept.Path(points).let {
+            kept = it
+            keepInSight(it)
+        }
+    }
+
+    /** 路線卡所說明的路線, 即選擇中的路線 (PES §11.4). */
+    private fun selected(): OpenedPath? {
+        val card = _ui.value.card as? MapCard.RouteCard ?: return null
+        return opened.paths.value.firstOrNull { it.id == card.id }
+    }
+
+    /** 有檔案存取權, 或使用者授予後進行 [action]. 要求期間不重複進行. */
+    private fun withFiles(action: () -> Unit) {
+        if (opening?.isActive == true) return
+        opening = scope.launch { if (host.requireFiles()) action() }
+    }
+
+    private fun updatePaths() {
+        val editing = plan.state.value
+        val key =
+            PathsKey(
+                opened = opened.paths.value,
+                selected = selected()?.id,
+                editedFile = editing?.editedFile,
+                mode = editing?.mode,
+                doc = editing?.doc,
+                moving = editing?.moving,
+                onPoint = (editing?.target as? CrosshairTarget.OnPoint)?.index,
+            )
+        val previous = pathsKey
+        if (key == previous) return
+        pathsKey = key
+        painted =
+            key.opened.filter { it.file != key.editedFile }.map { it.painted(isSelected = it.id == key.selected) } +
+            listOfNotNull(editing?.painted)
+        _hasPaths.value = painted.any { it.parts.isNotEmpty() || it.points.isNotEmpty() }
+        showPaths()
+        if (key.opened != previous?.opened || key.doc != previous.doc) checkElevation()
+    }
+
+    private fun showPaths() {
+        map?.showPaths(painted, paintOptions())
+    }
+
+    private fun paintOptions() = PaintOptions(slope = _showSlope.value && isElevationReadable, distanceMarkers = _showMileage.value)
+
+    /** 高程資料無法讀取時路線維持種類的顏色, 標示層照常顯示 (PES §7). */
+    private fun checkElevation() {
+        elevationCheck?.cancel()
+        if (!_showSlope.value || !_hasPaths.value) return
+        elevationCheck =
+            scope.launch {
+                isElevationReadable = queries.canReadElevation(painted.flatMap { it.parts })
+                showPaths()
+                if (!isElevationReadable && mustTellNoElevation) host.showMessage(Messages.MapRoutes.NO_DEM_FOR_SLOPE)
+                mustTellNoElevation = false
+            }
+    }
+
+    private fun updateAscent() {
+        val path = selected()
+        if (path?.parts === measured?.parts) return
+        measured = path
+        measuring?.cancel()
+        _ascent.value = null
+        if (path != null) measuring = scope.launch { _ascent.value = queries.ascent(path.parts) }
+    }
+
+    /** 改用新的高程資料. */
+    private fun onMapDataChanged() {
+        checkElevation()
+        measured = null
+        updateAscent()
+    }
+
+    private fun hitAt(
+        x: Float,
+        y: Float,
+    ): MapHit {
+        if (isOnMarker(x, y)) return MapHit.Marker
+        // 疊圖可能仍為選擇改變之前的內容, 但各路線的折線為同一個物件.
+        val routes =
+            map?.pathsAt(x, y, TAP_TOLERANCE_DP.toDouble()).orEmpty().mapNotNull { path ->
+                opened.paths.value
+                    .firstOrNull { it.parts === path.parts }
+                    ?.id
+            }
+        return if (routes.isEmpty()) MapHit.Blank else MapHit.Routes(routes)
+    }
+
+    /** 現在位置. 沒有定位或位置過舊時為 null. */
+    private fun located(): LatLong? =
+        device.fix.value
+            ?.at
+            ?.takeUnless { isStale() }
+
     private fun onDeviceChanged() {
+        _isLocated.value = located() != null
         updateMarks()
         centerIfPending()
         followHeading()
@@ -334,14 +675,20 @@ internal class MapScreenState(
     private fun updateMarks() {
         val current = _ui.value
         val card = current.card
+        val picked = (card as? MapCard.PlaceCard)?.picked ?: current.pin
         val new =
             MapMarks(
                 location = locationMarker(),
-                pin = card?.at,
-                pinName = ((card as? MapCard.PlaceCard)?.picked as? PickedPlace.Named)?.place?.name,
+                pin = (card as? MapCard.Pinned)?.at ?: picked?.at,
+                pinName = (picked as? PickedPlace.Named)?.place?.name,
                 identified = current.symbol?.at,
                 candidates = current.candidates.map { it.at },
-                hasCrosshair = current.mode == MapMode.IDENTIFY,
+                crosshair =
+                    when {
+                        _mode.value == MapMode.MAP -> CrosshairMark.NONE
+                        plan.state.value?.target != null -> CrosshairMark.ON_PATH
+                        else -> CrosshairMark.PLAIN
+                    },
             )
         if (new == marks) return
         marks = new
@@ -383,17 +730,27 @@ internal class MapScreenState(
         handle.moveTo(fix.at, target(handle))
     }
 
-    private fun target(handle: MapHandle): Point = layout?.target() ?: handle.projection.let { Point(it.width / 2.0, it.height / 2.0) }
+    /** 編輯與量測中為準心, 其餘依版面 (PIS §5.15). */
+    private fun target(handle: MapHandle): Point =
+        layout?.target()?.takeIf { planMode == null } ?: handle.projection.let { Point(it.width / 2.0, it.height / 2.0) }
 
     private fun keepVisible(at: LatLong) =
-        Kept(at, isCentered = false).let {
+        Kept.Point(at, isCentered = false).let {
             kept = it
             keepInSight(it)
         }
 
-    private fun keepInSight(point: Kept) {
+    private fun keepInSight(kept: Kept) {
         val handle = map ?: return
         val current = layout ?: return
+        val point =
+            when (kept) {
+                is Kept.Path -> {
+                    handle.fitTo(kept.points, current.visibleArea(), isPath = true)
+                    return
+                }
+                is Kept.Point -> kept
+            }
         val onScreen = handle.projection.toScreen(point.at)
         if (point.isCentered || !current.shows(onScreen) || current.isCovered(onScreen)) handle.moveTo(point.at, current.target())
     }
@@ -409,7 +766,7 @@ internal class MapScreenState(
 
     /** 行進方向朝上時, 以現在位置為軸心旋轉 (PES 表 4-4). */
     private fun followHeading() {
-        if (_orientation.value != MapOrientation.HEADING_UP || _ui.value.mode != MapMode.MAP) return
+        if (_orientation.value != MapOrientation.HEADING_UP || _mode.value != MapMode.MAP) return
         val handle = map ?: return
         if (handle.isMoving) return
         val pivot = visibleLocation() ?: return
@@ -444,6 +801,31 @@ internal class MapScreenState(
         _markerOnScreen.value = marks.location?.let { marker -> map?.projection?.toScreen(marker.at) }
     }
 
+    /** 編輯與量測對地圖的操作. */
+    private inner class PlanMap : PlanHost {
+        override fun crosshair(): Crosshair? {
+            val density = layout?.density ?: return null
+            return map?.let { Crosshair.of(it.projection, xdpi, density) }
+        }
+
+        override fun centerOn(at: LatLong) {
+            kept = null
+            map?.let { it.moveTo(at, target(it)) }
+        }
+
+        override fun frame(points: List<LatLong>) {
+            // 收集 plan.state 的工作可能尚未執行, 而進入編輯時會捨棄先前框住的內容.
+            onPlanChanged()
+            this@MapScreenState.frame(points)
+        }
+
+        override fun openStats() = host.openStats(StatsTarget.Editing)
+
+        override suspend fun requireFiles(): Boolean = host.requireFiles()
+
+        override fun showMessage(text: String) = host.showMessage(text)
+    }
+
     private fun savedCamera(): MapCamera? {
         val lat = settings.mapLat ?: return null
         val lon = settings.mapLon ?: return null
@@ -454,7 +836,7 @@ internal class MapScreenState(
         /** 選擇座標後, 看得清步道的比例尺為 1:25,000 (PIS §5.15). */
         const val TRAIL_SCALE = 25_000.0
 
-        /** 單擊現在位置標記的容差 (PIS §5.9). */
+        /** 單擊現在位置標記與路線的容差 (PIS §5.9). */
         const val TAP_TOLERANCE_DP = 24
 
         /** 行進方向朝上時, 方向的改變小於此值不旋轉, 避免地圖隨感測器的雜訊持續轉動. */
@@ -468,6 +850,17 @@ internal class MapScreenState(
 }
 
 internal val LocationFix.at: LatLong get() = LatLong(lat, lon)
+
+private fun OpenedPath.painted(isSelected: Boolean): PaintedPath {
+    val isPlan = path.kind == PathKind.PLAN
+    return PaintedPath(
+        kind = if (isPlan) PathStyleKind.PLAN else PathStyleKind.TRACK,
+        parts = parts,
+        points = if (isPlan) path.waypoints.map { PathPoint(it) } else emptyList(),
+        isSelected = isSelected,
+        topPass = topPass,
+    )
+}
 
 private const val DEFAULT_SPREAD_DEG = 60
 private const val MIN_SPREAD_DEG = 30

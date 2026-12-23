@@ -75,7 +75,7 @@ internal class StartupWork(
     val steps: List<() -> Unit> =
         listOf(
             { LegacyMapData.convert(app) },
-            // 出發前檢查只在首次下載完成時自動開啟, 沿用先前版本的地圖資料者沒有首次下載.
+            // 狀態檢查只在首次下載完成時自動開啟, 沿用先前版本的地圖資料者沒有首次下載.
             { if (LegacyMapData.isComplete()) settings.preflightAutoShown = true },
             { LegacyMapData.deleteLeftovers(app) },
             { if (jiudge != null) LegacyRecording.convert(jiudge, AppPaths.journal) },

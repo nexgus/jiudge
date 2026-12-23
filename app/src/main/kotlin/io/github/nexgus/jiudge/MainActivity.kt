@@ -14,6 +14,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -39,7 +40,10 @@ import io.github.nexgus.jiudge.app.PermissionCoordinator
 import io.github.nexgus.jiudge.app.PermissionDialogHost
 import io.github.nexgus.jiudge.app.Screen
 import io.github.nexgus.jiudge.app.ScreenNavigator
+import io.github.nexgus.jiudge.app.StatsTarget
+import io.github.nexgus.jiudge.core.elevation.DemElevation
 import io.github.nexgus.jiudge.core.location.GpsSource
+import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.places.PlaceIndex
 import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.ProcessStartup
@@ -47,6 +51,9 @@ import io.github.nexgus.jiudge.core.storage.ScreenOrientation
 import io.github.nexgus.jiudge.feature.download.DownloadScreen
 import io.github.nexgus.jiudge.feature.download.DownloadScreenState
 import io.github.nexgus.jiudge.feature.download.ServiceDownloadCommands
+import io.github.nexgus.jiudge.feature.files.FileManagerDialogs
+import io.github.nexgus.jiudge.feature.files.FileManagerScreen
+import io.github.nexgus.jiudge.feature.files.FileManagerState
 import io.github.nexgus.jiudge.feature.map.DownloadedMapUpdate
 import io.github.nexgus.jiudge.feature.map.InstalledMapQueries
 import io.github.nexgus.jiudge.feature.map.MapScreen
@@ -54,11 +61,33 @@ import io.github.nexgus.jiudge.feature.map.MapScreenHost
 import io.github.nexgus.jiudge.feature.map.MapScreenState
 import io.github.nexgus.jiudge.feature.map.MapUpdateDialogs
 import io.github.nexgus.jiudge.feature.map.MapUpdateState
+import io.github.nexgus.jiudge.feature.map.OpenedPaths
 import io.github.nexgus.jiudge.feature.map.PhoneMapDevice
 import io.github.nexgus.jiudge.feature.map.PlaceSearchState
 import io.github.nexgus.jiudge.feature.map.outsideMapControls
+import io.github.nexgus.jiudge.feature.planning.InstalledPlanRouting
+import io.github.nexgus.jiudge.feature.planning.PlanDialogHost
+import io.github.nexgus.jiudge.feature.planning.PlanEditor
+import io.github.nexgus.jiudge.feature.planning.PlanHost
+import io.github.nexgus.jiudge.feature.planning.planTotals
+import io.github.nexgus.jiudge.feature.preflight.MapVersionAction
 import io.github.nexgus.jiudge.feature.preflight.PreflightScreen
 import io.github.nexgus.jiudge.feature.preflight.PreflightState
+import io.github.nexgus.jiudge.feature.stats.PlaceFailureDialog
+import io.github.nexgus.jiudge.feature.stats.StatsScreen
+import io.github.nexgus.jiudge.feature.stats.StatsScreenState
+import io.github.nexgus.jiudge.feature.stats.StatsSource
+import io.github.nexgus.jiudge.feature.stats.StoredStatsSource
+import io.github.nexgus.jiudge.feature.transfer.ExportCoordinator
+import io.github.nexgus.jiudge.feature.transfer.ExportDialogs
+import io.github.nexgus.jiudge.feature.transfer.ExportHost
+import io.github.nexgus.jiudge.feature.transfer.ImportCoordinator
+import io.github.nexgus.jiudge.feature.transfer.ImportDialogs
+import io.github.nexgus.jiudge.feature.transfer.ImportHost
+import io.github.nexgus.jiudge.feature.transfer.MapStatus
+import io.github.nexgus.jiudge.feature.transfer.UriGpxSource
+import io.github.nexgus.jiudge.feature.transfer.gpxUriOf
+import io.github.nexgus.jiudge.feature.transfer.shareGpxFile
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeSnackbarHost
 import io.github.nexgus.jiudge.ui.JiudgeTheme
@@ -67,7 +96,9 @@ import io.github.nexgus.jiudge.ui.SnackbarQueue
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import java.io.File
 
 /** 唯一的 Activity. 建立並持有各畫面的狀態持有者, 依 [ScreenNavigator] 顯示目前的畫面. */
 class MainActivity : ComponentActivity() {
@@ -79,6 +110,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var launchCoordinator: LaunchCoordinator
     private lateinit var mapUpdate: MapUpdateState
     private var isStarted = false
+    private var isMapConnected = false
 
     private val downloadScreen by lazy {
         DownloadScreenState(
@@ -97,16 +129,45 @@ class MainActivity : ComponentActivity() {
     private val placeSearch by lazy { PlaceSearchState(mapQueries, PlaceIndex.state) }
     private val mapScreenHolder =
         lazy {
-            MapScreenState(lifecycleScope, settings, mapDevice, mapQueries, MapHost(), resources.displayMetrics.xdpi)
+            MapScreenState(
+                lifecycleScope,
+                settings,
+                mapDevice,
+                mapQueries,
+                opened,
+                ::createPlanEditor,
+                MapHost(),
+                resources.displayMetrics.xdpi,
+            )
         }
     private val mapScreen by mapScreenHolder
+
+    // 路線檔案的各個模組, 共用同一個 PathStore 與 OpenedPaths.
+    private val store = PathStore()
+    private val opened by lazy { OpenedPaths(lifecycleScope, settings, store, { permissions.status.value.files }) }
+    private val files by lazy { FileManagerState(lifecycleScope, navigator, settings, store, opened, snackbars::show) }
+    private val stats by lazy { StatsScreenState(lifecycleScope, settings, StatsFiles(), snackbars::show) }
+    private val importer by lazy { ImportCoordinator(lifecycleScope, navigator, store, opened, GpxImportHost()) }
+    private val exporter by lazy { ExportCoordinator(lifecycleScope, store, GpxExportHost()) }
+    private val gpxPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importer.receive(UriGpxSource(contentResolver, uri), isPicked = true)
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         settings = AppSettings(this)
         permissionPlatform = AndroidPermissionPlatform(this)
         permissions = PermissionCoordinator(permissionPlatform, StoredAskedPermissions(settings), ::showMissing)
-        launchCoordinator = LaunchCoordinator(navigator, settings, { ProcessStartup.convertLegacyRecording(this) })
+        launchCoordinator =
+            LaunchCoordinator(
+                navigator = navigator,
+                settings = settings,
+                convertLegacyRecording = { ProcessStartup.convertLegacyRecording(this) },
+                restorePaths = { opened.restore() },
+                offerDraft = { mapScreen.plan.offerDraft() },
+                importPending = { importer.importPending() },
+            )
         mapUpdate =
             MapUpdateState(
                 scope = lifecycleScope,
@@ -131,9 +192,73 @@ class MainActivity : ComponentActivity() {
                 .map { Screen.Map in it }
                 .distinctUntilChanged()
                 .filter { it }
-                .collect { PlaceIndex.ensureUpToDate() }
+                .collect {
+                    connectMap()
+                    PlaceIndex.ensureUpToDate()
+                }
         }
+        lifecycleScope.launch { launchCoordinator.followMap() }
         lifecycleScope.launch { navigator.stack.collect { updateMapVisibility() } }
+        // 重建時 intent 與先前相同, 其中的檔案已處理過.
+        if (savedInstanceState == null) receiveGpx(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        receiveGpx(intent)
+    }
+
+    private fun receiveGpx(intent: Intent) {
+        gpxUriOf(intent)?.let { importer.receive(UriGpxSource(contentResolver, it)) }
+    }
+
+    /** 建立地圖畫面與由它開啟的各畫面的狀態持有者, 並使它們互相得知改變. 地圖資料再次下載後不重複進行. */
+    private fun connectMap() {
+        if (isMapConnected) return
+        isMapConnected = true
+        val plan = mapScreen.plan
+        lifecycleScope.launch {
+            merge<Any?>(
+                mapScreen.ui,
+                mapScreen.mode,
+                mapScreen.isUnreadableShown,
+                plan.state,
+                plan.isStarting,
+                plan.dialog,
+                permissions.dialog,
+                mapUpdate.isOpen,
+                mapUpdate.failure,
+                files.dialog,
+                exporter.failure,
+                stats.placeFailure,
+            ).collect { importer.setMapStatus(mapStatus()) }
+        }
+        lifecycleScope.launch {
+            navigator.stack
+                .map { (it.lastOrNull() as? Screen.Stats)?.target }
+                .distinctUntilChanged()
+                .collect(stats::show)
+        }
+    }
+
+    private fun mapStatus(): MapStatus {
+        val plan = mapScreen.plan
+        val hasDialog =
+            mapScreen.ui.value.hasDialog ||
+                mapScreen.isUnreadableShown.value ||
+                plan.dialog.value != null ||
+                permissions.dialog.value != null ||
+                mapUpdate.isOpen.value ||
+                mapUpdate.failure.value != null ||
+                files.dialog.value != null ||
+                exporter.failure.value != null ||
+                stats.placeFailure.value != null
+        return MapStatus(mapScreen.mode.value, hasDialog, plan.isStarting.value || plan.state.value?.isComputing == true)
+    }
+
+    private fun createPlanEditor(host: PlanHost): PlanEditor {
+        val dem = DemElevation()
+        return PlanEditor(lifecycleScope, store, opened, InstalledPlanRouting(), host, measure = { planTotals(it, dem) })
     }
 
     override fun onStart() {
@@ -180,11 +305,28 @@ class MainActivity : ComponentActivity() {
                 when (current) {
                     Screen.Download -> DownloadScreen(downloadScreen)
                     Screen.Preflight -> Preflight()
+                    Screen.Files ->
+                        FileManagerScreen(
+                            files,
+                            importer,
+                            exporter,
+                            onImport = { gpxPicker.launch(arrayOf("*/*")) },
+                            onClose = { navigator.close() },
+                        )
+                    is Screen.Stats -> StatsScreen(stats, onClose = { navigator.close() })
                     else -> Unit
                 }
                 JiudgeSnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).then(snackbarPadding(current == Screen.Map)))
             }
         }
+        // 首次下載完成前沒有這些操作, 因此不建立它們的狀態持有者.
+        if (Screen.Map in stack) {
+            PlanDialogHost(mapScreen.plan)
+            FileManagerDialogs(files)
+            ExportDialogs(exporter)
+            PlaceFailureDialog(stats)
+        }
+        ImportDialogs(importer)
         MapUpdateDialogs(mapUpdate)
         PermissionDialogHost(permissions)
     }
@@ -210,15 +352,31 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun Preflight() {
         val version by mapUpdate.version.collectAsState()
-        PreflightScreen(preflightScreen, version, onCheckUpdate = mapUpdate::open, onClose = { navigator.close() })
+        val update by mapUpdate.update.collectAsState()
+        val isReady by mapUpdate.isReady.collectAsState()
+        PreflightScreen(
+            state = preflightScreen,
+            mapVersion = version,
+            update = update,
+            isUpdateReady = isReady,
+            onMapVersion = { action ->
+                when (action) {
+                    MapVersionAction.CHECK -> mapUpdate.open()
+                    MapVersionAction.CANCEL -> mapUpdate.cancel()
+                    MapVersionAction.APPLY -> mapUpdate.apply()
+                }
+            },
+            onClose = { navigator.close() },
+        )
     }
 
     @Composable
     private fun snackbarPadding(isOverMap: Boolean): Modifier {
         if (!isOverMap) return Modifier.navigationBarsPadding()
         val ui by mapScreen.ui.collectAsState()
+        val mode by mapScreen.mode.collectAsState()
         val placement by mapScreen.placement.collectAsState()
-        return placement?.takeUnless { ui.isSearchOpen }?.let { Modifier.outsideMapControls(it, ui) }
+        return placement?.takeUnless { ui.isSearchOpen }?.let { Modifier.outsideMapControls(it, ui, mode) }
             ?: Modifier.navigationBarsPadding()
     }
 
@@ -271,6 +429,12 @@ class MainActivity : ComponentActivity() {
             GpsSource.refreshPermissionState(this@MainActivity)
         }
 
+        override suspend fun requireFiles(): Boolean = permissions.requireFiles()
+
+        override fun openFiles() = navigator.open(Screen.Files)
+
+        override fun openStats(target: StatsTarget) = navigator.open(Screen.Stats(target))
+
         override fun openLocationSettings() {
             try {
                 startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
@@ -284,6 +448,40 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun showMessage(text: String) = snackbars.show(text)
+    }
+
+    private inner class GpxImportHost : ImportHost {
+        override fun hasFileAccess(): Boolean = permissions.status.value.files
+
+        override suspend fun requireFileAccess(): Boolean = permissions.requireFiles()
+
+        override fun leaveMapMode() {
+            mapScreen.leaveMode()
+            importer.setMapStatus(mapStatus())
+        }
+
+        override fun showMessage(text: String) = snackbars.show(text)
+    }
+
+    private inner class GpxExportHost : ExportHost {
+        override suspend fun requireFileAccess(): Boolean = permissions.requireFiles()
+
+        override fun shareGpx(file: File) = shareGpxFile(this@MainActivity, file)
+
+        override fun showMessage(text: String) = snackbars.show(text)
+    }
+
+    /** 增減地點可能於統計畫面關閉後才寫入完成, 因此另行通知檔案管理畫面. */
+    private inner class StatsFiles(
+        private val source: StoredStatsSource = StoredStatsSource(store, opened) { checkNotNull(mapScreen.plan.current()) },
+    ) : StatsSource by source {
+        override suspend fun onReplaced(
+            file: String,
+            saved: String,
+        ) {
+            source.onReplaced(file, saved)
+            files.filesChanged()
+        }
     }
 
     private class StoredAskedPermissions(

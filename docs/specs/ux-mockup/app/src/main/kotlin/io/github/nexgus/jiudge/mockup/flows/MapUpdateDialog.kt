@@ -1,5 +1,6 @@
 package io.github.nexgus.jiudge.mockup.flows
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.mockup.state.MapUpdateCheck
 import io.github.nexgus.jiudge.mockup.state.MapUpdateProgress
 import io.github.nexgus.jiudge.mockup.state.MockController
+import io.github.nexgus.jiudge.mockup.state.MockState
 import io.github.nexgus.jiudge.mockup.text.Labels
 import io.github.nexgus.jiudge.mockup.text.Msg
 import io.github.nexgus.jiudge.mockup.theme.JIcon
@@ -45,6 +48,10 @@ object MapUpdateSample {
 
 private enum class ItemState { LATEST, NEWER, UNKNOWN, FAILED }
 
+/** 更新進行中的進度, 由對話框與狀態檢查畫面共用. */
+fun mapUpdateProgressText(s: MockState): String =
+    Msg.MapUpdate.downloading(Labels.MapData.ALL[s.mapUpdateItem.coerceIn(0, 3)], "${s.mapUpdatePercent}%")
+
 /** "地圖更新" 對話框 (PES §3.3, 表 3-3, 表 3-4). 檢查的結果依 MockState.mapUpdateCheck. */
 @Composable
 fun MapUpdateDialog(mock: MockController) {
@@ -55,6 +62,7 @@ fun MapUpdateDialog(mock: MockController) {
         if (checking) {
             delay(1_500)
             checking = false
+            if (mock.state.mapUpdateProgress == MapUpdateProgress.NONE) mock.update { it.copy(mapVersionChecked = true) }
         }
     }
     val versionLine =
@@ -83,7 +91,10 @@ fun MapUpdateDialog(mock: MockController) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(versionLine, style = Jiudge.type.body)
                 when {
-                    s.mapUpdateProgress == MapUpdateProgress.DOWNLOADING -> Text(Msg.MapUpdate.IN_PROGRESS, style = Jiudge.type.body)
+                    s.mapUpdateProgress == MapUpdateProgress.DOWNLOADING -> {
+                        Text(mapUpdateProgressText(s), style = Jiudge.type.body)
+                        LinearProgressIndicator({ s.mapUpdatePercent / 100f }, Modifier.fillMaxWidth())
+                    }
                     s.mapUpdateProgress == MapUpdateProgress.READY_TO_APPLY ->
                         Text(Msg.MapUpdate.READY_NOT_APPLIED, style = Jiudge.type.body)
                     checking ->
@@ -107,6 +118,14 @@ fun MapUpdateDialog(mock: MockController) {
             }
         },
         confirmButton = {
+            if (s.mapUpdateProgress == MapUpdateProgress.READY_TO_APPLY) {
+                Button(
+                    onClick = {
+                        close()
+                        mock.applyMapUpdate()
+                    },
+                ) { Text(Msg.MapUpdate.APPLY, style = Jiudge.type.button) }
+            }
             if (showResult) {
                 when (check) {
                     MapUpdateCheck.CHECK_FAILED ->
@@ -134,6 +153,14 @@ fun MapUpdateDialog(mock: MockController) {
             Row {
                 if (showResult && check == MapUpdateCheck.PARTIAL_FAILED) {
                     TextButton(onClick = retry) { Text(Msg.MapUpdate.checkFailed.confirm.orEmpty(), style = Jiudge.type.button) }
+                }
+                if (s.mapUpdateProgress == MapUpdateProgress.DOWNLOADING) {
+                    TextButton(
+                        onClick = {
+                            close()
+                            mock.cancelMapUpdate()
+                        },
+                    ) { Text(Msg.MapUpdate.CANCEL_UPDATE, style = Jiudge.type.button) }
                 }
                 TextButton(onClick = close) { Text(Msg.MapUpdate.CLOSE, style = Jiudge.type.button) }
             }

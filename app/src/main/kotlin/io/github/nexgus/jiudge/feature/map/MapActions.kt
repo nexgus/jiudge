@@ -1,6 +1,7 @@
 package io.github.nexgus.jiudge.feature.map
 
 import io.github.nexgus.jiudge.core.map.SymbolCandidate
+import io.github.nexgus.jiudge.feature.planning.PlanKey
 
 /** 使用者在地圖畫面上的操作. */
 internal interface MapActions {
@@ -18,9 +19,24 @@ internal interface MapActions {
 
     fun openSearch()
 
+    fun onMileageKey()
+
+    fun onSlopeKey()
+
     fun onDirectionKey()
 
     fun onLocationKey()
+
+    fun startPlan()
+
+    fun startMeasure()
+
+    fun openFiles()
+
+    fun onRoutesKey()
+
+    /** 編輯與量測中的按鍵列. */
+    fun onPlanKey(key: PlanKey)
 
     /** 查詢準心所在之處的符號. */
     fun identify()
@@ -32,6 +48,22 @@ internal interface MapActions {
     fun closeCard()
 
     fun backToResults()
+
+    /** 由現在位置量測到卡片所指之處. */
+    fun measureToCard()
+
+    fun openRouteStats()
+
+    fun nextPass()
+
+    fun editRoute()
+
+    fun closeRoute()
+
+    /** 點選路線清單的一列. */
+    fun openRoute(id: Long)
+
+    fun closeAllRoutes()
 
     fun copyCoordinate(text: String)
 

@@ -28,7 +28,7 @@ data class MockState(
 
     /** 四項地圖資料是否齊全. false 時啟動即顯示下載畫面 (PES §3.2). */
     val mapDataInstalled: Boolean = true,
-    /** 是否為首次下載. 首次下載完成後先開啟出發前檢查畫面, 補下載完成後直接進入地圖畫面 (PES §11.1). */
+    /** 是否為首次下載. 首次下載完成後先開啟狀態檢查畫面, 補下載完成後直接進入地圖畫面 (PES §11.1). */
     val firstDownload: Boolean = true,
     /** 下載畫面的時機 (PES 表 11-2). */
     val downloadPhase: DownloadPhase = DownloadPhase.NOT_STARTED,
@@ -54,6 +54,8 @@ data class MockState(
     val placeIndexPercent: Int = 37,
     /** 下次開啟 "地圖更新" 對話框時的檢查結果. */
     val mapUpdateCheck: MapUpdateCheck = MapUpdateCheck.HAS_UPDATE,
+    /** 目前的地圖是否已檢查過. 套用新版後須再次檢查, 才得知是否為最新版. */
+    val mapVersionChecked: Boolean = true,
     /** 背景中的地圖更新 (PES 表 3-3). */
     val mapUpdateProgress: MapUpdateProgress = MapUpdateProgress.NONE,
     /** 地圖更新下載中的項目, 0 至 3. */
@@ -88,7 +90,7 @@ data class MockState(
     val batteryUnrestricted: Boolean = true,
     /** 手機的定位功能. */
     val locationService: Boolean = true,
-    /** Android 10 以下: 背景定位隨精確定位一併授予, 出發前檢查不顯示背景定位的按鍵 (PES §11.8). */
+    /** Android 9 以下: 背景定位隨精確定位一併授予, 狀態檢查不顯示背景定位的按鍵 (PES §11.8). */
     val legacyAndroid: Boolean = false,
     /** 使用者先前拒絕權限, Android 不再顯示系統的對話框 (PES §2.3). */
     val permissionsDeniedForever: Boolean = false,

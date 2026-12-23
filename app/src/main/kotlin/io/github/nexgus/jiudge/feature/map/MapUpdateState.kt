@@ -75,7 +75,7 @@ internal class DownloadedMapUpdate(
     override fun availableBytes(): Long = DownloadSpace.available()
 }
 
-/** 地圖更新 (PES §3.3). 對話框可由主選單與出發前檢查畫面開啟. 只在負責畫面的執行緒上呼叫. */
+/** 地圖更新 (PES §3.3). 對話框可由主選單與狀態檢查畫面開啟. 只在負責畫面的執行緒上呼叫. */
 internal class MapUpdateState(
     private val scope: CoroutineScope,
     private val source: MapUpdateSource,
@@ -106,7 +106,7 @@ internal class MapUpdateState(
     val label: StateFlow<String?> = _label.asStateFlow()
     val availableBytes: StateFlow<Long> = _availableBytes.asStateFlow()
 
-    /** 最近一次檢查的結果, 供出發前檢查畫面顯示. */
+    /** 最近一次檢查的結果, 供狀態檢查畫面顯示. */
     val version: StateFlow<MapVersionStatus> = _version.asStateFlow()
 
     /** 更新或套用失敗的原因. 沒有須告知的失敗時為 null. */
@@ -115,7 +115,11 @@ internal class MapUpdateState(
     init {
         scope.launch {
             awaitStartup()
+            var wasRunning = false
             combine(source.update, source.generation, ::Pair).collect { (update, _) ->
+                // 對話框於更新中開啟時沒有進行檢查, 更新未完成而結束後即沒有可顯示的內容.
+                if (wasRunning && (update == JobState.Idle || update is JobState.Failed)) close()
+                wasRunning = update is JobState.Running
                 // 進行中的進度不影響下列各項.
                 if (update !is JobState.Running) refresh()
                 if (update is JobState.Failed) {
@@ -172,16 +176,16 @@ internal class MapUpdateState(
 
     fun cancel() = source.cancelUpdate()
 
-    /** 改用已下載的新版. 失敗時維持舊版, 可以再次套用. */
+    /** 改用已下載的新版, 對話框隨之關閉. 失敗時維持舊版, 可以再次套用. */
     fun apply() {
         if (isApplying) return
         isApplying = true
+        close()
         scope.launch {
             try {
-                if (withContext(io) { source.applyPending() }) {
-                    source.consumeUpdate(JobState.ReadyToApply)
-                    showMessage(Messages.MapUpdate.APPLIED)
-                }
+                val isApplied = withContext(io) { source.applyPending() }
+                source.consumeUpdate(JobState.ReadyToApply)
+                if (isApplied) showMessage(Messages.MapUpdate.APPLIED)
             } catch (e: JiudgeException) {
                 _failure.value = e.code.reason
             } finally {

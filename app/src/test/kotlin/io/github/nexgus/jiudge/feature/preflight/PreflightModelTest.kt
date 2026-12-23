@@ -2,6 +2,8 @@ package io.github.nexgus.jiudge.feature.preflight
 
 import io.github.nexgus.jiudge.app.LocationAccess
 import io.github.nexgus.jiudge.app.PermissionStatus
+import io.github.nexgus.jiudge.service.download.JobState
+import io.github.nexgus.jiudge.service.download.Phase
 import io.github.nexgus.jiudge.ui.Messages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -32,8 +34,10 @@ class PreflightModelTest {
         service: Boolean = true,
         label: String? = "v2026.12.01",
         version: MapVersionStatus = MapVersionStatus.UNKNOWN,
+        update: JobState = JobState.Idle,
+        ready: Boolean = false,
         sdk: Int = 35,
-    ) = preflightModel(permissions, service, label, version, sdk)
+    ) = preflightModel(permissions, service, label, version, update, ready, sdk)
 
     private fun PreflightModel.item(id: PreflightItemId) = (required + recommended + map).single { it.id == id }
 
@@ -86,6 +90,43 @@ class PreflightModelTest {
         assertEquals(PreflightMark.ERROR, row.mark)
         assertNull(row.button)
         assertEquals(Messages.Preflight.ALLOW, model(noneGranted, sdk = 29).item(PreflightItemId.BACKGROUND_LOCATION).button)
+    }
+
+    @Test
+    fun `map version follows the update`() {
+        val checked = model(version = MapVersionStatus.NEWER)
+        assertEquals(MapVersionAction.CHECK, checked.mapAction)
+        assertNull(checked.item(PreflightItemId.MAP_VERSION).percent)
+
+        // 下載期間即使另有等待套用的新版, 仍顯示進度.
+        val running =
+            model(version = MapVersionStatus.NEWER, update = JobState.Running("basemap", Phase.DOWNLOADING, 42, 1, 2), ready = true)
+        assertEquals(MapVersionAction.CANCEL, running.mapAction)
+        assertEquals(
+            PreflightItem(
+                PreflightItemId.MAP_VERSION,
+                Messages.Preflight.MAP_VERSION,
+                "正在下載底圖（42%）",
+                PreflightMark.NONE,
+                Messages.MapUpdate.CANCEL,
+                percent = 42,
+            ),
+            running.item(PreflightItemId.MAP_VERSION),
+        )
+
+        val ready = model(label = null, update = JobState.ReadyToApply, ready = true)
+        assertEquals(MapVersionAction.APPLY, ready.mapAction)
+        assertEquals(ready, model(label = null, update = JobState.ReadyToApply))
+        assertEquals(
+            PreflightItem(
+                PreflightItemId.MAP_VERSION,
+                Messages.Preflight.MAP_VERSION,
+                Messages.MapUpdate.READY,
+                PreflightMark.NEW_VERSION,
+                Messages.MapUpdate.APPLY,
+            ),
+            ready.item(PreflightItemId.MAP_VERSION),
+        )
     }
 
     @Test

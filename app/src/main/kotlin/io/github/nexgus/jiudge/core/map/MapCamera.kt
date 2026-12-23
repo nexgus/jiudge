@@ -91,12 +91,15 @@ class MapProjection(
     /**
      * 角度不變, 把 [points] 的外接矩形放進畫面上的 [area], 四周各留 [margin] 像素的最大縮放, 不大於 [maxZoom].
      * 沒有任何點時為 null.
+     *
+     * @param endRoom 最後一點的右側另須留出的寬度, 像素. 只有一個位置時不留.
      */
     fun cameraFitting(
         points: List<LatLong>,
         area: Rectangle,
         margin: Double,
         maxZoom: Double,
+        endRoom: Double = 0.0,
     ): MapCamera? {
         if (points.isEmpty()) return null
         // 旋轉後的外接矩形, 單位為目前縮放的像素.
@@ -105,18 +108,19 @@ class MapProjection(
         val right = onScreen.maxOf { it.x }
         val top = onScreen.minOf { it.y }
         val bottom = onScreen.maxOf { it.y }
+        val end = onScreen.last().x
+        val room = if (right > left || bottom > top) endRoom else 0.0
         // 可見區域小於兩側的邊距時, 仍以 1 像素計算而得到有限的縮放.
+        val width = area.width - 2 * margin
         val scale =
             minOf(
-                (area.width - 2 * margin).coerceAtLeast(1.0) / (right - left),
+                width.coerceAtLeast(1.0) / (right - left),
+                (width - room).coerceAtLeast(1.0) / (end - left),
                 (area.height - 2 * margin).coerceAtLeast(1.0) / (bottom - top),
             )
-        return cameraWith(
-            toLatLong((left + right) / 2, (top + bottom) / 2),
-            area.centerX,
-            area.centerY,
-            zoom = minOf(camera.zoom + log2(scale), maxZoom),
-        )
+        val zoom = minOf(camera.zoom + log2(scale), maxZoom)
+        val rightWithRoom = maxOf(right, end + room / 2.0.pow(zoom - camera.zoom))
+        return cameraWith(toLatLong((left + rightWithRoom) / 2, (top + bottom) / 2), area.centerX, area.centerY, zoom = zoom)
     }
 
     private companion object {

@@ -23,6 +23,7 @@ import io.github.nexgus.jiudge.core.map.SymbolCandidate
 import io.github.nexgus.jiudge.core.map.UnreadableListener
 import io.github.nexgus.jiudge.core.places.PlaceIndexState
 import io.github.nexgus.jiudge.core.storage.AppSettings
+import io.github.nexgus.jiudge.feature.planning.PlanKey
 import io.github.nexgus.jiudge.ui.FailureDialog
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.flow.StateFlow
@@ -46,6 +47,15 @@ internal fun MapScreen(
     onOpenPreflight: () -> Unit,
 ) {
     val ui by state.ui.collectAsState()
+    val mode by state.mode.collectAsState()
+    val plan by state.planView.collectAsState()
+    val isStarting by state.plan.isStarting.collectAsState()
+    val routes by state.routes.collectAsState()
+    val hasPaths by state.hasPaths.collectAsState()
+    val showMileage by state.showMileage.collectAsState()
+    val showSlope by state.showSlope.collectAsState()
+    val ascent by state.ascent.collectAsState()
+    val isLocated by state.isLocated.collectAsState()
     val access = permissions.collectAsState().value.location
     val index by placeIndex.collectAsState()
     val updateJob by update.update.collectAsState()
@@ -58,12 +68,13 @@ internal fun MapScreen(
 
     val actions = remember(state, update, onOpenPreflight) { ScreenActions(state, update, onOpenPreflight) }
     val banners =
-        remember(access, index, updateJob, isUpdateReady, ui.mode) { mapBanners(access, index, updateJob, isUpdateReady, ui.mode) }
+        remember(access, index, updateJob, isUpdateReady, mode) { mapBanners(access, index, updateJob, isUpdateReady, mode) }
     val here = fix?.at
     MapScreenContent(
         model =
             MapScreenModel(
                 ui = ui,
+                mode = mode,
                 banners = banners,
                 orientation = orientation,
                 locationIcon =
@@ -72,7 +83,12 @@ internal fun MapScreen(
                         fix == null -> LocationKeyIcon.SEARCHING
                         else -> LocationKeyIcon.READY
                     },
-                card = cardDetails(state, ui.card, here),
+                switches = if (hasPaths) MapSwitches(isMileageOn = showMileage, isSlopeOn = showSlope) else null,
+                routes = routes,
+                card = cardDetails(state, ui.card, here).copy(ascentM = ascent),
+                plan = plan,
+                isLocated = isLocated,
+                isStarting = isStarting,
             ),
         rotation = { rotation.value },
         markerOnScreen = { marker.value },
@@ -88,6 +104,9 @@ internal fun MapScreen(
             AboutDialog(APP_VERSION, label, onClose = state::closeDialog)
         }
     }
+    // 對話框顯示期間路線可能已關閉.
+    val choices = ui.choices.mapNotNull { id -> routes.firstOrNull { it.id == id } }
+    if (choices.isNotEmpty()) ChooseRouteDialog(choices, state::chooseRoute, state::closeChoices)
     if (ui.candidates.isNotEmpty()) CandidatesDialog(ui.candidates, state::selectCandidate, state::closeCandidates)
 
     if (ui.isSearchOpen) {
@@ -102,7 +121,7 @@ internal fun MapScreen(
     }
 }
 
-/** 地圖更新的對話框, 由地圖畫面與出發前檢查畫面共用. */
+/** 地圖更新的對話框, 由地圖畫面與狀態檢查畫面共用. */
 @Composable
 internal fun MapUpdateDialogs(update: MapUpdateState) {
     val isOpen by update.isOpen.collectAsState()
@@ -116,6 +135,8 @@ internal fun MapUpdateDialogs(update: MapUpdateState) {
             model = mapUpdateModel(label, job, isReady, check, available),
             onUpdate = update::start,
             onRetry = update::retryCheck,
+            onCancelUpdate = update::cancel,
+            onApply = update::apply,
             onClose = update::close,
         )
     }
@@ -253,9 +274,27 @@ private class ScreenActions(
 
     override fun openSearch() = state.openSearch()
 
+    override fun onMileageKey() = state.onMileageKey()
+
+    override fun onSlopeKey() = state.onSlopeKey()
+
     override fun onDirectionKey() = state.onDirectionKey()
 
     override fun onLocationKey() = state.onLocationKey()
+
+    override fun startPlan() {
+        state.startPlan()
+    }
+
+    override fun startMeasure() {
+        state.startMeasure()
+    }
+
+    override fun openFiles() = state.openFiles()
+
+    override fun onRoutesKey() = state.onRoutesKey()
+
+    override fun onPlanKey(key: PlanKey) = state.plan.onKey(key)
 
     override fun identify() = state.identifyAtCrosshair()
 
@@ -266,6 +305,20 @@ private class ScreenActions(
     override fun closeCard() = state.closeCard()
 
     override fun backToResults() = state.backToResults()
+
+    override fun measureToCard() = state.measureToCard()
+
+    override fun openRouteStats() = state.openRouteStats()
+
+    override fun nextPass() = state.nextPass()
+
+    override fun editRoute() = state.editRoute()
+
+    override fun closeRoute() = state.closeRoute()
+
+    override fun openRoute(id: Long) = state.openRoute(id)
+
+    override fun closeAllRoutes() = state.closeAllRoutes()
 
     override fun copyCoordinate(text: String) = state.copyCoordinate(text)
 

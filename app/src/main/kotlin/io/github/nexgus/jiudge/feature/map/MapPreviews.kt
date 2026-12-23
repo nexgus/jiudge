@@ -12,9 +12,21 @@ import io.github.nexgus.jiudge.core.geo.CoordFormat
 import io.github.nexgus.jiudge.core.geo.CoordinateReading
 import io.github.nexgus.jiudge.core.location.SignalRating
 import io.github.nexgus.jiudge.core.map.SymbolCandidate
+import io.github.nexgus.jiudge.core.overlay.CrosshairTarget
+import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.paths.PlanSegment
+import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.places.Place
 import io.github.nexgus.jiudge.core.storage.MapOrientation
+import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.ScreenOrientation
+import io.github.nexgus.jiudge.feature.planning.MovingPoint
+import io.github.nexgus.jiudge.feature.planning.PlanDoc
+import io.github.nexgus.jiudge.feature.planning.PlanKey
+import io.github.nexgus.jiudge.feature.planning.PlanMode
+import io.github.nexgus.jiudge.feature.planning.PlanOperation
+import io.github.nexgus.jiudge.feature.planning.PlanState
+import io.github.nexgus.jiudge.feature.planning.PlanTotals
 import io.github.nexgus.jiudge.service.download.ItemStatus
 import io.github.nexgus.jiudge.ui.BannerLevel
 import io.github.nexgus.jiudge.ui.JiudgeTheme
@@ -48,11 +60,14 @@ private fun MapPreview(
     banners: List<MapBanner> = emptyList(),
     orientation: MapOrientation = MapOrientation.NORTH_UP,
     card: CardDetails = CardDetails(),
-) {
+) = MapPreview(MapScreenModel(ui, ui.mode(null), banners, orientation, LocationKeyIcon.READY, card = card, isLocated = true))
+
+@Composable
+private fun MapPreview(model: MapScreenModel) {
     JiudgeTheme {
         MapScreenContent(
-            model = MapScreenModel(ui, banners, orientation, LocationKeyIcon.READY, card),
-            rotation = { if (orientation == MapOrientation.HEADING_UP) 40f else 0f },
+            model = model,
+            rotation = { if (model.orientation == MapOrientation.HEADING_UP) 40f else 0f },
             markerOnScreen = { null },
             actions = NoActions,
             onLayout = {},
@@ -87,7 +102,7 @@ private fun CoordinateCardPreview() =
 @LightDarkPreview
 @ShapePreviews
 @Composable
-private fun IdentifyPreview() = MapPreview(MapUi(mode = MapMode.IDENTIFY, symbol = SYMBOL), listOf(HINT_BANNER))
+private fun IdentifyPreview() = MapPreview(MapUi(isIdentifying = true, symbol = SYMBOL), listOf(HINT_BANNER))
 
 @LightDarkPreview
 @ShapePreviews
@@ -148,7 +163,7 @@ private fun MapUpdatePreview() {
             button = MapUpdateButton(text.update("312 MB"), emptyList(), isEnabled = false),
             canRetry = true,
         )
-    JiudgeTheme { MapUpdateDialog(model, {}, {}, {}) }
+    JiudgeTheme { MapUpdateDialog(model, {}, {}, {}, {}, {}) }
 }
 
 @LightDarkPreview
@@ -156,8 +171,149 @@ private fun MapUpdatePreview() {
 private fun MapUpdateCheckingPreview() {
     val text = Messages.MapUpdate
     val model = MapUpdateModel(text.currentVersion("v2026.12.01"), isChecking = true, message = text.CHECKING)
-    JiudgeTheme { MapUpdateDialog(model, {}, {}, {}) }
+    JiudgeTheme { MapUpdateDialog(model, {}, {}, {}, {}, {}) }
 }
+
+@LightDarkPreview
+@Composable
+private fun MapUpdateRunningPreview() {
+    val text = Messages.Download.downloading(Messages.MapDataItem.BASEMAP, "42%")
+    val model = MapUpdateModel(Messages.MapUpdate.currentVersion("v2026.12.01"), message = text, percent = 42)
+    JiudgeTheme { MapUpdateDialog(model, {}, {}, {}, {}, {}) }
+}
+
+@LightDarkPreview
+@Composable
+private fun MapUpdateReadyPreview() {
+    val text = Messages.MapUpdate
+    val model = MapUpdateModel(text.currentVersion("v2026.12.01"), message = text.READY, canApply = true)
+    JiudgeTheme { MapUpdateDialog(model, {}, {}, {}, {}, {}) }
+}
+
+private val TRACK_ROUTE =
+    previewRoute(1, PathKind.TRACK, "大屯山主峰, 南峰與西峰連走, 由清天宮上山, 經面天坪與向天池下山, 一月三日.", 12_340.0, passCount = 2)
+private val PLAN_ROUTE = previewRoute(2, PathKind.PLAN, "燦光寮古道至不厭亭", 5_620.0, passCount = 2)
+
+/** 路線的內容只用於顯示, 不繪於預覽的底圖. */
+private fun previewRoute(
+    id: Long,
+    kind: PathKind,
+    name: String,
+    distanceM: Double,
+    passCount: Int = 1,
+): OpenedPath {
+    val points = listOf(SUMMIT, LatLong(25.18, 121.53))
+    val path =
+        SavedPath(
+            recId = null,
+            name = name,
+            createdAt = 0,
+            origin = SavedPath.ORIGIN_JIUDGE,
+            kind = kind,
+            waypoints = if (kind == PathKind.PLAN) points else emptyList(),
+            photos = if (kind == PathKind.TRACK) List(12) { PhotoMark("$it.jpg", 0, SUMMIT) } else emptyList(),
+        )
+    return OpenedPath(id, name, path, listOf(points), distanceM, passCount)
+}
+
+@Composable
+private fun RoutesPreview(
+    routes: List<OpenedPath>,
+    ui: MapUi = MapUi(),
+) = MapPreview(
+    MapScreenModel(
+        ui,
+        ui.mode(null),
+        emptyList(),
+        MapOrientation.NORTH_UP,
+        LocationKeyIcon.READY,
+        switches = MapSwitches(isMileageOn = true, isSlopeOn = false),
+        routes = routes,
+        card = CardDetails(ascentM = 1_234.0),
+    ),
+)
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun RoutesOnMapPreview() = RoutesPreview(listOf(TRACK_ROUTE))
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun RouteCardPreview() = RoutesPreview(listOf(TRACK_ROUTE), MapUi(card = MapCard.RouteCard(TRACK_ROUTE.id)))
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun PlanCardPreview() = RoutesPreview(listOf(PLAN_ROUTE), MapUi(card = MapCard.RouteCard(PLAN_ROUTE.id)))
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun RouteListPreview() = RoutesPreview(listOf(PLAN_ROUTE), MapUi(card = MapCard.RouteList))
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun LongRouteListPreview() =
+    RoutesPreview(List(10) { (if (it % 2 == 0) PLAN_ROUTE else TRACK_ROUTE).copy(id = it.toLong()) }, MapUi(card = MapCard.RouteList))
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun ChooseRoutePreview() = JiudgeTheme { ChooseRouteDialog(listOf(TRACK_ROUTE, PLAN_ROUTE), {}, {}) }
+
+@Composable
+private fun PlanningPreview(
+    mode: PlanMode,
+    target: CrosshairTarget? = null,
+    isMoving: Boolean = false,
+    busyKey: PlanKey? = null,
+) {
+    val points = listOf(SUMMIT, LatLong(25.18, 121.53), LatLong(25.19, 121.54))
+    val doc = PlanDoc.of(points, points.zipWithNext { from, to -> PlanSegment(listOf(from, to)) })
+    val state =
+        PlanState(
+            mode,
+            doc,
+            moving = if (isMoving) MovingPoint(doc, 1) else null,
+            target = target,
+            operation = busyKey?.let { PlanOperation(it, target) },
+            totals = PlanTotals(12_340.0, 1_234.0, 1_198.0),
+        )
+    MapPreview(
+        MapScreenModel(
+            MapUi(),
+            MapUi().mode(mode),
+            emptyList(),
+            MapOrientation.NORTH_UP,
+            LocationKeyIcon.READY,
+            switches = MapSwitches(isMileageOn = true, isSlopeOn = false),
+            plan = PlanView(mode, state.keys, state.totals, isMoving, state.isComputing),
+        ),
+    )
+}
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun EditingPreview() = PlanningPreview(PlanMode.EDITING, CrosshairTarget.OnPoint(1))
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun EditingBusyPreview() = PlanningPreview(PlanMode.EDITING, busyKey = PlanKey.ADD)
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun EditingMovePreview() = PlanningPreview(PlanMode.EDITING, isMoving = true)
+
+@LightDarkPreview
+@ShapePreviews
+@Composable
+private fun MeasurePreview() = PlanningPreview(PlanMode.MEASURE)
 
 private object NoActions : MapActions {
     override fun openMenu() = Unit
@@ -174,9 +330,23 @@ private object NoActions : MapActions {
 
     override fun openSearch() = Unit
 
+    override fun onMileageKey() = Unit
+
+    override fun onSlopeKey() = Unit
+
     override fun onDirectionKey() = Unit
 
     override fun onLocationKey() = Unit
+
+    override fun startPlan() = Unit
+
+    override fun startMeasure() = Unit
+
+    override fun openFiles() = Unit
+
+    override fun onRoutesKey() = Unit
+
+    override fun onPlanKey(key: PlanKey) = Unit
 
     override fun identify() = Unit
 
@@ -187,6 +357,20 @@ private object NoActions : MapActions {
     override fun closeCard() = Unit
 
     override fun backToResults() = Unit
+
+    override fun measureToCard() = Unit
+
+    override fun openRouteStats() = Unit
+
+    override fun nextPass() = Unit
+
+    override fun editRoute() = Unit
+
+    override fun closeRoute() = Unit
+
+    override fun openRoute(id: Long) = Unit
+
+    override fun closeAllRoutes() = Unit
 
     override fun copyCoordinate(text: String) = Unit
 

@@ -35,14 +35,16 @@ data class IconVariant(
  * UX 表 3-6 的圖示. 只登記畫面實際用到的變體; 新增時把檔案放入 res/drawable 後在此登記.
  */
 enum class JiudgeIcons(
-    private val files: Map<IconVariant, Int>,
+    internal val files: Map<IconVariant, Int>,
 ) {
     ERROR(
         outlined(R.drawable.ms_error, R.drawable.ms_error_dark) + filled(R.drawable.ms_error_fill1, R.drawable.ms_error_fill1_dark) +
             small(R.drawable.ms_error_20, R.drawable.ms_error_20_dark),
     ),
     WARNING(
-        outlined(R.drawable.ms_warning, R.drawable.ms_warning_dark) + filled(R.drawable.ms_warning_fill1, R.drawable.ms_warning_fill1_dark),
+        outlined(R.drawable.ms_warning, R.drawable.ms_warning_dark) +
+            filled(R.drawable.ms_warning_fill1, R.drawable.ms_warning_fill1_dark) +
+            small(R.drawable.ms_warning_20, R.drawable.ms_warning_20_dark),
     ),
     INFO(outlined(R.drawable.ms_info, R.drawable.ms_info_dark)),
     CHEVRON_RIGHT(outlined(R.drawable.ms_chevron_right, R.drawable.ms_chevron_right_dark)),
@@ -58,54 +60,71 @@ enum class JiudgeIcons(
     MY_LOCATION(outlined(R.drawable.ms_my_location, R.drawable.ms_my_location_dark)),
     LOCATION_SEARCHING(outlined(R.drawable.ms_location_searching, R.drawable.ms_location_searching_dark)),
     LOCATION_DISABLED(outlined(R.drawable.ms_location_disabled, R.drawable.ms_location_disabled_dark)),
-    IMAGE(outlined(R.drawable.ms_image, R.drawable.ms_image_dark)),
+    IMAGE(
+        outlined(R.drawable.ms_image, R.drawable.ms_image_dark) +
+            small(R.drawable.ms_image_20, R.drawable.ms_image_20_dark),
+    ),
     LINEAR_SCALE(
         outlined(R.drawable.ms_linear_scale, R.drawable.ms_linear_scale_dark) +
             filled(R.drawable.ms_linear_scale_fill1, R.drawable.ms_linear_scale_fill1_dark),
     ),
     FIBER_MANUAL_RECORD(
         outlined(R.drawable.ms_fiber_manual_record, R.drawable.ms_fiber_manual_record_dark) +
-            filled(R.drawable.ms_fiber_manual_record_fill1, R.drawable.ms_fiber_manual_record_fill1_dark),
+            filled(R.drawable.ms_fiber_manual_record_fill1, R.drawable.ms_fiber_manual_record_fill1_dark) +
+            small(R.drawable.ms_fiber_manual_record_20, R.drawable.ms_fiber_manual_record_20_dark) +
+            smallFilled(R.drawable.ms_fiber_manual_record_fill1_20, R.drawable.ms_fiber_manual_record_fill1_20_dark),
     ),
-    EDIT_ROAD(outlined(R.drawable.ms_edit_road, R.drawable.ms_edit_road_dark)),
+    EDIT_ROAD(
+        outlined(R.drawable.ms_edit_road, R.drawable.ms_edit_road_dark) +
+            small(R.drawable.ms_edit_road_20, R.drawable.ms_edit_road_20_dark),
+    ),
     STRAIGHTEN(
         outlined(R.drawable.ms_straighten, R.drawable.ms_straighten_dark) +
             small(R.drawable.ms_straighten_20, R.drawable.ms_straighten_20_dark),
     ),
-    FOLDER(outlined(R.drawable.ms_folder, R.drawable.ms_folder_dark)),
+    FOLDER(
+        outlined(R.drawable.ms_folder, R.drawable.ms_folder_dark) +
+            small(R.drawable.ms_folder_20, R.drawable.ms_folder_20_dark),
+    ),
     LAYERS(outlined(R.drawable.ms_layers, R.drawable.ms_layers_dark)),
     CLOSE(outlined(R.drawable.ms_close, R.drawable.ms_close_dark) + small(R.drawable.ms_close_20, R.drawable.ms_close_20_dark)),
     DOWNLOAD(outlined(R.drawable.ms_download, R.drawable.ms_download_dark)),
-    REFRESH(outlined(R.drawable.ms_refresh, R.drawable.ms_refresh_dark)),
     PLAYLIST_ADD_CHECK(outlined(R.drawable.ms_playlist_add_check, R.drawable.ms_playlist_add_check_dark)),
     SETTINGS(outlined(R.drawable.ms_settings, R.drawable.ms_settings_dark)),
     UPDATE(outlined(R.drawable.ms_update, R.drawable.ms_update_dark)),
     CHECK_CIRCLE(
-        outlined(R.drawable.ms_check_circle, R.drawable.ms_check_circle_dark) +
-            filled(R.drawable.ms_check_circle_fill1, R.drawable.ms_check_circle_fill1_dark) +
+        filled(R.drawable.ms_check_circle_fill1, R.drawable.ms_check_circle_fill1_dark) +
             small(R.drawable.ms_check_circle_20, R.drawable.ms_check_circle_20_dark),
     ),
     NEW_RELEASES(
-        outlined(R.drawable.ms_new_releases, R.drawable.ms_new_releases_dark) +
-            filled(R.drawable.ms_new_releases_fill1, R.drawable.ms_new_releases_fill1_dark) +
+        filled(R.drawable.ms_new_releases_fill1, R.drawable.ms_new_releases_fill1_dark) +
             small(R.drawable.ms_new_releases_20, R.drawable.ms_new_releases_20_dark),
     ),
-    SIGNAL_GOOD(
-        outlined(R.drawable.ms_signal_cellular_alt, R.drawable.ms_signal_cellular_alt_dark) +
-            small(R.drawable.ms_signal_cellular_alt_20, R.drawable.ms_signal_cellular_alt_20_dark),
+    SIGNAL_GOOD(small(R.drawable.ms_signal_cellular_alt_20, R.drawable.ms_signal_cellular_alt_20_dark)),
+    SIGNAL_FAIR(small(R.drawable.ms_signal_cellular_alt_2_bar_20, R.drawable.ms_signal_cellular_alt_2_bar_20_dark)),
+    SIGNAL_WEAK(small(R.drawable.ms_signal_cellular_alt_1_bar_20, R.drawable.ms_signal_cellular_alt_1_bar_20_dark)),
+    ELEVATION(
+        outlined(R.drawable.ms_elevation, R.drawable.ms_elevation_dark) +
+            small(R.drawable.ms_elevation_20, R.drawable.ms_elevation_20_dark),
     ),
-    SIGNAL_FAIR(
-        outlined(R.drawable.ms_signal_cellular_alt_2_bar, R.drawable.ms_signal_cellular_alt_2_bar_dark) +
-            small(R.drawable.ms_signal_cellular_alt_2_bar_20, R.drawable.ms_signal_cellular_alt_2_bar_20_dark),
-    ),
-    SIGNAL_WEAK(
-        outlined(R.drawable.ms_signal_cellular_alt_1_bar, R.drawable.ms_signal_cellular_alt_1_bar_dark) +
-            small(R.drawable.ms_signal_cellular_alt_1_bar_20, R.drawable.ms_signal_cellular_alt_1_bar_20_dark),
-    ),
-    LOCATION_ON(
-        outlined(R.drawable.ms_location_on, R.drawable.ms_location_on_dark) +
-            filled(R.drawable.ms_location_on_fill1, R.drawable.ms_location_on_fill1_dark),
-    ),
+    SWAP_VERT(small(R.drawable.ms_swap_vert_20, R.drawable.ms_swap_vert_20_dark)),
+    ADD(outlined(R.drawable.ms_add, R.drawable.ms_add_dark)),
+    ADD_CIRCLE(outlined(R.drawable.ms_add_circle, R.drawable.ms_add_circle_dark)),
+    REMOVE(outlined(R.drawable.ms_remove, R.drawable.ms_remove_dark)),
+    REMOVE_CIRCLE(outlined(R.drawable.ms_remove_circle, R.drawable.ms_remove_circle_dark)),
+    OPEN_WITH(outlined(R.drawable.ms_open_with, R.drawable.ms_open_with_dark)),
+    CHECK(outlined(R.drawable.ms_check, R.drawable.ms_check_dark)),
+    UNDO(outlined(R.drawable.ms_undo, R.drawable.ms_undo_dark)),
+    SAVE(outlined(R.drawable.ms_save, R.drawable.ms_save_dark)),
+    MORE_VERT(outlined(R.drawable.ms_more_vert, R.drawable.ms_more_vert_dark)),
+    FILE_OPEN(small(R.drawable.ms_file_open_20, R.drawable.ms_file_open_20_dark)),
+    SHARE(outlined(R.drawable.ms_share, R.drawable.ms_share_dark)),
+    MOVIE(outlined(R.drawable.ms_movie, R.drawable.ms_movie_dark)),
+    RENAME(outlined(R.drawable.ms_drive_file_rename_outline, R.drawable.ms_drive_file_rename_outline_dark)),
+    DELETE(outlined(R.drawable.ms_delete, R.drawable.ms_delete_dark)),
+    SORT(outlined(R.drawable.ms_sort, R.drawable.ms_sort_dark)),
+    ARROW_UPWARD(small(R.drawable.ms_arrow_upward_20, R.drawable.ms_arrow_upward_20_dark)),
+    ARROW_DOWNWARD(small(R.drawable.ms_arrow_downward_20, R.drawable.ms_arrow_downward_20_dark)),
 
     /** 自行繪製, 空心與實心, 淺色與深色皆為同一個圖形 (UX §3.8). */
     SLOPE(outlined(R.drawable.ic_slope, R.drawable.ic_slope) + filled(R.drawable.ic_slope, R.drawable.ic_slope)),
@@ -134,6 +153,16 @@ private fun small(
     mapOf(
         IconVariant(filled = false, size = IconSize.SMALL, dark = false) to light,
         IconVariant(filled = false, size = IconSize.SMALL, dark = true) to dark,
+    )
+
+/** 實心, 20 dp 的淺色與深色兩個檔案. */
+private fun smallFilled(
+    @DrawableRes light: Int,
+    @DrawableRes dark: Int,
+): Map<IconVariant, Int> =
+    mapOf(
+        IconVariant(filled = true, size = IconSize.SMALL, dark = false) to light,
+        IconVariant(filled = true, size = IconSize.SMALL, dark = true) to dark,
     )
 
 /** 實心, 24 dp 的淺色與深色兩個檔案. */
@@ -175,7 +204,10 @@ private fun JiudgeIconPreview() {
     JiudgeTheme {
         Surface {
             Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                JiudgeIcons.entries.forEach { JiudgeIcon(it, contentDescription = null) }
+                JiudgeIcons.entries.forEach { icon ->
+                    val variant = icon.files.keys.first()
+                    JiudgeIcon(icon, contentDescription = null, filled = variant.filled, size = variant.size)
+                }
             }
         }
     }

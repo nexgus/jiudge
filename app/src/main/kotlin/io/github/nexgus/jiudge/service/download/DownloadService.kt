@@ -165,13 +165,13 @@ class DownloadService : Service() {
         current: Task,
         state: JobState.Running?,
     ): Notification {
-        val percent = if (state?.phase == Phase.INSTALLING) 100 else state?.percent ?: 0
+        val percent = state?.shownPercent ?: 0
         return NotificationCompat
             .Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ms_download)
             .setColor(PRIMARY_LIGHT)
             .setContentTitle(current.title)
-            .setContentText(state?.let { Messages.Download.notificationText(mapDataItemName(it.item), "$percent%") })
+            .setContentText(state?.let { downloadProgressText(it) })
             .setProgress(100, percent, state == null || state.phase == Phase.INSTALLING)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

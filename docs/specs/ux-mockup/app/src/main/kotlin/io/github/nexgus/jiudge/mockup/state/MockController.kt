@@ -202,10 +202,7 @@ class MockController private constructor(
     /** banner 上的按鍵 ("取消") 被按下. */
     fun onBannerAction(kind: BannerKind) {
         when (kind) {
-            BannerKind.MAP_UPDATE_PROGRESS -> {
-                mapUpdateJob?.cancel()
-                update { it.copy(mapUpdateProgress = MapUpdateProgress.NONE) }
-            }
+            BannerKind.MAP_UPDATE_PROGRESS -> cancelMapUpdate()
             BannerKind.VIDEO_PROGRESS -> {
                 videoJob?.cancel()
                 update { it.copy(videoMaking = false, videoPathId = null) }
@@ -215,7 +212,7 @@ class MockController private constructor(
     }
 
     /**
-     * 要求一項權限或手機設定 (出發前檢查的按鍵, 定位權限的 banner, 開啟檔案管理畫面前的檢查).
+     * 要求一項權限或手機設定 (狀態檢查的按鍵, 定位權限的 banner, 開啟檔案管理畫面前的檢查).
      * 依 PES §2.3 先顯示說明對話框或模擬的系統對話框, 結果寫回全域狀態, 之後進行 [then].
      */
     fun requestPermission(
@@ -428,9 +425,15 @@ class MockController private constructor(
             }
     }
 
-    /** 點選 "新版地圖已下載完成" 的 banner: 套用並重新建立地點索引 (PES §3.3). */
+    /** 由 banner, 狀態檢查畫面或 "地圖更新" 對話框取消更新 (PES §3.3). */
+    fun cancelMapUpdate() {
+        mapUpdateJob?.cancel()
+        update { it.copy(mapUpdateProgress = MapUpdateProgress.NONE) }
+    }
+
+    /** 由 banner, 狀態檢查畫面或 "地圖更新" 對話框套用新版, 並重新建立地點索引 (PES §3.3). */
     fun applyMapUpdate() {
-        update { it.copy(mapUpdateProgress = MapUpdateProgress.NONE, mapUpdateCheck = MapUpdateCheck.ALL_LATEST) }
+        update { it.copy(mapUpdateProgress = MapUpdateProgress.NONE, mapUpdateCheck = MapUpdateCheck.ALL_LATEST, mapVersionChecked = false) }
         showMessage(Msg.MapUpdate.applied)
         startPlaceIndexBuild()
     }

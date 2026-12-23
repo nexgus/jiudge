@@ -21,12 +21,19 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -34,17 +41,22 @@ import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.mockup.flows.GlobalDialog
 import io.github.nexgus.jiudge.mockup.flows.MapUpdateSample
 import io.github.nexgus.jiudge.mockup.flows.PermissionItem
+import io.github.nexgus.jiudge.mockup.flows.mapUpdateProgressText
 import io.github.nexgus.jiudge.mockup.nav.Screen
 import io.github.nexgus.jiudge.mockup.scene.Scene
 import io.github.nexgus.jiudge.mockup.state.LocalMock
 import io.github.nexgus.jiudge.mockup.state.LocationPermission
 import io.github.nexgus.jiudge.mockup.state.MapUpdateCheck
+import io.github.nexgus.jiudge.mockup.state.MapUpdateProgress
+import io.github.nexgus.jiudge.mockup.state.MockController
 import io.github.nexgus.jiudge.mockup.state.MockState
 import io.github.nexgus.jiudge.mockup.text.Labels
 import io.github.nexgus.jiudge.mockup.text.Msg
 import io.github.nexgus.jiudge.mockup.theme.JIcon
 import io.github.nexgus.jiudge.mockup.theme.Jiudge
 import io.github.nexgus.jiudge.mockup.theme.Sym
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.withTimeoutOrNull
 
 private val allDone: (MockState) -> MockState = { it.copy(mapUpdateCheck = MapUpdateCheck.ALL_LATEST) }
 
@@ -66,31 +78,33 @@ private fun preflightScene(
 ) = Scene("preflight-$id", title, listOf(Screen.Map, Screen.Preflight), state = state)
 
 /**
- * 出發前檢查畫面的情境清單. 代號一律以 "preflight-" 開頭; 由本檔維護, 登錄處 (scene/SceneRegistry.kt) 自動彙整.
+ * 狀態檢查畫面的情境清單. 代號一律以 "preflight-" 開頭; 由本檔維護, 登錄處 (scene/SceneRegistry.kt) 自動彙整.
  */
 val preflightScenes: List<Scene> =
     listOf(
-        preflightScene("all-done", "出發前檢查: 全部完成, 地圖已是最新版", allDone),
-        preflightScene("required-done", "出發前檢查: 必要項目完成, 通知與電池用量限制未完成, 地圖有新版") {
+        preflightScene("all-done", "狀態檢查: 全部完成, 地圖已是最新版", allDone),
+        preflightScene("required-done", "狀態檢查: 必要項目完成, 通知與電池用量限制未完成, 地圖有新版") {
             it.copy(notifications = false, batteryUnrestricted = false)
         },
-        preflightScene("none-done", "出發前檢查: 全部未完成", nothingDone),
-        preflightScene("approximate", "出發前檢查: 只允許概略位置, 背景定位的 \"允許\" 停用") {
+        preflightScene("none-done", "狀態檢查: 全部未完成", nothingDone),
+        preflightScene("approximate", "狀態檢查: 只允許概略位置, 背景定位的 \"允許\" 停用") {
             it.copy(locationPermission = LocationPermission.APPROXIMATE, backgroundLocation = false)
         },
-        preflightScene("location-service-off", "出發前檢查: 手機的定位功能已關閉") { it.copy(locationService = false) },
-        preflightScene("legacy-android", "出發前檢查: Android 10 以下, 精確定位未允許, 背景定位不顯示按鍵") {
+        preflightScene("location-service-off", "狀態檢查: 手機的定位功能已關閉") { it.copy(locationService = false) },
+        preflightScene("legacy-android", "狀態檢查: Android 9 以下, 精確定位未允許, 背景定位不顯示按鍵") {
             nothingDone(it).copy(legacyAndroid = true, locationService = true)
         },
-        preflightScene("legacy-android-approximate", "出發前檢查: Android 10 以下, 只允許概略位置") {
+        preflightScene("legacy-android-approximate", "狀態檢查: Android 9 以下, 只允許概略位置") {
             it.copy(legacyAndroid = true, locationPermission = LocationPermission.APPROXIMATE, backgroundLocation = false)
         },
-        preflightScene("legacy-android-done", "出發前檢查: Android 10 以下, 必要項目完成", allDone),
-        preflightScene("map-version-unknown", "出發前檢查: 地圖版本無法確認") {
+        preflightScene("legacy-android-done", "狀態檢查: Android 9 以下, 必要項目完成", allDone),
+        preflightScene("map-version-unknown", "狀態檢查: 地圖版本無法確認") {
             it.copy(mapUpdateCheck = MapUpdateCheck.UNKNOWN_ONLY)
         },
-        preflightScene("map-version-unreadable", "出發前檢查: 讀不到地圖版本") { it.copy(mapVersionReadable = false) },
-        preflightScene("denied-forever", "出發前檢查: 全部未完成, 權限被拒且系統不再詢問") {
+        preflightScene("map-version-unreadable", "狀態檢查: 讀不到地圖版本") { it.copy(mapVersionReadable = false) },
+        preflightScene("map-updating", "狀態檢查: 地圖更新下載中") { it.copy(mapUpdateProgress = MapUpdateProgress.DOWNLOADING) },
+        preflightScene("map-update-ready", "狀態檢查: 新版地圖已下載完成") { it.copy(mapUpdateProgress = MapUpdateProgress.READY_TO_APPLY) },
+        preflightScene("denied-forever", "狀態檢查: 全部未完成, 權限被拒且系統不再詢問") {
             nothingDone(it).copy(permissionsDeniedForever = true)
         },
     )
@@ -105,11 +119,13 @@ private class CheckItem(
     val markDescription: String? = null,
     val button: String? = null,
     val buttonEnabled: Boolean = true,
+    /** 更新進行中的百分比. */
+    val percent: Int? = null,
     val onButton: () -> Unit = {},
 )
 
 /**
- * 出發前檢查畫面 (PES §11.8, 表 11-8).
+ * 狀態檢查畫面 (PES §11.8, 表 11-8).
  *
  * 排列: 頂端為小型應用程式列 (關閉鍵與標題), 其下為必要項目是否完成的狀態區塊 (皆完成時才出現),
  * 再下為清單, 每列為狀態圖示, 項目名稱, 目前狀態與列尾按鍵. 必要項目在前, 建議項目其次, 地圖版本最後,
@@ -187,20 +203,17 @@ fun PreflightScreen(
         )
     val map =
         listOf(
-            CheckItem(
-                name = Msg.Preflight.ITEM_MAP_VERSION,
-                status =
-                    if (s.mapVersionReadable) {
-                        Msg.MapUpdate.currentVersion(MapUpdateSample.CURRENT_VERSION)
-                    } else {
-                        Msg.MapUpdate.CURRENT_VERSION_UNREADABLE
-                    },
-                mark = mapMark(s),
-                markDescription = if (mapMark(s) == Mark.NEW_VERSION) "有新版" else null,
-                button = Msg.Preflight.BTN_CHECK_UPDATE,
-                onButton = { mock.showDialog(GlobalDialog.MapUpdate) },
-            ),
+            mapVersionItem(mock),
         )
+
+    // 更新開始時捲動到底, 使最後一列的進度完整顯示. 該列加入進度後變高, 因此依捲動範圍的改變繼續捲動.
+    val scroll = rememberScrollState()
+    var shownProgress by rememberSaveable { mutableStateOf(s.mapUpdateProgress) }
+    LaunchedEffect(s.mapUpdateProgress) {
+        val hasStarted = s.mapUpdateProgress == MapUpdateProgress.DOWNLOADING && shownProgress != MapUpdateProgress.DOWNLOADING
+        shownProgress = s.mapUpdateProgress
+        if (hasStarted) withTimeoutOrNull(1_000) { snapshotFlow { scroll.maxValue }.collectLatest { scroll.animateScrollTo(it) } }
+    }
 
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -219,7 +232,7 @@ fun PreflightScreen(
                         Modifier
                             .widthIn(max = 640.dp)
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(scroll)
                             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                             .padding(bottom = 16.dp),
                     ) {
@@ -241,9 +254,48 @@ private fun preciseStatus(p: LocationPermission): String =
         LocationPermission.DENIED -> Msg.Preflight.NOT_ALLOWED
     }
 
+/** 地圖版本一列, 隨更新的階段改變內容與按鍵 (PES §11.8). */
+private fun mapVersionItem(mock: MockController): CheckItem {
+    val s = mock.state
+    return when (s.mapUpdateProgress) {
+        MapUpdateProgress.DOWNLOADING ->
+            CheckItem(
+                name = Msg.Preflight.ITEM_MAP_VERSION,
+                status = mapUpdateProgressText(s),
+                mark = Mark.NONE,
+                button = Msg.Preflight.BTN_CANCEL_UPDATE,
+                percent = s.mapUpdatePercent,
+                onButton = { mock.cancelMapUpdate() },
+            )
+        MapUpdateProgress.READY_TO_APPLY ->
+            CheckItem(
+                name = Msg.Preflight.ITEM_MAP_VERSION,
+                status = Msg.MapUpdate.READY_NOT_APPLIED,
+                mark = Mark.NEW_VERSION,
+                markDescription = "有新版",
+                button = Msg.MapUpdate.APPLY,
+                onButton = { mock.applyMapUpdate() },
+            )
+        MapUpdateProgress.NONE ->
+            CheckItem(
+                name = Msg.Preflight.ITEM_MAP_VERSION,
+                status =
+                    if (s.mapVersionReadable) {
+                        Msg.MapUpdate.currentVersion(MapUpdateSample.CURRENT_VERSION)
+                    } else {
+                        Msg.MapUpdate.CURRENT_VERSION_UNREADABLE
+                    },
+                mark = mapMark(s),
+                markDescription = if (mapMark(s) == Mark.NEW_VERSION) "有新版" else null,
+                button = Msg.Preflight.BTN_CHECK_UPDATE,
+                onButton = { mock.showDialog(GlobalDialog.MapUpdate) },
+            )
+    }
+}
+
 private fun mapMark(s: MockState): Mark =
     when {
-        !s.mapVersionReadable -> Mark.NONE
+        !s.mapVersionReadable || !s.mapVersionChecked -> Mark.NONE
         s.mapUpdateCheck == MapUpdateCheck.ALL_LATEST -> Mark.DONE
         s.mapUpdateCheck == MapUpdateCheck.UNKNOWN_ONLY || s.mapUpdateCheck == MapUpdateCheck.CHECK_FAILED -> Mark.NONE
         else -> Mark.NEW_VERSION
@@ -304,6 +356,9 @@ private fun ItemRow(item: CheckItem) {
         Column(Modifier.weight(1f)) {
             Text(item.name, style = Jiudge.type.body, color = MaterialTheme.colorScheme.onSurface)
             Text(item.status, style = Jiudge.type.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            item.percent?.let { percent ->
+                LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp))
+            }
         }
         if (item.button != null) {
             OutlinedButton(onClick = item.onButton, enabled = item.buttonEnabled, modifier = Modifier.heightIn(min = 48.dp)) {

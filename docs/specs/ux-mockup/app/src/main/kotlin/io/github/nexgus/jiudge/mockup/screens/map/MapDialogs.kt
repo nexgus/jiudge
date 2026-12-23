@@ -331,7 +331,7 @@ internal fun ChooseRouteDialog(
                 paths.forEach { p -> GuideRow(p.name, false, true, { onPick(p.id) }) { RouteKindLabel(p.kind) } }
             }
         },
-        confirmButton = {},
+        confirmButton = { TextButton(onClick = onDismiss) { Text(Msg.MapRoutes.chooseRoute.dismiss.orEmpty(), style = Jiudge.type.button) } },
     )
 }
 

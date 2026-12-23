@@ -2,9 +2,10 @@ package io.github.nexgus.jiudge.feature.map
 
 import io.github.nexgus.jiudge.app.LocationAccess
 import io.github.nexgus.jiudge.core.places.PlaceIndexState
+import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.service.download.JobState
-import io.github.nexgus.jiudge.service.download.Phase
 import io.github.nexgus.jiudge.service.download.mapDataItemName
+import io.github.nexgus.jiudge.service.download.shownPercent
 import io.github.nexgus.jiudge.ui.BannerLevel
 import io.github.nexgus.jiudge.ui.Messages
 
@@ -44,12 +45,11 @@ internal fun mapBanners(
             PlaceIndexState.Idle, PlaceIndexState.Ready -> Unit
         }
         if (update is JobState.Running) {
-            // 安裝中沒有另外的文字, 與通知相同, 維持 100%.
-            val percent = if (update.phase == Phase.INSTALLING) 100 else update.percent
+            val percent = update.shownPercent
             val text = Messages.MapUpdate.progressBanner(mapDataItemName(update.item), "$percent%")
             add(MapBanner(MapBannerKind.UPDATE_PROGRESS, BannerLevel.INFO, text, percent))
         } else if (isUpdateReady) {
             add(MapBanner(MapBannerKind.UPDATE_READY, BannerLevel.INFO, Messages.MapUpdate.DOWNLOADED_BANNER))
         }
-        if (mode == MapMode.IDENTIFY) add(MapBanner(MapBannerKind.IDENTIFY_HINT, BannerLevel.INFO, Messages.Identify.HINT))
+        if (mode == MapMode.SYMBOL) add(MapBanner(MapBannerKind.IDENTIFY_HINT, BannerLevel.INFO, Messages.Identify.HINT))
     }.sortedBy { it.level }

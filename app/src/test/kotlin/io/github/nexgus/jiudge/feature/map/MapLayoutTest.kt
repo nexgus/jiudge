@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mapsforge.core.model.Point
+import org.mapsforge.core.model.Rectangle
 
 class MapLayoutTest {
     private val portrait =
@@ -48,5 +49,13 @@ class MapLayoutTest {
         assertFalse(portrait.with(top = 900, right = 800).isCovered(Point(400.0, 800.0)))
         assertTrue(landscape.with(top = 300, right = 700).isCovered(Point(600.0, 400.0)))
         assertFalse(landscape.with(top = 300, right = 700).isCovered(Point(900.0, 400.0)))
+    }
+
+    @Test
+    fun pathsAreFramedInTheUncoveredPart() {
+        assertEquals(Rectangle(48.0, 100.0, 752.0, 1400.0), portrait.visibleArea())
+        assertEquals(Rectangle(48.0, 100.0, 752.0, 900.0), portrait.with(top = 900, right = 800).visibleArea())
+        assertEquals(Rectangle(784.0, 100.0, 1552.0, 700.0), landscape.with(top = 300, right = 736).visibleArea())
+        assertEquals(Rectangle(48.0, 80.0, 752.0, 80.0), portrait.with(top = 80, right = 800).visibleArea())
     }
 }

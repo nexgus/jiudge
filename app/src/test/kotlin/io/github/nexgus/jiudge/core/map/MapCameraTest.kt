@@ -91,6 +91,23 @@ class MapCameraTest {
     }
 
     @Test
+    fun `fitting leaves room on the right of the last point`() {
+        val area = Rectangle(0.0, 100.0, 1000.0, 1100.0)
+
+        fun screen(points: List<LatLong>): List<Point> {
+            val camera = projection().cameraFitting(points, area, 50.0, 17.0, endRoom = 200.0)!!
+            return points.map(projection(camera.zoom, camera.rotation, camera.center)::toScreen)
+        }
+        val east = screen(listOf(LatLong(24.5, 121.4), LatLong(24.5, 121.6)))
+        assertEquals(50.0, east.first().x, 0.01)
+        assertEquals(750.0, east.last().x, 0.01)
+        // 終點不在右側時不縮小.
+        val west = screen(listOf(LatLong(24.5, 121.6), LatLong(24.5, 121.4)))
+        assertEquals(950.0, west.first().x, 0.01)
+        assertEquals(50.0, west.last().x, 0.01)
+    }
+
+    @Test
     fun `fitting a short route or a single point stops at the largest zoom`() {
         val area = Rectangle(0.0, 0.0, 1000.0, 1000.0)
         val single = projection().cameraFitting(listOf(LatLong(24.0, 121.0)), area, 50.0, 17.0)!!

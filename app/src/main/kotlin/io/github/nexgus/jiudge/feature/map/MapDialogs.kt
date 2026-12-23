@@ -15,6 +15,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -216,6 +217,8 @@ internal fun MapUpdateDialog(
     model: MapUpdateModel,
     onUpdate: (List<String>) -> Unit,
     onRetry: () -> Unit,
+    onCancelUpdate: () -> Unit,
+    onApply: () -> Unit,
     onClose: () -> Unit,
 ) {
     // 沒有任何項目時, 重試是唯一的主要操作.
@@ -228,10 +231,12 @@ internal fun MapUpdateDialog(
                 model.button != null ->
                     DialogFilledButton(model.button.label, { onUpdate(model.button.items) }, model.button.isEnabled)
                 isRetryMain -> DialogFilledButton(Messages.MapUpdate.RETRY, onRetry)
+                model.canApply -> DialogFilledButton(Messages.MapUpdate.APPLY, onApply)
             }
         },
         dismissButtons = {
             if (model.canRetry && !isRetryMain) DialogTextButton(Messages.MapUpdate.RETRY, onRetry)
+            if (model.percent != null) DialogTextButton(Messages.MapUpdate.CANCEL_UPDATE, onCancelUpdate)
             DialogTextButton(Messages.MapUpdate.CLOSE, onClose)
         },
     ) {
@@ -248,6 +253,7 @@ internal fun MapUpdateDialog(
                     BodyText(message)
                 }
             }
+            model.percent?.let { percent -> LinearProgressIndicator({ percent / 100f }, Modifier.fillMaxWidth()) }
         }
     }
 }

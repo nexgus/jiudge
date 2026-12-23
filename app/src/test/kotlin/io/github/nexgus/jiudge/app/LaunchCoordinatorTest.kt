@@ -6,8 +6,13 @@ import io.github.nexgus.jiudge.core.storage.FakePreferences
 import io.github.nexgus.jiudge.core.storage.ManifestFile
 import io.github.nexgus.jiudge.core.storage.ManifestItem
 import io.github.nexgus.jiudge.core.storage.MapDataManifest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,19 +28,30 @@ class LaunchCoordinatorTest {
 
     private val navigator = ScreenNavigator()
     private val settings = AppSettings(FakePreferences(mapOf("preflight_auto_shown" to true)))
-    private var conversions = 0
+    private val scope = CoroutineScope(Dispatchers.Unconfined)
+    private val events = mutableListOf<String>()
+    private var draftAnswer: CompletableDeferred<Unit>? = null
 
     private val launch =
         LaunchCoordinator(
             navigator = navigator,
             settings = settings,
             convertLegacyRecording = {
-                conversions++
+                events += "convert"
                 true
             },
+            restorePaths = { events += "restore" },
+            offerDraft = {
+                events += "draft"
+                draftAnswer?.await()
+            },
+            importPending = { events += "import" },
             awaitStartup = {},
             io = Dispatchers.Unconfined,
         )
+
+    @After
+    fun tearDown() = scope.cancel()
 
     @Before
     fun setUp() {
@@ -90,13 +106,40 @@ class LaunchCoordinatorTest {
         }
 
     @Test
-    fun `legacy recordings are converted only with file access`() =
+    fun `conversion and restoration wait for file access`() =
         runBlocking {
             launch.onResume(filesGranted = false)
-            assertEquals(0, conversions)
+            assertTrue(events.isEmpty())
             launch.onResume(filesGranted = true)
-            assertEquals(1, conversions)
+            assertEquals(listOf("convert", "restore"), events)
         }
+
+    @Test
+    fun `the draft is offered on the map before the pending import`() {
+        draftAnswer = CompletableDeferred()
+        navigator.reset(Screen.Map)
+        navigator.open(Screen.Preflight)
+        scope.launch { launch.followMap() }
+        assertTrue(events.isEmpty())
+        navigator.close()
+        assertEquals(listOf("draft"), events)
+        draftAnswer!!.complete(Unit)
+        assertEquals(listOf("draft", "import"), events)
+        navigator.open(Screen.Files)
+        navigator.close()
+        assertEquals("only once", listOf("draft", "import"), events)
+    }
+
+    @Test
+    fun `the draft is offered again when map data changes`() {
+        navigator.reset(Screen.Map)
+        scope.launch { launch.followMap() }
+        navigator.open(Screen.Files)
+        MapDataManifest.commitItem(install(MapDataManifest.ITEMS.first(), 1))
+        assertEquals(listOf("draft", "import"), events)
+        navigator.close()
+        assertEquals(listOf("draft", "import", "draft"), events)
+    }
 
     private fun install(
         id: String,

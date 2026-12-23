@@ -6,6 +6,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.nio.file.AccessDeniedException
+import java.nio.file.Files
 import kotlin.random.Random
 
 /** 以暫存名稱寫入, 同步後以改名方式取代目標 (PIS §3.3). */
@@ -81,6 +83,17 @@ object SafeWrite {
         out: OutputStream,
     ) : BufferedOutputStream(out) {
         override fun close() = flush()
+    }
+}
+
+/** 刪除 [file], 已不存在時沒有作用. 不使用 [File.delete], 因為它不回報失敗的原因. */
+internal fun deleteFile(file: File) {
+    try {
+        Files.deleteIfExists(file.toPath())
+    } catch (e: AccessDeniedException) {
+        throw JiudgeException(ErrorCode.NO_ACCESS, e)
+    } catch (e: IOException) {
+        throw JiudgeException(ErrorCode.IO_ERROR, e)
     }
 }
 

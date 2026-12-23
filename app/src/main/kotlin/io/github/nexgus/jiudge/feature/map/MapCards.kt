@@ -46,12 +46,14 @@ import java.io.File
  *
  * @property elevationM 座標卡的海拔.
  * @property settlement 座標結果的地點卡中, 鄰近的行政區.
+ * @property ascentM 路線卡的累計爬升.
  * @property distance 地點卡中與現在位置的距離與方位, 尚未取得定位時為 null.
  */
 internal data class CardDetails(
     val elevationM: Float? = null,
     val settlement: String? = null,
     val distance: String? = null,
+    val ascentM: Double? = null,
 )
 
 /** 地點卡 (PES 表 11-4). */
@@ -79,8 +81,11 @@ internal fun ColumnScope.PlaceCardContent(
 }
 
 @Composable
-internal fun PlaceCardButtons(actions: MapActions) {
-    MeasureToButton()
+internal fun PlaceCardButtons(
+    model: MapScreenModel,
+    actions: MapActions,
+) {
+    MeasureToButton(model, actions)
     CardButton(JiudgeIcons.SEARCH, Messages.Cards.BACK_TO_RESULTS, onClick = actions::backToResults)
     CardButton(JiudgeIcons.CLOSE, Messages.Cards.CLOSE, onClick = actions::closeCard)
 }
@@ -98,14 +103,19 @@ internal fun ColumnScope.CoordinateCardContent(
 }
 
 @Composable
-internal fun CoordinateCardButtons(actions: MapActions) {
-    MeasureToButton()
+internal fun CoordinateCardButtons(
+    model: MapScreenModel,
+    actions: MapActions,
+) {
+    MeasureToButton(model, actions)
     CardButton(JiudgeIcons.CLOSE, Messages.Cards.CLOSE, onClick = actions::closeCard)
 }
 
-/** 量測尚未實作, 因此停用. */
 @Composable
-private fun MeasureToButton() = CardButton(JiudgeIcons.STRAIGHTEN, Messages.Cards.MEASURE_TO, isEnabled = false) {}
+private fun MeasureToButton(
+    model: MapScreenModel,
+    actions: MapActions,
+) = CardButton(JiudgeIcons.STRAIGHTEN, Messages.Cards.MEASURE_TO, model.isLocated && !model.isStarting, onClick = actions::measureToCard)
 
 /** 符號卡 (PES §4.6). */
 @Composable
@@ -131,14 +141,16 @@ internal val SymbolCandidate.displayName: String get() = symbol ?: Messages.Iden
 internal val SymbolCandidate.featureName: String? get() = name ?: ref
 
 @Composable
-private fun CardTitle(text: String) =
-    Text(
-        text,
-        style = Jiudge.textStyles.cardTitle,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = 2,
-        overflow = TextOverflow.Ellipsis,
-    )
+internal fun CardTitle(
+    text: String,
+    maxLines: Int = 2,
+) = Text(
+    text,
+    style = Jiudge.textStyles.cardTitle,
+    color = MaterialTheme.colorScheme.onSurface,
+    maxLines = maxLines,
+    overflow = TextOverflow.Ellipsis,
+)
 
 /** 符號的圖檔依淺色的地圖設計, 因此底色一律為白色. 讀取完成前與無法讀取時只有底色. */
 @Composable

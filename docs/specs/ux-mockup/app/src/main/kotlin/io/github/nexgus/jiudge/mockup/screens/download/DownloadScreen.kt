@@ -78,7 +78,7 @@ val downloadScenes: List<Scene> =
         downloadScene("installing", "下載: 安裝中 (底圖 60%, 第 1 項)") {
             it.copy(downloadPhase = DownloadPhase.DOWNLOADING, downloadItem = 0, downloadPercent = 60, downloadInstalling = true)
         },
-        downloadScene("auto", "下載: 進度自動推進, 完成後開啟出發前檢查畫面", mapOf("auto" to "1")) {
+        downloadScene("auto", "下載: 進度自動推進, 完成後開啟狀態檢查畫面", mapOf("auto" to "1")) {
             it.copy(downloadPhase = DownloadPhase.DOWNLOADING, downloadItem = 0, downloadPercent = 0, downloadInstalling = false)
         },
         downloadScene("auto-refill", "下載: 補下載, 進度自動推進, 完成後進入地圖畫面", mapOf("auto" to "1")) {

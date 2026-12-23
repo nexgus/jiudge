@@ -1,34 +1,18 @@
 package io.github.nexgus.jiudge.ui
 
-import java.text.BreakIterator
+import io.github.nexgus.jiudge.core.paths.PathName
 
 /** 名稱欄的字數規則 (PIS §4.2.7), 以字素叢集 (使用者看到的字) 計數. */
 object NameInput {
-    const val MAX_LENGTH = 50
+    const val MAX_LENGTH = PathName.MAX_LENGTH
 
-    fun length(text: String): Int {
-        val iterator = BreakIterator.getCharacterInstance()
-        iterator.setText(text)
-        var count = 0
-        while (iterator.next() != BreakIterator.DONE) count++
-        return count
-    }
+    fun length(text: String): Int = PathName.length(text)
 
     /** 前 [count] 個字. */
     fun take(
         text: String,
         count: Int,
-    ): String {
-        val iterator = BreakIterator.getCharacterInstance()
-        iterator.setText(text)
-        var end = 0
-        repeat(count) {
-            val next = iterator.next()
-            if (next == BreakIterator.DONE) return text
-            end = next
-        }
-        return text.substring(0, end)
-    }
+    ): String = PathName.take(text, count)
 
     /**
      * 輸入欄由 [previous] 改為 [proposed] 時實際接受的內容.
@@ -50,5 +34,5 @@ object NameInput {
     }
 
     /** 送出的名稱: 去除前後的 Unicode 空白字元後取前 [MAX_LENGTH] 字. 空字串表示不可送出. */
-    fun normalize(text: String): String = take(text.trim { it.isWhitespace() || Character.isSpaceChar(it) || it == '\u0085' }, MAX_LENGTH)
+    fun normalize(text: String): String = take(PathName.trim(text), MAX_LENGTH)
 }

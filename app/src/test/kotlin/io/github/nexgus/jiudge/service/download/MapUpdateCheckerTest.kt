@@ -23,6 +23,7 @@ class MapUpdateCheckerTest {
 
     private lateinit var data: MapDataFixture
     private val time = MapDataFixture.T0
+    private val islands = arrayOf<Pair<String, Long?>>("E115_N20.rd5" to time, "E115_N25.rd5" to time)
 
     @Before
     fun setUp() {
@@ -66,14 +67,22 @@ class MapUpdateCheckerTest {
 
     @Test
     fun `routing data is newer when either file is newer`() {
-        installed("routing", "E120_N20.rd5" to time, "E120_N25.rd5" to time)
+        installed("routing", "E120_N20.rd5" to time, "E120_N25.rd5" to time, *islands)
         assertEquals(ItemStatus.UP_TO_DATE, check("routing").single().status)
-        installed("routing", "E120_N20.rd5" to null, "E120_N25.rd5" to time)
+        installed("routing", "E120_N20.rd5" to null, "E120_N25.rd5" to time, *islands)
         assertEquals(ItemStatus.UNKNOWN, check("routing").single().status)
         data.touch("segments/E120_N25.rd5", time + 5_000)
         val result = check("routing").single()
         assertEquals(ItemStatus.NEWER, result.status)
         assertEquals(time + 5_000, result.remoteDate)
+    }
+
+    @Test
+    fun `routing data without the later added files is newer`() {
+        installed("routing", "E120_N20.rd5" to time, "E120_N25.rd5" to time)
+        assertEquals(ItemStatus.NEWER, check("routing").single().status)
+        installed("routing", "E120_N20.rd5" to null, "E120_N25.rd5" to null)
+        assertEquals(ItemStatus.NEWER, check("routing").single().status)
     }
 
     @Test
@@ -97,7 +106,7 @@ class MapUpdateCheckerTest {
         assertEquals(data.size("m1/${MapDataFixture.BASEMAP_ZIP}"), basemap.downloadBytes)
         assertEquals(9_000L, basemap.unpackedBytes)
         assertEquals(10_000L, dem.unpackedBytes)
-        assertEquals(585_000L, routing.downloadBytes)
+        assertEquals(1_145_000L, routing.downloadBytes)
         assertEquals(0L, routing.unpackedBytes)
         assertTrue(site.gets.all { it.range != null })
     }
@@ -126,13 +135,13 @@ class MapUpdateCheckerTest {
         val url = site.url("segments/E120_N25.rd5")
         dir.put("segments4/E120_N25.rd5.part", "x".repeat(80_000))
         dir.put("segments4/E120_N25.rd5.part.meta", "$url\n${site.files.getValue("segments/E120_N25.rd5").etag}\n")
-        assertEquals(205_000L, check("routing").single().downloadBytes)
+        assertEquals(765_000L, check("routing").single().downloadBytes)
 
         data.touch("segments/E120_N20.rd5", time + 1)
         // Last-Modified 只精確到秒.
-        assertEquals(205_000L, check("routing").single().downloadBytes)
+        assertEquals(765_000L, check("routing").single().downloadBytes)
         data.touch("segments/E120_N20.rd5", time + 1_000)
-        assertEquals(505_000L, check("routing").single().downloadBytes)
+        assertEquals(1_065_000L, check("routing").single().downloadBytes)
     }
 
     @Test

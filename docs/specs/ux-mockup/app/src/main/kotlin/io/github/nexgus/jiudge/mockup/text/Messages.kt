@@ -22,7 +22,7 @@ enum class Carrier(
     DOWNLOAD_SCREEN("下載畫面"),
     FILE_MANAGER_SCREEN("檔案管理畫面"),
     STATS_SCREEN("統計畫面"),
-    PREFLIGHT_SCREEN("出發前檢查畫面"),
+    PREFLIGHT_SCREEN("狀態檢查畫面"),
     RECORDING_STATUS_BAR("錄製狀態列"),
     PLACE_CARD("地點卡"),
     SYMBOL_CARD("符號卡"),
@@ -78,10 +78,10 @@ object Msg {
         /** 對話框: 所有檔案存取權的說明. */
         val allFilesAccess =
             DialogText(
-                title = "需要『所有檔案存取權』",
+                title = "需要「所有檔案存取權」",
                 body =
-                    "Jiudge 會把規劃路線和錄製軌跡存在『文件／Jiudge』資料夾，這樣即使解除安裝，檔案仍會保留，" +
-                        "重新安裝後也能直接讀取。因此需要取得『所有檔案存取權』。Jiudge 只會讀寫這個資料夾，以及讀取錄製時拍的照片。",
+                    "Jiudge 會把規劃路線和錄製軌跡存在「文件／Jiudge」資料夾，這樣即使解除安裝，檔案仍會保留，" +
+                        "重新安裝後也能直接讀取。因此需要取得「所有檔案存取權」。Jiudge 只會讀寫這個資料夾，以及讀取錄製時拍的照片。",
                 confirm = "前往設定",
                 dismiss = "以後再說",
             )
@@ -97,14 +97,14 @@ object Msg {
             DialogText(
                 title = "需要在背景使用定位",
                 body =
-                    "為了在螢幕關閉或切換到其他 App 時繼續錄製，請把 Jiudge 的定位權限設為『一律允許』。" +
-                        "按『繼續』會開啟系統設定，設定好後回到 Jiudge 即可錄製。",
+                    "為了在螢幕關閉或切換到其他 App 時繼續錄製，請把 Jiudge 的定位權限設為「一律允許」。" +
+                        "按「繼續」會開啟系統設定，設定好後回到 Jiudge 即可錄製。",
                 confirm = "繼續",
                 dismiss = "取消",
             )
 
         /** 限時: 未取得背景定位. */
-        val noBackgroundLocation = Snack("定位權限尚未設為『一律允許』，無法錄製。")
+        val noBackgroundLocation = Snack("定位權限尚未設為「一律允許」，無法錄製。")
 
         /** 對話框: 電池用量限制的建議. */
         val batteryOptimization =
@@ -112,7 +112,7 @@ object Msg {
                 title = "建議解除電池用量限制",
                 body =
                     "手機長時間靜止且螢幕關閉時（例如休息時），系統的省電功能可能暫停錄製，導致軌跡出現缺口。" +
-                        "按『前往允許』後，請在系統對話框中選擇『允許』。按『略過』仍會開始錄製。",
+                        "按「前往允許」後，請在系統對話框中選擇「允許」。按「略過」仍會開始錄製。",
                 confirm = "前往允許",
                 dismiss = "略過",
             )
@@ -123,7 +123,7 @@ object Msg {
             purpose: String,
         ) = DialogText(
             title = "需要$permissionName",
-            body = "$purpose。請按『前往設定』，在 Jiudge 的權限設定中開啟。",
+            body = "$purpose。請按「前往設定」，在 Jiudge 的權限設定中開啟。",
             confirm = "前往設定",
             dismiss = "取消",
         )
@@ -257,11 +257,20 @@ object Msg {
             left: String,
         ) = "儲存空間不足：更新需要約 $need，目前只剩 $left。"
 
-        /** 對話框: 更新進行中. */
-        const val IN_PROGRESS = "正在更新，進度顯示在地圖上方。"
+        /** 對話框與狀態檢查畫面: 更新進行中. */
+        fun downloading(
+            item: String,
+            percent: String,
+        ) = "正在下載$item（$percent）"
 
-        /** 對話框: 下載完成而尚未套用. */
-        const val READY_NOT_APPLIED = "新版地圖已下載完成，請點選地圖上方的提示套用。"
+        /** 對話框: 更新進行中的按鍵. */
+        const val CANCEL_UPDATE = "取消更新"
+
+        /** 對話框與狀態檢查畫面: 下載完成而尚未套用. */
+        const val READY_NOT_APPLIED = "新版地圖已下載完成。"
+
+        /** 對話框與狀態檢查畫面: 套用的按鍵. */
+        const val APPLY = "套用"
 
         /** banner: 進度, 按鍵 "取消". */
         fun progress(
@@ -287,7 +296,7 @@ object Msg {
         fun notification(
             item: String,
             percent: String,
-        ) = NotificationText("更新地圖資料", "正在下載$item（$percent）", "取消")
+        ) = NotificationText("更新地圖資料", downloading(item, percent), "取消")
     }
 
     /** 功能: 現在位置. */
@@ -341,7 +350,7 @@ object Msg {
     /** 功能: 符號說明. */
     object Identify {
         /** banner: 符號說明模式的提示. */
-        val hint = BannerText("點一下地圖上的符號，或把符號移到中央的準心後按『查詢』。")
+        val hint = BannerText("點一下地圖上的符號，或把符號移到中央的準心後按「查詢」。")
 
         /** 限時: 沒有符號. */
         val noSymbol = Snack("這裡沒有可查詢的符號。")
@@ -428,8 +437,8 @@ object Msg {
 
     /** 功能: 共通. */
     object Common {
-        /** 限時: 名稱重複. */
-        val duplicateName = Snack("已經有同名的規劃路線或錄製軌跡，請換一個名稱。")
+        /** 名稱欄下方: 名稱重複. */
+        const val DUPLICATE_NAME = "已經有同名的規劃路線或錄製軌跡，請換一個名稱。"
 
         /** 對話框: 儲存失敗. */
         fun saveFailed(reason: String) = DialogText(title = "儲存失敗", body = reason, confirm = "確定")
@@ -447,7 +456,7 @@ object Msg {
         val firstHide = Snack("再點一下地圖，即可恢復顯示按鍵。")
 
         /** 對話框: 點選處有數條路線. */
-        val chooseRoute = DialogText(title = "選擇路線")
+        val chooseRoute = DialogText(title = "選擇路線", dismiss = "取消")
 
         /** 面板: 路線清單的標題. */
         const val ROUTE_LIST_TITLE = "地圖上的路線"
@@ -503,7 +512,7 @@ object Msg {
         ) = DialogText(
             title = "刪除",
             body =
-                "確定要刪除『$name』嗎？刪除後無法復原。" +
+                "確定要刪除「$name」嗎？刪除後無法復原。" +
                     (if (opened) "它會從地圖上移除。" else "") +
                     (if (hasPhotos) "它的照片也會一併刪除。" else ""),
             confirm = "刪除",
@@ -600,7 +609,7 @@ object Msg {
         fun continueConfirm(name: String) =
             DialogText(
                 title = "接續錄製",
-                body = "新的軌跡會接在『$name』的最後面，儲存後會取代原本的檔案。",
+                body = "新的軌跡會接在「$name」的最後面，儲存後會取代原本的檔案。",
                 confirm = "開始接續",
                 dismiss = "取消",
             )
@@ -628,7 +637,7 @@ object Msg {
         fun discardContinuing(name: String) =
             DialogText(
                 title = "不儲存這次錄製",
-                body = "這次新增的軌跡和照片會刪除，『$name』原本的內容不受影響。",
+                body = "這次新增的軌跡和照片會刪除，「$name」原本的內容不受影響。",
                 confirm = "不儲存",
                 dismiss = "取消",
             )
@@ -699,7 +708,7 @@ object Msg {
         fun directionAsk(name: String) =
             DialogText(
                 title = "導引方向",
-                body = "現在位置比較靠近『$name』的終點，要從終點往起點導引嗎？",
+                body = "現在位置比較靠近「$name」的終點，要從終點往起點導引嗎？",
                 confirm = "反向導引",
                 dismiss = "依原方向",
             )
@@ -708,7 +717,7 @@ object Msg {
         fun offRouteNotification(
             name: String,
             distance: String,
-        ) = NotificationText("偏離路線", "已偏離『$name』$distance")
+        ) = NotificationText("偏離路線", "已偏離「$name」$distance")
 
         /** 通知: 回到路線. */
         fun backOnRouteNotification(name: String) = NotificationText("已回到路線上", name)
@@ -796,7 +805,7 @@ object Msg {
     /** 功能: 主選單. */
     object MainMenu {
         /** 主選單: 項目. */
-        const val PREFLIGHT = "出發前檢查"
+        const val PREFLIGHT = "狀態檢查"
         const val SETTINGS = "設定"
         const val MAP_UPDATE = "地圖更新"
         const val ABOUT = "關於"
@@ -817,9 +826,9 @@ object Msg {
         const val ABOUT_CLOSE = "關閉"
     }
 
-    /** 功能: 出發前檢查 (出發前檢查畫面). */
+    /** 功能: 狀態檢查 (狀態檢查畫面). */
     object Preflight {
-        const val TITLE = "出發前檢查"
+        const val TITLE = "狀態檢查"
 
         /** 項目. */
         const val ITEM_FILE_ACCESS = "檔案存取"
@@ -844,6 +853,7 @@ object Msg {
         const val BTN_UNRESTRICT = "解除"
         const val BTN_TURN_ON = "開啟"
         const val BTN_CHECK_UPDATE = "檢查更新"
+        const val BTN_CANCEL_UPDATE = "取消"
 
         /** 必要項目已完成. */
         const val REQUIRED_DONE = "錄製必要的項目都已完成。"

@@ -174,14 +174,15 @@ class RudyMapView(
 
     /**
      * 以動畫把 [points] 的外接矩形放進畫面上的 [area], 四周各留 48 dp, 縮放不大於 17 (PIS §5.15).
-     * [area] 為 null 時為整個檢視. 角度不變. 檢視的大小確定之前呼叫時, 於確定後移動.
+     * [area] 為 null 時為整個檢視. [endRoom] 為最後一點的右側另須留出的像素. 角度不變. 檢視的大小確定之前呼叫時, 於確定後移動.
      */
     fun fitTo(
         points: List<LatLong>,
         area: Rectangle? = null,
+        endRoom: Double = 0.0,
     ) {
         if (width == 0 || height == 0) {
-            onSized = { fitTo(points, area) }
+            onSized = { fitTo(points, area, endRoom) }
             return
         }
         val fitted =
@@ -190,6 +191,7 @@ class RudyMapView(
                 area = area ?: Rectangle(0.0, 0.0, width.toDouble(), height.toDouble()),
                 margin = FIT_MARGIN_DP * resources.displayMetrics.density.toDouble(),
                 maxZoom = FIT_MAX_ZOOM,
+                endRoom = endRoom,
             ) ?: return
         val limited = fitted.copy(zoom = limitZoom(fitted.zoom))
         animateTo(limited, limited.center)

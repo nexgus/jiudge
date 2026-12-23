@@ -201,7 +201,8 @@ fun FailureDialog(
  * @param onConfirm 收到 [NameInput.normalize] 後的名稱.
  * @param neutralLabel 第三個按鍵, 例如結束錄製的不儲存.
  * @param confirmEnabled 名稱以外停用確認鍵的條件.
- * @param isError 送出後發現錯誤而重新顯示時傳 true, [initialName] 傳使用者原本的輸入.
+ * @param isError 因名稱重複而重新顯示時傳 true, [initialName] 傳使用者原本的輸入. 說明顯示於名稱欄下方,
+ *   因為限時訊息會被對話框與鍵盤遮住. 使用者修改名稱後即消失.
  */
 @Composable
 fun NameDialog(
@@ -226,6 +227,7 @@ fun NameDialog(
     val focusRequester = remember { FocusRequester() }
     val name = NameInput.normalize(value.text)
     val canConfirm = confirmEnabled && name.isNotEmpty()
+    val showsError = isError && value.text == initialName
     JiudgeDialog(
         onDismissRequest = onDismiss,
         title = title,
@@ -254,7 +256,8 @@ fun NameDialog(
             },
             label = { Text(fieldLabel) },
             singleLine = true,
-            isError = isError,
+            isError = showsError,
+            supportingText = if (showsError) ({ Text(Messages.Common.NAME_TAKEN) }) else null,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (canConfirm) onConfirm(name) }),
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
@@ -289,7 +292,7 @@ private fun DangerConfirmDialogPreview() {
     JiudgeTheme {
         DangerConfirmDialog(
             title = "刪除",
-            message = "確定要刪除『大屯山』嗎？刪除後無法復原。",
+            message = "確定要刪除「大屯山」嗎？刪除後無法復原。",
             confirmLabel = "刪除",
             dismissLabel = Messages.Common.CANCEL,
             onConfirm = {},

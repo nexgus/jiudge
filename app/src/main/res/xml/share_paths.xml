@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-files-path name="share" path="share/" />
+    <!-- 專屬空間取不到外部儲存空間時的位置. -->
+    <files-path name="share_internal" path="external/share/" />
+    <external-path name="exports" path="Documents/Jiudge/exports/" />
+</paths>

@@ -47,12 +47,15 @@ class MapUpdateModelTest {
     }
 
     @Test
-    fun runningOrReadyShowsOnlyMessage() {
+    fun runningShowsProgressAndReadyCanBeApplied() {
         val checked = CheckState.Checked(listOf(item("basemap", ItemStatus.NEWER, 100)))
-        val running = mapUpdateModel("v", JobState.Running("basemap", Phase.DOWNLOADING, 1, 1, 1), true, checked, 0, taipei)
-        assertEquals(MapUpdateModel(running.version, message = Messages.MapUpdate.IN_PROGRESS), running)
+        val running = mapUpdateModel("v", JobState.Running("basemap", Phase.DOWNLOADING, 42, 1, 1), true, checked, 0, taipei)
+        assertEquals(MapUpdateModel(running.version, message = "正在下載底圖（42%）", percent = 42), running)
+        val installing = mapUpdateModel("v", JobState.Running("basemap", Phase.INSTALLING, 10, 1, 1), false, checked, 0, taipei)
+        assertEquals("正在下載底圖（100%）", installing.message)
+        assertEquals(100, installing.percent)
         val ready = mapUpdateModel("v", JobState.ReadyToApply, true, checked, 0, taipei)
-        assertEquals(MapUpdateModel(ready.version, message = Messages.MapUpdate.READY), ready)
+        assertEquals(MapUpdateModel(ready.version, message = Messages.MapUpdate.READY, canApply = true), ready)
     }
 
     @Test

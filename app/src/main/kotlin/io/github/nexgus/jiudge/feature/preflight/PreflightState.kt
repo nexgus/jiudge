@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 出發前檢查畫面的狀態持有者 (PIS §1.1, §6.1).
+ * 狀態檢查畫面的狀態持有者 (PIS §1.1, §6.1).
  *
  * [scope] 須在主執行緒執行, 且比畫面長, 使畫面關閉時進行中的權限要求不被取消.
  */

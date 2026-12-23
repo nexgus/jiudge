@@ -653,7 +653,6 @@ internal class MapLogic(
     fun savePlan(name: String) {
         val e = ui.edit ?: return
         if (s.isDuplicateName(name, e.originalId)) {
-            mock.showMessage(Msg.Common.duplicateName)
             ui = ui.copy(dialog = MapDialog.PlanSave(error = true, name = name))
             return
         }
@@ -804,7 +803,6 @@ internal class MapLogic(
 
     fun saveRecording(name: String) {
         if (s.isDuplicateName(name, s.continuingPathId)) {
-            mock.showMessage(Msg.Common.duplicateName)
             ui = ui.copy(dialog = MapDialog.EndRecording(error = true, name = name))
             return
         }
@@ -1034,7 +1032,6 @@ internal class MapLogic(
         name: String,
     ) {
         if (s.isDuplicateName(name)) {
-            mock.showMessage(Msg.Common.duplicateName)
             ui = ui.copy(dialog = MapDialog.ImportName(sample, error = true, name = name))
             return
         }

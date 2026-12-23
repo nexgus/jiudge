@@ -100,6 +100,35 @@ class MapUpdateStateTest {
         assertTrue(source.calls.isEmpty())
     }
 
+    private fun openWhileRunning() {
+        source.update.value = JobState.Running("dem", Phase.DOWNLOADING, 1, 1, 1)
+        state.open()
+    }
+
+    /** 更新中開啟的對話框沒有進行檢查, 不關閉時會一直顯示檢查中. */
+    @Test
+    fun dialogClosesWhenUpdateEndsWithoutNewVersion() {
+        openWhileRunning()
+        state.cancel()
+        source.update.value = JobState.Idle
+        assertFalse(state.isOpen.value)
+        openWhileRunning()
+        source.update.value = JobState.Failed("dem", ErrorCode.NET_INTERRUPTED, null)
+        assertFalse(state.isOpen.value)
+        assertEquals(listOf("cancel"), source.calls)
+    }
+
+    @Test
+    fun dialogStaysWhenUpdateFinishesAndClosesOnApply() {
+        openWhileRunning()
+        finishUpdate()
+        assertTrue(state.isOpen.value)
+        assertTrue(state.isReady.value)
+        state.apply()
+        assertFalse(state.isOpen.value)
+        assertEquals(listOf(Messages.MapUpdate.APPLIED), messages)
+    }
+
     @Test
     fun resultIsKeptForPreflightAfterClosing() {
         state.open()

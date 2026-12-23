@@ -67,7 +67,14 @@ internal class MapDataCatalog(
             // 位置與先前版本相同, 使讀取者不必區分新舊的資料夾.
             MapDataItem(
                 MapDataManifest.ROUTING,
-                listOf(segment("E120_N20.rd5"), segment("E120_N25.rd5"), lookups()),
+                // 東經 115 至 120 度的兩個檔案涵蓋澎湖, 金門與馬祖.
+                listOf(
+                    segment("E120_N20.rd5"),
+                    segment("E120_N25.rd5"),
+                    segment("E115_N20.rd5"),
+                    segment("E115_N25.rd5"),
+                    lookups(),
+                ),
             ),
         )
 

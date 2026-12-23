@@ -42,6 +42,9 @@ internal class MapUpdateChecker(
         installed: ManifestItem?,
         remote: List<Pair<String, Long?>>,
     ): ItemStatus {
+        val sources = installed?.sources.orEmpty().map { it.name }
+        // 先前的版本安裝的項目可能缺少後來新增的檔案.
+        if (sources.isNotEmpty() && remote.any { (name, _) -> name !in sources }) return ItemStatus.NEWER
         val pairs = remote.map { (name, time) -> installed?.sources?.firstOrNull { it.name == name }?.lastModified to time }
         return when {
             pairs.any { (local, site) -> local != null && site != null && site > local } -> ItemStatus.NEWER

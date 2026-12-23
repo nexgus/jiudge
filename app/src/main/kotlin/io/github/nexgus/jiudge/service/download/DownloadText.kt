@@ -14,6 +14,12 @@ fun mapDataItemName(id: String): String =
         else -> error("unknown map data item $id")
     }
 
+/** 只顯示 "正在下載" 之處的百分比. 安裝中沒有另外的文字, 維持 100%. */
+val JobState.Running.shownPercent: Int get() = if (phase == Phase.INSTALLING) 100 else percent
+
+/** 通知, 狀態檢查畫面與地圖更新對話框顯示的進度. */
+fun downloadProgressText(job: JobState.Running): String = Messages.Download.downloading(mapDataItemName(job.item), "${job.shownPercent}%")
+
 /** 下載失敗的訊息中 {原因} 的文字 (PIS 表 6-3). */
 fun downloadFailureReason(
     error: ErrorCode,
