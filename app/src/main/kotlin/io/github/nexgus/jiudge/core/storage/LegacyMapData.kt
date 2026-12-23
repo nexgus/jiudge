@@ -30,7 +30,7 @@ internal object LegacyMapData {
     /** 兩個資料夾不再被任何清單引用時刪除. */
     private val DIRS = listOf(MAP_DIR, BROUTER_DIR)
 
-    /** 不再使用的檔案. 設定檔改放 `routing-profiles/`, 地點索引於 `places/` 重建. */
+    /** 不再使用的檔案. 設定檔改放 `routing-profiles/`, 地點索引於 `places/` 重建, 圖磚快取改放內部的快取資料夾. */
     private val LEFTOVERS =
         listOf(
             "brouter/profiles2/hiking-mountain.brf",
@@ -38,6 +38,7 @@ internal object LegacyMapData {
             "map/places.index",
             "map/peaks.index",
             ".staging",
+            "../cache/rudymap",
         )
 
     /** 沒有地圖資料清單時, 以先前版本的檔案寫成清單, 之後刪除版本紀錄. 清單寫入失敗時拋出, 版本紀錄保留. */
@@ -48,6 +49,13 @@ internal object LegacyMapData {
             MapDataManifest.replaceCurrent(Manifest(items))
         }
         File(app, VERSIONS_FILE).delete()
+    }
+
+    /** 四項地圖資料皆可使用, 且至少一項為先前版本所下載. */
+    fun isComplete(): Boolean {
+        val items = MapDataManifest.read(AppPaths.manifest)?.items.orEmpty()
+        return items.any { it.dir in listOf(MAP_DIR, DEM_DIR, BROUTER_DIR) } &&
+            MapDataManifest.missingItems(MapDataHealth).isEmpty()
     }
 
     fun deleteLeftovers(app: File) = LEFTOVERS.forEach { File(app, it).deleteRecursively() }

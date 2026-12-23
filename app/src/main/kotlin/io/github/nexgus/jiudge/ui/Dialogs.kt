@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -106,21 +107,28 @@ fun JiudgeDialog(
         dismissButton = dismissButtons,
         icon = icon,
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (title != null) {
-                    // 有圖示時標題置中, 同 M3 的排列.
-                    Text(
-                        text = title,
-                        style = Jiudge.textStyles.dialogTitle,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = if (icon != null) TextAlign.Center else TextAlign.Start,
-                        modifier =
-                            (if (icon != null) Modifier.fillMaxWidth() else Modifier)
-                                .semantics { heading() },
-                    )
-                    if (content != null) Spacer(Modifier.height(16.dp))
+            val scroll = rememberScrollState()
+            Column {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+                    if (title != null) {
+                        // 有圖示時標題置中, 同 M3 的排列.
+                        Text(
+                            text = title,
+                            style = Jiudge.textStyles.dialogTitle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = if (icon != null) TextAlign.Center else TextAlign.Start,
+                            modifier =
+                                (if (icon != null) Modifier.fillMaxWidth() else Modifier)
+                                    .semantics { heading() },
+                        )
+                        if (content != null) Spacer(Modifier.height(16.dp))
+                    }
+                    content?.invoke(this)
                 }
-                content?.invoke(this)
+                // 表示內容未完全顯示.
+                if (scroll.canScrollForward || scroll.canScrollBackward) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
             }
         },
     )

@@ -122,7 +122,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
 <body>
 
 <h1>Jiudge App 重寫計劃書</h1>
-<p class="meta">最後更新: 2026-12-23. 依據: MRS v0.5, PES v0.17, UX 規格書 v0.16, ARCH v0.14, PIS v0.13.</p>
+<p class="meta">最後更新: 2026-12-23. 依據: MRS v0.5, PES v0.17, UX 規格書 v0.16, ARCH v0.14, PIS v0.14.</p>
 <details open class="toc-block"><summary>目錄</summary><nav><ul class="toc-list">
   <li id="toc-1" class="toc-d1"><a href="#sec-1">1. 目的</a></li>
   <li id="toc-2" class="toc-d1"><a href="#sec-2">2. 定義</a></li>
@@ -382,12 +382,12 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
 <ol>
   <li>以 <code>adb shell dumpsys package io.github.nexgus.jiudge</code> 記下已安裝的版本.</li>
   <li>以 <code>adb pull</code> 把手機的 <code>Documents/Jiudge</code> 複製到 <code>temp/archive/phone-backup/</code>, 並比對檔案的數量與大小.</li>
-  <li>請使用者在舊版開始一段錄製, 移動至少 50 m, 不儲存. 這段錄製用於確認錄製暫存檔的轉換.</li>
   <li>以 <code>./install.sh</code> 覆蓋安裝. 系統因簽署不同而拒絕時, 停止安裝並告知使用者, 不解除安裝舊版.</li>
   <li>開啟 Jiudge. 不出現下載畫面, 直接顯示地圖, 即表示地圖資料的轉換成功.</li>
-  <li>確認 <code>Documents/Jiudge/paths</code> 的路線檔案與備份相同, 並確認錄製暫存檔已移到專屬空間.</li>
+  <li>確認 <code>Documents/Jiudge/paths</code> 的路線檔案與備份相同, 並比對內容.</li>
+  <li>結束 Jiudge, 把自製的舊版格式錄製暫存檔放入 <code>Documents/Jiudge/paths</code>, 重新開啟 Jiudge. 專屬空間出現內容相同的錄製暫存檔, 且舊檔已刪除, 即表示轉換成功. 確認後刪除測試用的錄製暫存檔.</li>
 </ol>
-<p>階段 3 安裝後, 檔案管理畫面須列出備份中的全部路線. 階段 4 安裝後, 須出現 "未儲存的錄製" 對話框, 其內容為第 3 步的錄製.</p>
+<p>階段 3 安裝後, 檔案管理畫面須列出備份中的全部路線. 階段 4 安裝後, 須出現 "未儲存的錄製" 對話框, 其內容為以第 6 步的方法重新放入的錄製.</p>
 <p class="back-to-toc"><a href="#toc-6-3">回到目錄</a></p>
 
 <h3 id="sec-6-4">6.4 各階段的手機測試</h3>

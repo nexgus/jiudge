@@ -1,6 +1,8 @@
 package io.github.nexgus.jiudge.app
 
 import io.github.nexgus.jiudge.core.storage.AppPaths
+import io.github.nexgus.jiudge.core.storage.AppSettings
+import io.github.nexgus.jiudge.core.storage.FakePreferences
 import io.github.nexgus.jiudge.core.storage.ManifestFile
 import io.github.nexgus.jiudge.core.storage.ManifestItem
 import io.github.nexgus.jiudge.core.storage.MapDataManifest
@@ -20,11 +22,13 @@ class LaunchCoordinatorTest {
     val folder = TemporaryFolder()
 
     private val navigator = ScreenNavigator()
+    private val settings = AppSettings(FakePreferences(mapOf("preflight_auto_shown" to true)))
     private var conversions = 0
 
     private val launch =
         LaunchCoordinator(
             navigator = navigator,
+            settings = settings,
             convertLegacyRecording = {
                 conversions++
                 true
@@ -60,6 +64,19 @@ class LaunchCoordinatorTest {
             MapDataManifest.ITEMS.forEach { MapDataManifest.commitItem(install(it, 1)) }
             launch.start()
             assertEquals(Screen.Map, navigator.current)
+        }
+
+    @Test
+    fun `the preflight check opens once when the first download finished without the download screen`() =
+        runBlocking {
+            settings.preflightAutoShown = false
+            launch.start()
+            assertFalse(settings.preflightAutoShown)
+            MapDataManifest.ITEMS.forEach { MapDataManifest.commitItem(install(it, 1)) }
+            launch.start()
+            assertEquals(listOf(Screen.Map, Screen.Preflight), navigator.stack.value)
+            launch.start()
+            assertEquals(listOf<Screen>(Screen.Map), navigator.stack.value)
         }
 
     @Test

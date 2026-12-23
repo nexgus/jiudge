@@ -165,6 +165,7 @@ class LegacyMapDataTest {
         assertFalse(app.has("map/places.index"))
         assertFalse(app.has("map/peaks.index"))
         assertFalse(app.has(".staging"))
+        assertFalse(app.has("../cache/rudymap"))
     }
 
     private fun updated(id: String) = ManifestItem(id, "mapdata/$id-200", listOf(ManifestFile("x", 1)), emptyList())

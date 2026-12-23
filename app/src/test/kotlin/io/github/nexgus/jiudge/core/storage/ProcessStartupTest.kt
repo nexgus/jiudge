@@ -69,6 +69,15 @@ class ProcessStartupTest {
         assertEquals(emptyList<String>(), MapDataManifest.missingItems(MapDataHealth))
         assertEquals(VideoResult.Failed(ErrorCode.INTERRUPTED), AppSettings(prefs).videoResult)
         assertTrue(AppSettings(prefs).showSlope)
+        assertTrue(AppSettings(prefs).preflightAutoShown)
+    }
+
+    @Test
+    fun `the preflight check still opens after a download that was not finished in the previous version`() {
+        LegacyFixture.installAll(dirs.app)
+        File(dirs.app, "brouter").deleteRecursively()
+        work().run()
+        assertFalse(AppSettings(prefs).preflightAutoShown)
     }
 
     @Test

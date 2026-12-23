@@ -1,5 +1,6 @@
 package io.github.nexgus.jiudge.app
 
+import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.MapDataHealth
 import io.github.nexgus.jiudge.core.storage.MapDataManifest
@@ -15,11 +16,16 @@ import kotlinx.coroutines.withContext
  */
 class LaunchCoordinator(
     private val navigator: ScreenNavigator,
+    private val settings: AppSettings,
     private val convertLegacyRecording: suspend () -> Boolean,
     private val awaitStartup: suspend () -> Unit = { ProcessStartup.await() },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    /** 套用待套用的地圖資料, 再依四項地圖資料是否齊全顯示下載畫面或地圖畫面. */
+    /**
+     * 套用待套用的地圖資料, 再依四項地圖資料是否齊全顯示下載畫面或地圖畫面.
+     *
+     * 首次下載於下載畫面已關閉後才完成時, 在此開啟出發前檢查畫面.
+     */
     suspend fun start() {
         awaitStartup()
         val missing =
@@ -31,7 +37,13 @@ class LaunchCoordinator(
                 }
                 MapDataManifest.missingItems(MapDataHealth)
             }
-        navigator.reset(if (missing.isEmpty()) Screen.Map else Screen.Download)
+        if (missing.isNotEmpty()) {
+            navigator.reset(Screen.Download)
+            return
+        }
+        val showPreflight = !settings.preflightAutoShown
+        if (showPreflight) settings.preflightAutoShown = true
+        navigator.downloadCompleted(showPreflight)
     }
 
     /**

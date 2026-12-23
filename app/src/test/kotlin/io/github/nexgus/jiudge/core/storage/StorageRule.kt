@@ -109,6 +109,7 @@ object LegacyFixture {
         app.put("map/peaks.index")
         app.put(".staging/basemap.zip.part")
         app.put(".staging/dem.tmp/N24E121.hgt")
+        app.put("../cache/rudymap/14/tile")
     }
 
     fun header(
