@@ -12,7 +12,9 @@ internal object StartupCleanup {
         deleteFiles(JiudgeDirs.pathsIn(jiudge)) {
             SafeWrite.isTempName(it) || it.endsWith(LEGACY_TEMP_SUFFIX) || it.endsWith(".migrating")
         }
-        deleteFiles(JiudgeDirs.exportsIn(jiudge), SafeWrite::isTempName)
+        for (dir in listOf(JiudgeDirs.plansIn(jiudge), JiudgeDirs.tracksIn(jiudge), JiudgeDirs.exportsIn(jiudge))) {
+            deleteFiles(dir, SafeWrite::isTempName)
+        }
         for (dir in children(JiudgeDirs.photosIn(jiudge))) deleteFiles(dir, SafeWrite::isTempName)
     }
 

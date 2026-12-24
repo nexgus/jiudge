@@ -137,9 +137,9 @@ class CoordinateFormatTest {
     }
 
     @Test
-    fun `WGS84 input outside the coverage is still read`() {
-        val readings = CoordinateFormat.parse("0 0", coverage)
-        assertEquals(listOf(LatLong(0.0, 0.0)), readings.map { it.point })
+    fun `WGS84 input outside the coverage has no reading`() {
+        assertTrue(CoordinateFormat.parse("0 0", coverage).isEmpty())
+        assertTrue(CoordinateFormat.parse("35.36, 138.73", coverage).isEmpty())
     }
 
     @Test

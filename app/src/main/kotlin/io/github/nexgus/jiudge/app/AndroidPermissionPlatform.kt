@@ -1,7 +1,6 @@
 package io.github.nexgus.jiudge.app
 
 import android.annotation.SuppressLint
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -82,19 +81,10 @@ class AndroidPermissionPlatform(
 
     private fun packageUri(): Uri = Uri.fromParts("package", activity.packageName, null)
 
-    /** 依序嘗試開啟 [intents], 開啟成功即等待使用者返回. 全部無法開啟時立即返回. */
-    private suspend fun openAndAwaitReturn(vararg intents: Intent) {
-        for (intent in intents) {
-            val signal = CompletableDeferred<Unit>()
-            returned = signal
-            try {
-                activity.startActivity(intent)
-            } catch (_: ActivityNotFoundException) {
-                returned = null
-                continue
-            }
-            signal.await()
-            return
-        }
+    /** 開啟設定頁並等待使用者返回. 無法開啟時立即返回. */
+    private suspend fun openAndAwaitReturn(vararg pages: Intent) {
+        val signal = CompletableDeferred<Unit>()
+        returned = signal
+        if (activity.openSettings(*pages)) signal.await() else returned = null
     }
 }

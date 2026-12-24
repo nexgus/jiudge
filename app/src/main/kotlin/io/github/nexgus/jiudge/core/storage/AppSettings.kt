@@ -147,7 +147,7 @@ class AppSettings internal constructor(
             count to reason
         }
 
-    /** 製作中的錄製軌跡的檔名. 沒有製作中的影片時為空字串. */
+    /** 製作中的錄製軌跡的指稱. 沒有製作中的影片時為空字串. */
     val videoActive: String get() = string(KEY_VIDEO_ACTIVE).orEmpty()
 
     /** 尚未告知的影片製作結果. 沒有時為 null. */

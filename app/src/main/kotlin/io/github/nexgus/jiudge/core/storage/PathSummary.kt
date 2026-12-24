@@ -3,7 +3,7 @@ package io.github.nexgus.jiudge.core.storage
 /**
  * 檔案管理畫面上一個路線檔案的摘要 (PIS §2.9).
  *
- * @property file 路線子資料夾中的檔名.
+ * @property file 指稱檔案的路徑, 形式見 PathStore.
  * @property activityAt 活動日期. 錄製軌跡為第一點的時刻, 規劃路線為 [createdAt].
  */
 data class PathSummary(

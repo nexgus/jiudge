@@ -44,12 +44,8 @@ internal fun PlanInfoBar(
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Metric(Messages.Planning.TOTAL_DISTANCE, distanceText(totals.distanceM))
-            if (mode == PlanMode.EDITING) {
-                Metric(Messages.Planning.TOTAL_ASCENT, metersText(totals.ascentM))
-            } else {
-                Metric(Messages.Planning.ASCENT, metersText(totals.ascentM))
-                Metric(Messages.Planning.DESCENT, metersText(totals.descentM))
-            }
+            Metric(Messages.Planning.ASCENT, metersText(totals.ascentM))
+            if (mode == PlanMode.MEASURE) Metric(Messages.Planning.DESCENT, metersText(totals.descentM))
         }
     }
 }

@@ -17,6 +17,8 @@ class JiudgeDirsTest {
 
     @Test
     fun `reading the locations does not create the folders`() {
+        assertEquals(File(dirs.jiudge, "plans"), JiudgeDirs.plans())
+        assertEquals(File(dirs.jiudge, "tracks"), JiudgeDirs.tracks())
         assertEquals(File(dirs.jiudge, "paths"), JiudgeDirs.paths())
         assertEquals(File(dirs.jiudge, "photos"), JiudgeDirs.photos())
         assertEquals(File(dirs.jiudge, "exports"), JiudgeDirs.exports())

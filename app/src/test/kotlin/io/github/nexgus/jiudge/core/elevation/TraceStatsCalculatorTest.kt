@@ -176,6 +176,42 @@ class TraceStatsCalculatorTest {
     }
 
     @Test
+    fun `time covers only the points between the first and the last time of each part`() {
+        // 第一部分只有 50 m 至 130 m 有時刻, 其後的 end 不採用. 第二部分沒有時刻. 第三部分的起點沒有時刻.
+        val stats =
+            track(
+                parts = listOf(north(0, 50, 90, 130, 180), north(500, 560), north(600, 620, 680)),
+                seconds = listOf(listOf(null, 0, null, 80, null), listOf(null, null), listOf(null, 1000, 1030)),
+                ends = listOf(500, 800, 1040),
+            )
+        val time = stats.time!!
+
+        assertEquals(320.0, stats.distanceM, 0.01)
+        assertEquals(0L to 1_040_000L, time.startedAt to time.endedAt)
+        assertEquals(120_000L, time.totalMs)
+        assertEquals(110_000L, time.movingMs)
+        assertEquals(140.0 / 120, time.avgMps!!, 1e-4)
+        assertEquals(140.0 / 110, time.movingAvgMps!!, 1e-4)
+        assertEquals(2.0, time.maxMps!!, 1e-4)
+        assertEquals(
+            listOf(null, null, 10L, 40L, 70L, null, null) + listOf(null, null, null) + listOf(null, 85L, 100L, 110L),
+            stats.profile.samples.map { sample -> sample.elapsedMs?.let { Math.round(it / 1000.0) } },
+        )
+        assertEquals(
+            listOf(listOf(50L to 0L, 90L to 40L, 130L to 80L), emptyList(), listOf(260L to 80L, 320L to 110L)),
+            stats.profile.recorded.map { part -> part.map { Math.round(it.distanceM) to Math.round(it.elapsedMs / 1000.0) } },
+        )
+    }
+
+    @Test
+    fun `a line without any time has no time statistics`() {
+        val stats = track(listOf(north(0, 60), north(60, 90)), List(2) { listOf(null, null) }, listOf(100, null))
+
+        assertEquals(plan(terrain(0 to 100, 1000 to 1100), north(0, 60), north(60, 90)), stats)
+        assertNull(stats.time)
+    }
+
+    @Test
     fun `content that cannot be calculated is reported as such`() {
         val error = assertThrows(JiudgeException::class.java) { track(listOf(north(0, 60)), listOf(listOf(0)), listOf(null)) }
 
@@ -189,12 +225,12 @@ class TraceStatsCalculatorTest {
 
     private fun track(
         parts: List<List<LatLong>>,
-        seconds: List<List<Int>>,
+        seconds: List<List<Int?>>,
         ends: List<Int?>,
     ): TraceStats =
         TraceStatsCalculator.compute(
             parts,
-            seconds.map { part -> part.map { it * 1000L } },
+            seconds.map { part -> part.map { it?.times(1000L) } },
             ends.map { it?.times(1000L) },
             terrain(0 to 100, 1000 to 1100),
         )

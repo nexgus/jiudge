@@ -23,7 +23,7 @@ class PathSummaryCacheTest {
     @Test
     fun `a missing, broken or newer cache is empty`() {
         assertEquals(emptyMap<String, Summary>(), PathSummaryCache.load())
-        for (text in listOf("{", "", "[]", """{"v":1}""", """{"v":2,"entries":{"a":{"size":1,"mtime":1,"readable":false}}}""")) {
+        for (text in listOf("{", "", "[]", """{"v":1}""", """{"v":3,"entries":{"a":{"size":1,"mtime":1,"readable":false}}}""")) {
             dirs.app.put("state/path_summaries.json", text)
             assertEquals(text, emptyMap<String, Summary>(), PathSummaryCache.load())
         }

@@ -79,18 +79,6 @@ object GeoMath {
         return interpolate(line[end - 1], line[end], fraction)
     }
 
-    /** 線段 [a] [b] 上距 [p] 最近的點; [LineProjection.alongM] 為自 [a] 起的距離. */
-    fun nearestOnSegment(
-        p: LatLong,
-        a: LatLong,
-        b: LatLong,
-    ): LineProjection {
-        val frame = LocalFrame(p)
-        val t = segmentFraction(0.0, 0.0, frame.x(a), frame.y(a), frame.x(b), frame.y(b))
-        val point = interpolate(a, b, t)
-        return LineProjection(0, t, point, distance(p, point), t * distance(a, b))
-    }
-
     /**
      * [line] 上距 [p] 最近的點, 只在沿線距離 [fromM] 至 [toM] 的範圍內搜尋; 同樣近時取沿線較前者.
      * 折線為空或範圍內沒有任何部分時為 null.

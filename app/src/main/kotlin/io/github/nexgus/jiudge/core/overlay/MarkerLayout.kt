@@ -94,7 +94,7 @@ internal class ItemMarks(
 )
 
 /**
- * 標記的版面 (PIS §5.10). 座標為 [ScreenFrame] 旋轉與縮放後, 平移之前的像素, 平移地圖時不須重新計算.
+ * 標記的版面 (PIS §5.9). 座標為 [ScreenFrame] 旋轉與縮放後, 平移之前的像素, 平移地圖時不須重新計算.
  *
  * @property occupied 全部標記佔用的範圍. 與其重疊的方向箭頭不畫.
  */
@@ -124,8 +124,6 @@ internal class MarkerLayout(
             hasLength: Boolean,
             density: Double,
         ): List<FlagMark> {
-            // 終點即錄製中的錄製軌跡的起點, 朝左而與其起點旗錯開.
-            if (kind == PathStyleKind.GUIDANCE) return listOf(FlagMark(end.x, end.y, isEnd = true, facing = -1))
             val first = FlagMark(start.x, start.y, isEnd = false, facing = 1)
             if (!hasLength || kind == PathStyleKind.RECORDING) return listOf(first)
             val last = FlagMark(end.x, end.y, isEnd = true, facing = 1)

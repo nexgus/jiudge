@@ -25,7 +25,7 @@ private const val RECHECK_MS = 500L
 private const val UNREADABLE_CHECKS = 20
 
 /**
- * 錄製期間監看手機的相簿, 把相機 App 拍攝的照片加入本次錄製 (PIS §5.5).
+ * 錄製期間監看手機的相簿, 把相機 App 拍攝的照片加入本次錄製 (PIS §5.4).
  *
  * 照片剛存入相簿時檔案可能尚未寫完, 因此檔案的大小連續兩次檢查皆相同才處理.
  *

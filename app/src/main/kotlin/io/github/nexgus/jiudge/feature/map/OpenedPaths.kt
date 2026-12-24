@@ -52,15 +52,12 @@ data class OpenedPath(
  * 已開啟的路線與其疊放順序 (PES §6.2, PIS §2.8). 只在負責畫面的執行緒上呼叫, 讀寫檔案在 [io] 進行.
  *
  * [restore] 完成之前不寫入清單, 使沒有檔案存取權時不遺失先前的清單.
- *
- * @param onLeft 路線被關閉或刪除後呼叫.
  */
 class OpenedPaths(
     private val scope: CoroutineScope,
     private val store: PathStore,
     private val hasFileAccess: () -> Boolean,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val onLeft: (OpenedPath) -> Unit = {},
 ) {
     /**
      * 接續錄製的原檔移出之前的內容.
@@ -80,7 +77,7 @@ class OpenedPaths(
     /** 由下層到上層. */
     val paths: StateFlow<List<OpenedPath>> = _paths.asStateFlow()
 
-    /** 使用者開啟的路線的檔名, 包括已開啟而再次點選者. 地圖須框住它並顯示路線卡. */
+    /** 使用者開啟的路線的檔案, 包括已開啟而再次點選者. 地圖須框住它並顯示路線卡. */
     val shown: SharedFlow<String> = _shown.asSharedFlow()
 
     // 依呼叫的順序讀取與加入.
@@ -98,7 +95,8 @@ class OpenedPaths(
 
     private suspend fun restoreLocked() {
         if (isRestored || !hasFileAccess()) return
-        val files = withContext(io) { readList() }
+        val stored = withContext(io) { readList() }
+        val files = withContext(io) { stored.map { store.referenceOf(it) }.distinct() }
         val opened =
             files.mapNotNull { file ->
                 try {
@@ -110,7 +108,7 @@ class OpenedPaths(
             }
         isRestored = true
         _paths.value = opened.filter { it.file != takenOut }
-        if (_paths.value.size < files.size) persist()
+        if (_paths.value.map { it.file } != stored) persist()
     }
 
     /**
@@ -128,9 +126,9 @@ class OpenedPaths(
         _shown.tryEmit(file)
     }
 
-    fun close(file: String) = leave { it.file == file }
+    fun close(file: String) = update { it.filterNot { path -> path.file == file } }
 
-    fun closeAll() = leave { true }
+    fun closeAll() = update { emptyList() }
 
     /** [file] 已被刪除. */
     fun deleted(file: String) = close(file)
@@ -143,6 +141,18 @@ class OpenedPaths(
 
     /** 重新讀取 [file], 供內容改變後使用. */
     suspend fun reload(file: String) = refresh(file, file)
+
+    /**
+     * 移出檔案已不在原處的路線, 例如使用者以檔案管理程式刪除, 或搬到另一個子資料夾. 尚未恢復時沒有作用, 因為恢復時
+     * 同樣略過這些檔案.
+     */
+    suspend fun dropMissing() =
+        reading.withLock {
+            if (!isRestored || !hasFileAccess()) return@withLock
+            val files = _paths.value.map { it.file }
+            val missing = withContext(io) { files.filterNot(store::exists) }
+            update { it.filterNot { path -> path.file in missing } }
+        }
 
     /** [file] 開始接續錄製, 錄製期間自清單移出 (PIS §2.8). */
     fun takeOut(file: String) {
@@ -184,15 +194,30 @@ class OpenedPaths(
             _paths.value.map { if (it.file == file && it.passCount > 1) it.copy(topPass = it.topPass % it.passCount + 1) else it }
     }
 
-    /** 讀取途中被關閉的路線不再加入. 無法讀取者移除. */
+    /** 讀取途中被關閉的路線不再加入. 檔案已不存在者移除, 其他原因而無法讀取者維持原本的內容. */
     private suspend fun refresh(
         old: String,
         new: String,
     ) = reading.withLock {
         restoreLocked()
         if (_paths.value.none { it.file == old }) return@withLock
-        val opened = readOrNull(new)
-        update { paths -> paths.mapNotNull { if (it.file == old) opened?.continuing(it) else it } }
+        var isMissing = false
+        val opened =
+            try {
+                read(new)
+            } catch (e: JiudgeException) {
+                isMissing = e.code == ErrorCode.NOT_FOUND
+                null
+            }
+        update { paths ->
+            paths.mapNotNull {
+                when {
+                    it.file != old -> it
+                    isMissing -> null
+                    else -> opened?.continuing(it) ?: it.copy(file = new)
+                }
+            }
+        }
     }
 
     /** 為重新讀取 [previous] 的結果, 沿用不寫入檔案的部分. */
@@ -213,12 +238,6 @@ class OpenedPaths(
             val parts = path.parts()
             OpenedPath(id, file, path, parts, parts.sumOf(GeoMath::length), countPasses(parts))
         }
-    }
-
-    private fun leave(isLeaving: (OpenedPath) -> Boolean) {
-        val leaving = _paths.value.filter(isLeaving)
-        update { it.filterNot(isLeaving) }
-        leaving.forEach(onLeft)
     }
 
     private fun update(change: (List<OpenedPath>) -> List<OpenedPath>) {

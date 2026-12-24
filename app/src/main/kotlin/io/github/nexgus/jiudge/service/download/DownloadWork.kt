@@ -58,7 +58,7 @@ internal class DownloadWork(
         try {
             DownloadStatus.setCheck(check())
         } catch (e: CancellationException) {
-            DownloadStatus.setCheck(CheckState.Idle)
+            DownloadStatus.setCheck(if (e.isTimeLimit()) CheckState.Failed(ErrorCode.NET_INTERRUPTED) else CheckState.Idle)
             throw e
         }
     }
@@ -93,13 +93,15 @@ internal class DownloadWork(
             }
             publish(finished)
         } catch (e: CancellationException) {
-            val timedOut = generateSequence<Throwable>(e) { it.cause }.any { it is TimeLimitException }
-            publish(if (timedOut) JobState.Failed(current, ErrorCode.NET_INTERRUPTED, null) else JobState.Idle)
+            publish(if (e.isTimeLimit()) JobState.Failed(current, ErrorCode.NET_INTERRUPTED, null) else JobState.Idle)
             throw e
         } catch (e: JiudgeException) {
             publish(JobState.Failed(current, e.code, e.httpStatus))
         }
     }
+
+    private fun CancellationException.isTimeLimit(): Boolean =
+        generateSequence<Throwable>(this) { it.cause }.any { it is TimeLimitException }
 
     private fun percent(progress: InstallProgress): Int =
         if (progress.total <= 0) 0 else (progress.done * 100 / progress.total).toInt().coerceIn(0, 100)

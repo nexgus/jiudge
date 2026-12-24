@@ -142,6 +142,20 @@ private fun SearchField(
         textStyle = Jiudge.textStyles.body,
         placeholder = { Text(Messages.Search.FIELD_HINT, style = Jiudge.textStyles.body) },
         leadingIcon = { JiudgeIcon(JiudgeIcons.SEARCH, contentDescription = null) },
+        trailingIcon =
+            if (value.text.isEmpty()) {
+                null
+            } else {
+                {
+                    IconButton(
+                        onClick = {
+                            onValueChange(TextFieldValue())
+                            // 鍵盤可能已由搜尋鍵收起.
+                            keyboard?.show()
+                        },
+                    ) { JiudgeIcon(JiudgeIcons.CLOSE, contentDescription = Messages.Accessibility.CLEAR) }
+                }
+            },
         singleLine = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         // 結果隨輸入更新, 搜尋鍵只收起鍵盤.

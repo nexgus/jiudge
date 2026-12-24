@@ -146,47 +146,34 @@ class GpxImporterTest {
     ) = GpxContent(name, parts.map { part -> part.map { (lat, time) -> GpxPoint(lat, 121.0, time) } })
 
     @Test
-    fun `points with times that never decrease become a track, all kept`() {
-        val path = content(listOf(1.0 to 5L, 1.0 to 5L), listOf(2.0 to 7L)).toSavedPath("a", 9)
-        assertEquals(PathKind.TRACK, path.kind)
-        assertEquals(listOf(listOf(5L, 5L), listOf(7L)), path.sections.map { s -> s.points.map { it.timeMs } })
-        assertEquals(SavedPath.ORIGIN_IMPORT to 9L, path.origin to path.createdAt)
-        assertTrue(path.sections.all { it.endedAt == null })
-        assertNull(path.recId)
+    fun `either kind keeps every point, time and part, and is written the same`() {
+        val straight = (0..100).map { 24 + it / 10_000.0 to 7L + it }
+        val content = content(listOf(1.0 to 5L, 1.0 to 5L), listOf(2.0 to null), straight)
+        val (track, plan) = listOf(PathKind.TRACK, PathKind.PLAN).map { content.toSavedPath("a", 9, it) }
+        assertEquals(PathKind.TRACK, track.kind)
+        assertEquals(track, plan.copy(kind = PathKind.TRACK))
+        assertEquals(written(track), written(plan))
+        assertEquals(
+            listOf(listOf(5L, 5L), listOf(null), straight.map { it.second }),
+            track.sections.map { s ->
+                s.points.map { it.timeMs }
+            },
+        )
+        assertEquals(listOf(1.0, 1.0, 2.0) + straight.map { it.first }, track.sections.flatMap { s -> s.points.map { it.lat } })
+        assertEquals(SavedPath.ORIGIN_IMPORT to 9L, track.origin to track.createdAt)
+        assertTrue(track.sections.all { s -> s.endedAt == null && s.points.all { it.mark == null } })
+        assertNull(track.recId)
+        assertEquals(track, pathOf(*written(track, "a").toTypedArray()))
     }
 
     @Test
-    fun `a missing time or one going back across parts makes a plan`() {
-        assertEquals(PathKind.PLAN, content(listOf(1.0 to 5L, 2.0 to null)).toSavedPath("a", 9).kind)
-        assertEquals(PathKind.PLAN, content(listOf(1.0 to 5L, 2.0 to 9L), listOf(3.0 to 8L, 4.0 to 10L)).toSavedPath("a", 9).kind)
-    }
-
-    @Test
-    fun `a plan simplifies each part, drops single points and keeps the parts apart`() {
-        val straight = (0..100).map { 24 + it / 10_000.0 to null }
-        val path = content(listOf(1.0 to null), straight, listOf(25.0 to null, 25.1 to null)).toSavedPath("a", 9)
-        assertEquals(listOf(2, 2), path.segments.map { it.points.size })
-        assertEquals(listOf(false, true), path.segments.map { it.gap })
-        assertTrue(path.segments.all { it.imported })
-        assertEquals(listOf(24.0, 24.01, 25.0, 25.1), path.waypoints.map { it.latitude })
-        assertEquals(path, pathOf(*written(path, "a").toTypedArray()))
-    }
-
-    @Test
-    fun `deviations beyond three metres survive simplification`() {
-        fun size(offsetM: Double) =
-            GpxContent(null, listOf(listOf(0.0, offsetM, 0.0).mapIndexed { i, m -> GpxPoint(24 + i / 1000.0, 121 + m / 101_700, null) }))
-                .toSavedPath("a", 9)
-                .segments
-                .single()
-                .points.size
-        assertEquals(2, size(2.8))
-        assertEquals(3, size(3.2))
-    }
-
-    @Test
-    fun `a plan left without any part has too few points`() {
-        assertFails(ErrorCode.GPX_TOO_FEW_POINTS) { content(listOf(1.0 to null), listOf(2.0 to null)).toSavedPath("a", 9) }
+    fun `times must be complete and never go back across parts for a track`() {
+        assertNull(content(listOf(1.0 to 5L, 2.0 to 5L), listOf(3.0 to 5L)).timeProblem())
+        assertEquals(TimeProblem.NONE, content(listOf(1.0 to null), listOf(2.0 to null)).timeProblem())
+        assertEquals(TimeProblem.PARTIAL, content(listOf(1.0 to 5L, 2.0 to null)).timeProblem())
+        assertEquals(TimeProblem.REVERSED, content(listOf(1.0 to 5L, 2.0 to 9L), listOf(3.0 to 8L, 4.0 to 10L)).timeProblem())
+        // 兩種情形並存時, 缺少的時間為原因.
+        assertEquals(TimeProblem.PARTIAL, content(listOf(1.0 to 5L, 2.0 to 4L, 3.0 to null)).timeProblem())
     }
 
     @Test

@@ -38,6 +38,7 @@ private fun FileManagerDialog(
                     onConfirm = onRename,
                     onDismiss = onDismiss,
                     confirmEnabled = !dialog.isBusy,
+                    dismissEnabled = !dialog.isBusy,
                     isError = dialog.isError,
                 )
             }

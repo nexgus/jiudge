@@ -3,6 +3,7 @@ package io.github.nexgus.jiudge.feature.map
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.planSections
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.PathKind
@@ -19,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.mapsforge.core.model.LatLong
@@ -43,7 +45,7 @@ class OpenedPathsTest {
         name: String,
         line: List<LatLong> = line(24.0, 24.01),
     ): String {
-        val path = SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, segments = listOf(PlanSegment(line)))
+        val path = SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, sections = planSections(PlanSegment(line)))
         return store.saveNew(path, name)
     }
 
@@ -75,7 +77,7 @@ class OpenedPathsTest {
             val (a, b, c) = listOf(save("a"), save("b"), save("c"))
             create().apply { listOf(c, a, b).forEach { open(it) } }
             store.delete(a)
-            dirs.jiudge.put("paths/$b", "damaged")
+            dirs.jiudge.put(b, "damaged")
             val opened = create()
             opened.restore()
             assertEquals(listOf("c"), opened.names())
@@ -99,6 +101,22 @@ class OpenedPathsTest {
         }
 
     @Test
+    fun `a list written by a previous version is restored with the new references`() =
+        runBlocking {
+            val (a, b) = listOf(save("a"), "plans/b-1.jsonl")
+            val name = "b-1.jsonl"
+            // 前一版把兩種路線放在同一個資料夾, 並以檔名或 ../ 加上更早版本的資料夾指稱.
+            val leg = """{"k":"seg","i":0,"pts":[[24.0,121.0],[24.01,121.0]]}"""
+            dirs.jiudge.put("paths/$name", """{"v":3,"name":"b","createdAt":1,"origin":"jiudge"}""" + "\n" + leg)
+            dirs.app.put("state/opened.json", JSONObject(mapOf("v" to 1, "paths" to listOf("../$a", name))).toString())
+            val opened = create()
+            opened.restore()
+            assertEquals(listOf("a", "b"), opened.names())
+            assertEquals(listOf(a, b), opened.paths.value.map { it.file })
+            assertEquals(listOf(a, b), written())
+        }
+
+    @Test
     fun `a damaged list is treated as empty`() =
         runBlocking {
             for (text in listOf("{", """{"v":2,"paths":["a"]}""", """{"v":1}""")) {
@@ -112,8 +130,8 @@ class OpenedPathsTest {
         runBlocking {
             val opened = create()
             opened.open(save("a"))
-            dirs.jiudge.put("paths/bad.jsonl", "damaged")
-            for ((file, code) in listOf("none.jsonl" to ErrorCode.NOT_FOUND, "bad.jsonl" to ErrorCode.UNREADABLE)) {
+            dirs.jiudge.put("tracks/bad.jsonl", "damaged")
+            for ((file, code) in listOf("tracks/none.jsonl" to ErrorCode.NOT_FOUND, "tracks/bad.jsonl" to ErrorCode.UNREADABLE)) {
                 assertEquals(code, assertThrows(JiudgeException::class.java) { runBlocking { opened.open(file) } }.code)
             }
             assertEquals(listOf("a"), opened.names())
@@ -252,5 +270,54 @@ class OpenedPathsTest {
             opened.close(renamed)
             opened.open(renamed)
             assertNotEquals(second, id())
+        }
+
+    @Test
+    fun `a path that cannot be read again stays unless its file is gone`() =
+        runBlocking {
+            val a = save("a")
+            val opened = create()
+            opened.open(a)
+            val b = store.rename(a, "b")
+            val file = File(dirs.jiudge, b)
+            val content = file.readText()
+            file.writeText("{")
+            opened.renamed(a, b)
+            assertEquals(listOf(b), opened.paths.value.map { it.file })
+            assertEquals(
+                2,
+                opened.paths.value
+                    .single()
+                    .parts
+                    .single()
+                    .size,
+            )
+            file.writeText(content)
+            opened.reload(b)
+            assertEquals(listOf("b"), opened.names())
+            file.delete()
+            opened.reload(b)
+            assertTrue(opened.paths.value.isEmpty())
+        }
+
+    @Test
+    fun `paths whose files are moved or deleted by another app leave the map`() =
+        runBlocking {
+            val (a, b, c) = listOf(save("a"), save("b"), save("c"))
+            val opened = create()
+            listOf(a, b, c).forEach { opened.open(it) }
+            val moved = File(dirs.jiudge, a.replace("plans/", "tracks/"))
+            moved.parentFile!!.mkdirs()
+            assertTrue(File(dirs.jiudge, a).renameTo(moved))
+            assertTrue(File(dirs.jiudge, b).delete())
+            granted = false
+            opened.dropMissing()
+            assertEquals(listOf("a", "b", "c"), opened.names())
+            granted = true
+            opened.dropMissing()
+            assertEquals(listOf("c"), opened.names())
+            assertEquals(listOf(c), written())
+            opened.open(a.replace("plans/", "tracks/"))
+            assertEquals(listOf(PathKind.PLAN, PathKind.TRACK), opened.paths.value.map { it.path.kind })
         }
 }

@@ -7,8 +7,10 @@ import io.github.nexgus.jiudge.core.paths.PhotoMark
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.TrackPoint
 import io.github.nexgus.jiudge.core.paths.TrackSection
+import io.github.nexgus.jiudge.core.paths.everything
 import io.github.nexgus.jiudge.core.paths.parts
 import io.github.nexgus.jiudge.core.paths.photoPosition
+import io.github.nexgus.jiudge.core.paths.track
 import io.github.nexgus.jiudge.core.storage.AppPaths
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
@@ -54,7 +56,7 @@ class RecordingSessionTest {
 
     private fun saved(): SavedPath = h.store.load((outcome as RecOutcome.Saved).file)
 
-    private fun seconds(path: SavedPath) = path.sections.map { section -> section.points.map { ((it.timeMs - T0) / 1000).toInt() } }
+    private fun seconds(path: SavedPath) = path.sections.map { section -> section.points.map { ((it.timeMs!! - T0) / 1000).toInt() } }
 
     private fun photo(
         file: String,
@@ -133,7 +135,7 @@ class RecordingSessionTest {
         session.save(" 上山 ")
         assertIdle()
         val path = saved()
-        assertEquals(RecOutcome.Saved("上山-${time(130)}.jsonl", "上山", null), outcome)
+        assertEquals(RecOutcome.Saved("tracks/上山-${time(130)}.jsonl", "上山", null), outcome)
         assertEquals(listOf(listOf(0, 10), listOf(110)), seconds(path))
         assertEquals(listOf(time(20), time(130)), path.sections.map { it.endedAt })
         assertEquals(listOf("上山", time(130), "jiudge", recId), listOf(path.name, path.createdAt, path.origin, path.recId))
@@ -159,7 +161,7 @@ class RecordingSessionTest {
         assertIdle()
         val path = saved()
         assertEquals(source, (outcome as RecOutcome.Saved).source)
-        assertEquals(listOf("改名-${time(-500)}.jsonl"), h.files())
+        assertEquals(listOf("tracks/改名-${time(-500)}.jsonl"), h.files())
         assertEquals(old.sections, path.sections.take(2))
         assertEquals(listOf(0, 10), seconds(path).last())
         assertEquals(listOf("old.jpg", "new.jpg"), path.photos.map { it.file })
@@ -187,6 +189,43 @@ class RecordingSessionTest {
     }
 
     @Test
+    fun `continuing keeps everything, also after an interruption`() {
+        for (isInterrupted in listOf(false, true)) {
+            dirs.reset()
+            h.restart()
+            dirs.jiudge.put("photos/$REC_ID/a.jpg")
+            val source = h.store.saveNew(everything(PathKind.TRACK), "全部")
+            val before = h.store.load(source)
+            session.startContinuation(source)
+            h.walk(1000, 1010)
+            if (isInterrupted) h.restart()
+            session.save("全部")
+            val path = h.store.load(source)
+            assertEquals(before, path.copy(sections = path.sections.dropLast(1)))
+            assertEquals(listOf(1000, 1010), seconds(path.copy(sections = path.sections.takeLast(1))).single())
+        }
+    }
+
+    @Test
+    fun `a track without times can be continued`() {
+        val untimed = TrackSection(listOf(TrackPoint(23.9, 121.0, null), TrackPoint(23.95, 121.0, null)))
+        val source = h.store.saveNew(track().copy(sections = listOf(untimed)), "無時間")
+        session.startContinuation(source)
+        assertEquals(0, info.finishedMs)
+        h.walk(10, 20)
+        session.save("無時間")
+        val path = h.store.load(source)
+        assertEquals(untimed, path.sections.first())
+        assertEquals(
+            2,
+            path.sections
+                .last()
+                .points.size,
+        )
+        assertEquals(PathKind.TRACK, path.kind)
+    }
+
+    @Test
     fun `an imported track without an id gets one`() {
         val source = installSource(recId = null)
         session.startContinuation(source)
@@ -200,10 +239,10 @@ class RecordingSessionTest {
     @Test
     fun `starting fails without leaving anything behind`() {
         val source = installSource()
-        session.startContinuation("none.jsonl")
+        session.startContinuation("tracks/none.jsonl")
         assertEquals(RecOutcome.StartFailed(ErrorCode.NOT_FOUND), outcome)
-        dirs.jiudge.put("paths/bad.jsonl", "x")
-        session.startContinuation("bad.jsonl")
+        dirs.jiudge.put("tracks/bad.jsonl", "x")
+        session.startContinuation("tracks/bad.jsonl")
         assertEquals(RecOutcome.StartFailed(ErrorCode.UNREADABLE), outcome)
         dirs.app.put("recording", "not a folder")
         session.startContinuation(source)
@@ -246,7 +285,7 @@ class RecordingSessionTest {
     }
 
     @Test
-    fun `accuracy and the provisional start are shown until the first point of the section`() {
+    fun `accuracy and the provisional start are shown while locating`() {
         fun waiting() = RecordingStatus.accuracyM.value to (RecordingStatus.provisional.value != null)
         val base = RecordingSessionHarness.fixAt(0)
         session.startNew()
@@ -262,8 +301,42 @@ class RecordingSessionTest {
         assertEquals(null to false, waiting())
         session.pause()
         session.resume()
+        assertTrue(RecordingStatus.isLocating.value)
+        session.onFix(base.copy(accuracyM = 60f))
+        assertEquals(60f to false, waiting())
+        assertTrue(RecordingStatus.isLocating.value)
+        // 停留在原地而沒有寫入點.
         session.onFix(base.copy(accuracyM = 4f))
-        assertEquals(4f to false, waiting())
+        assertEquals(null to false, waiting())
+        assertFalse(RecordingStatus.isLocating.value)
+        assertEquals(listOf(listOf(0)), h.seconds())
+        session.onFix(base.copy(accuracyM = 60f))
+        assertFalse("stays located", RecordingStatus.isLocating.value)
+    }
+
+    @Test
+    fun `resuming withdraws the write failure not yet told`() {
+        session.startNew()
+        h.walk(0)
+        h.failWrites()
+        h.walk(10)
+        assertEquals(RecOutcome.WriteFailed(ErrorCode.NO_SPACE), outcome)
+        h.writing = null
+        session.resume()
+        assertEquals(RecState.RECORDING, state)
+        assertNull(outcome)
+    }
+
+    @Test
+    fun `an unreadable journal is told`() {
+        AppPaths.journal.parentFile!!.mkdirs()
+        AppPaths.journal.writeText("{")
+        h.restart()
+        assertEquals(RecState.IDLE, state)
+        assertTrue(RecordingStatus.isJournalBroken.value)
+        RecordingStatus.consumeJournalBroken()
+        h.restart()
+        assertFalse("only once", RecordingStatus.isJournalBroken.value)
     }
 
     @Test
@@ -395,7 +468,7 @@ class RecordingSessionTest {
     @Test
     fun `discarding a recovered continuation leaves the source untouched`() {
         val source = installSource()
-        val before = File(dirs.jiudge, "paths/$source").readText()
+        val before = File(dirs.jiudge, source).readText()
         session.startContinuation(source)
         photo("before.jpg", 0)
         h.walk(0, 10)
@@ -410,7 +483,7 @@ class RecordingSessionTest {
         assertIdle()
         assertEquals(RecOutcome.Discarded(source), outcome)
         assertEquals(listOf("old.jpg"), File(dirs.jiudge, "photos/$REC_ID").list()!!.toList())
-        assertEquals(before, File(dirs.jiudge, "paths/$source").readText())
+        assertEquals(before, File(dirs.jiudge, source).readText())
         h.store.rename(source, "未鎖定")
     }
 
@@ -583,8 +656,8 @@ class RecordingSessionTest {
         h.walk(0, 10)
         photo("new.jpg", 5)
         // 以非空的資料夾取代原檔, 使它無法刪除.
-        File(dirs.jiudge, "paths/$source").delete()
-        dirs.jiudge.put("paths/$source/x")
+        File(dirs.jiudge, source).delete()
+        dirs.jiudge.put("$source/x")
         session.save("改名")
         assertEquals(RecOutcome.SaveFailed(ErrorCode.IO_ERROR, "改名"), outcome)
         assertEquals(RecState.RECORDING, state)
@@ -618,10 +691,10 @@ class RecordingSessionTest {
         h.killDuring { session.save(name) }
         val temp = h.files().single { it.endsWith(".tmp") }
         if (step >= Step.RENAMED) {
-            val target = temp.removePrefix(".").dropLast(".12345678.tmp".length)
-            assertTrue(File(dirs.jiudge, "paths/$temp").renameTo(File(dirs.jiudge, "paths/$target")))
+            val target = temp.replace("/.", "/").dropLast(".12345678.tmp".length)
+            assertTrue(File(dirs.jiudge, temp).renameTo(File(dirs.jiudge, target)))
         }
-        if (step == Step.SOURCE_DELETED && source != null && name != "原檔") File(dirs.jiudge, "paths/$source").delete()
+        if (step == Step.SOURCE_DELETED && source != null && name != "原檔") File(dirs.jiudge, source).delete()
         return before
     }
 
@@ -635,7 +708,7 @@ class RecordingSessionTest {
                 h.restart()
                 h.second = 0
                 val source = name?.let { installSource() }
-                val sourceText = source?.let { File(dirs.jiudge, "paths/$it").readText() }
+                val sourceText = source?.let { File(dirs.jiudge, it).readText() }
                 val message = "$step $name"
                 val before = interrupt(source, name ?: "新的", step)
                 h.second = 1000
@@ -654,7 +727,7 @@ class RecordingSessionTest {
                 assertEquals(message, before, h.seconds())
                 assertEquals(message, listOfNotNull(name?.let { "old.jpg" }, "new.jpg"), photoFiles())
                 assertEquals(message, listOfNotNull(source), h.files())
-                if (source != null) assertEquals(message, sourceText, File(dirs.jiudge, "paths/$source").readText())
+                if (source != null) assertEquals(message, sourceText, File(dirs.jiudge, source).readText())
                 assertNotNull(message, RecordingStatus.recovered.value)
 
                 session.resume()
@@ -663,9 +736,59 @@ class RecordingSessionTest {
                 assertIdle()
                 assertEquals(message, before + listOf(listOf(1010)), seconds(saved()))
                 assertEquals(message, listOf((outcome as RecOutcome.Saved).file), h.files())
-                assertEquals(message, 1, File(dirs.jiudge, "paths/${h.files().single()}").readLines().count { "new.jpg" in it })
+                assertEquals(message, 1, File(dirs.jiudge, h.files().single()).readLines().count { "new.jpg" in it })
             }
         }
+    }
+
+    /** 把檔案與錄製暫存檔改為前一版的位置與指稱, 即放在 `paths/` 而只以檔名指稱. */
+    private fun revertToPreviousLayout() {
+        assertTrue(File(dirs.jiudge, "tracks").renameTo(File(dirs.jiudge, "paths")))
+        val journal = AppPaths.journal
+        journal.writeText(journal.readText().replace("tracks\\/", "").replace("tracks/", ""))
+    }
+
+    @Test
+    fun `a continuation interrupted before the update is recovered with the new references`() {
+        val source = installSource()
+        session.startContinuation(source)
+        h.walk(0, 10)
+        revertToPreviousLayout()
+        h.restart()
+
+        assertEquals(RecState.PAUSED, state)
+        assertEquals(source, RecordingStatus.sourceFile.value)
+        assertEquals(ErrorCode.LOCKED, assertThrows(JiudgeException::class.java) { h.store.delete(source) }.code)
+        session.save("改名")
+        assertEquals(listOf("tracks/改名-${time(-500)}.jsonl"), h.files())
+    }
+
+    @Test
+    fun `a save finished before the update is recognized and its source is deleted`() {
+        for (name in listOf("原檔", "改名")) {
+            dirs.reset()
+            h.restart()
+            h.second = 0
+            interrupt(installSource(), name, Step.RENAMED)
+            revertToPreviousLayout()
+            h.restart()
+
+            assertIdle()
+            assertEquals(name, h.store.load(h.files().single()).name)
+            assertTrue(dirs.jiudge.has("photos/$REC_ID/old.jpg"))
+        }
+    }
+
+    @Test
+    fun `another file with the name of the source is never deleted`() {
+        interrupt(installSource(), "改名", Step.RENAMED)
+        // 原檔已由使用者移走, 而同名的檔案為另一條路線.
+        val source = h.files().single { "原檔" in it }
+        File(dirs.jiudge, source).writeText("""{"v":3,"name":"另一條","createdAt":5}""" + "\n" + """{"k":"pt","lat":24,"lon":121,"t":1}""")
+        h.restart()
+
+        assertIdle()
+        assertEquals("另一條", h.store.load(source).name)
     }
 
     private fun stats(path: SavedPath) =

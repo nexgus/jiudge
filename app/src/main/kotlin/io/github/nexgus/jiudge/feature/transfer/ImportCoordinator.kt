@@ -2,13 +2,16 @@ package io.github.nexgus.jiudge.feature.transfer
 
 import io.github.nexgus.jiudge.app.Screen
 import io.github.nexgus.jiudge.app.ScreenNavigator
+import io.github.nexgus.jiudge.core.paths.GpxContent
 import io.github.nexgus.jiudge.core.paths.GpxImporter
 import io.github.nexgus.jiudge.core.paths.PathStore
-import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.TimeProblem
 import io.github.nexgus.jiudge.core.paths.suggestedName
+import io.github.nexgus.jiudge.core.paths.timeProblem
 import io.github.nexgus.jiudge.core.paths.toSavedPath
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
+import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.ProcessStartup
 import io.github.nexgus.jiudge.feature.map.OpenedPaths
 import io.github.nexgus.jiudge.ui.Messages
@@ -44,9 +47,16 @@ sealed interface ImportDialog {
     /** 讀取檔案期間的處理中標示. */
     data object Reading : ImportDialog
 
-    /** [isError] 為 true 時, [name] 為與其他路線重複的名稱. */
+    /**
+     * [isError] 為 true 時, [name] 為與其他路線重複的名稱.
+     *
+     * @property kind 選擇的種類.
+     * @property problem 不能匯入為錄製軌跡的原因, 可以時為 null.
+     */
     data class Name(
         val name: String,
+        val kind: PathKind = PathKind.TRACK,
+        val problem: TimeProblem? = null,
         val isError: Boolean = false,
         val isSaving: Boolean = false,
     ) : ImportDialog
@@ -73,9 +83,9 @@ class ImportCoordinator(
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    /** 讀取完成, 等待使用者確認名稱的內容. [copy] 為它的副本, 直接讀取來源者為 null. */
+    /** 讀取完成, 等待使用者確認名稱與種類的內容. [copy] 為它的副本, 直接讀取來源者為 null. */
     private class Content(
-        val path: SavedPath,
+        val gpx: GpxContent,
         val copy: PendingGpx.Copy?,
     )
 
@@ -143,8 +153,16 @@ class ImportCoordinator(
         val shown = _dialog.value as? ImportDialog.Name ?: return
         val content = content ?: return
         if (shown.isSaving) return
-        _dialog.value = ImportDialog.Name(name, isSaving = true)
-        scope.launch { save(content, name) }
+        val saving = shown.copy(name = name, isError = false, isSaving = true)
+        _dialog.value = saving
+        scope.launch { save(content, saving) }
+    }
+
+    /** 名稱對話框中選擇種類. 停用的種類沒有作用. */
+    fun select(kind: PathKind) {
+        val shown = _dialog.value as? ImportDialog.Name ?: return
+        if (shown.isSaving || (kind == PathKind.TRACK && shown.problem != null)) return
+        _dialog.value = shown.copy(kind = kind)
     }
 
     /** 名稱對話框的 "取消". 寫入中時沒有作用. */
@@ -230,15 +248,14 @@ class ImportCoordinator(
     ) {
         _dialog.value = ImportDialog.Reading
         try {
-            val (path, name) =
+            val (gpx, name, problem) =
                 withContext(io) {
                     if (copy == null) pending.delete()
                     val gpx = source.openLimited { ensureActive() }.use(GpxImporter::parse)
-                    // 轉換時才得知點數不足的情形, 須在顯示名稱對話框之前告知.
-                    gpx.toSavedPath("", 0) to gpx.suggestedName(source.displayName())
+                    Triple(gpx, gpx.suggestedName(source.displayName()), gpx.timeProblem())
                 }
-            content = Content(path, copy)
-            _dialog.value = ImportDialog.Name(name)
+            content = Content(gpx, copy)
+            _dialog.value = ImportDialog.Name(name, if (problem == null) PathKind.TRACK else PathKind.PLAN, problem)
         } catch (e: JiudgeException) {
             fail(e, copy)
         }
@@ -246,14 +263,15 @@ class ImportCoordinator(
 
     private suspend fun save(
         content: Content,
-        name: String,
+        shown: ImportDialog.Name,
     ) {
+        val name = shown.name
         val file =
             try {
-                withContext(io) { store.saveNew(content.path.copy(createdAt = now()), name) }
+                withContext(io) { store.saveNew(content.gpx.toSavedPath(name, now(), shown.kind), name) }
             } catch (e: JiudgeException) {
                 if (e.code == ErrorCode.DUPLICATE_NAME) {
-                    _dialog.value = ImportDialog.Name(name, isError = true)
+                    _dialog.value = shown.copy(isError = true, isSaving = false)
                 } else {
                     this.content = null
                     fail(e, content.copy)

@@ -16,16 +16,16 @@ import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** 照片標記點選範圍的邊長, dp (PIS §5.9). */
+/** 照片標記點選範圍的邊長, dp (PIS §5.8). */
 private const val HIT_DP = 48.0
 
 /** 同時讀取的縮圖數, 限制解碼佔用的記憶體. */
 private const val THUMBNAIL_READERS = 2
 
 /**
- * 一條錄製軌跡的照片.
+ * 一條路線的照片.
  *
- * @property file 路線檔案的檔名, 本次錄製時為 null. 兩個檔案可以使用同一個 [recId], 因此以此區分軌跡.
+ * @property file 路線檔案的指稱, 本次錄製時為 null. 兩個檔案可以使用同一個 [recId], 因此以此區分路線.
  * @property photos 依拍攝時刻排列.
  */
 data class PhotoTrack(
@@ -41,7 +41,7 @@ data class PhotoHit(
 )
 
 /**
- * 地圖上的照片標記: 依畫面距離合一, 讀取並保存縮圖, 判定點選 (PIS §5.5). 只在負責畫面的執行緒上呼叫.
+ * 地圖上的照片標記: 依畫面距離合一, 讀取並保存縮圖, 判定點選 (PIS §5.4). 只在負責畫面的執行緒上呼叫.
  *
  * @param thumbnail 讀取邊長為指定像素的縮圖, 於 [io] 呼叫.
  * @param onThumbnail 有縮圖讀取完成. 呼叫者須再次呼叫 [update] 取得含縮圖的結果並重繪.

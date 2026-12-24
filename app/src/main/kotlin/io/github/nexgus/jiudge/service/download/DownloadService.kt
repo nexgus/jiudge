@@ -166,27 +166,30 @@ class DownloadService : Service() {
         state: JobState.Running?,
     ): Notification {
         val percent = state?.shownPercent ?: 0
-        return NotificationCompat
-            .Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ms_download)
-            .setColor(PRIMARY_LIGHT)
-            .setContentTitle(current.title)
-            .setContentText(state?.let { downloadProgressText(it) })
-            .setProgress(100, percent, state == null || state.phase == Phase.INSTALLING)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setForegroundServiceBehavior(
-                // 查詢通常在數秒內結束, 由系統延後顯示, 避免通知一閃即逝.
-                if (current.progress !=
-                    null
-                ) {
-                    NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE
-                } else {
-                    NotificationCompat.FOREGROUND_SERVICE_DEFERRED
-                },
-            ).setContentIntent(openAppIntent())
-            .addAction(0, current.cancelLabel, cancelIntent())
-            .build()
+        val builder =
+            NotificationCompat
+                .Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ms_download)
+                .setColor(PRIMARY_LIGHT)
+                .setContentTitle(current.title)
+                .setContentText(state?.let { downloadProgressText(it) })
+                .setProgress(100, percent, state == null || state.phase == Phase.INSTALLING)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setForegroundServiceBehavior(
+                    // 查詢通常在數秒內結束, 由系統延後顯示, 避免通知一閃即逝.
+                    if (current.progress !=
+                        null
+                    ) {
+                        NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE
+                    } else {
+                        NotificationCompat.FOREGROUND_SERVICE_DEFERRED
+                    },
+                ).setContentIntent(openAppIntent())
+
+        // 查詢在數秒內結束, 且結果由畫面等待, 因此不提供取消.
+        if (current.progress != null) builder.addAction(0, current.cancelLabel, cancelIntent())
+        return builder.build()
     }
 
     private fun openAppIntent(): PendingIntent =

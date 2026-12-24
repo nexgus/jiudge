@@ -20,9 +20,6 @@ enum class PathStyleKind {
 
     /** 量測的路線. */
     MEASURE,
-
-    /** 原路返回起點的路線. 導引的對象為已開啟的路線時, 維持原本的種類並設定 [PaintedPath.isGuided]. */
-    GUIDANCE,
 }
 
 /**
@@ -32,7 +29,6 @@ enum class PathStyleKind {
  * @property points 使用者放下的各點, 含第一點與最後一點. 只用於規劃路線與量測的路線.
  * @property photos 照片標記. 由 [groupPhotos] 合一後提供.
  * @property isSelected 選擇中的路線. 至多一條為 true.
- * @property isGuided 導引的對象, 下方另畫導引光帶. [PathStyleKind.GUIDANCE] 一律有光帶, 不須設定.
  * @property topPass 最上層為第幾次經過, 自 1 起算. 0 為最後一次.
  */
 data class PaintedPath(
@@ -41,7 +37,6 @@ data class PaintedPath(
     val points: List<PathPoint> = emptyList(),
     val photos: List<PhotoGroup> = emptyList(),
     val isSelected: Boolean = false,
-    val isGuided: Boolean = false,
     val topPass: Int = 0,
 )
 

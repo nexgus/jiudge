@@ -1,13 +1,10 @@
 package io.github.nexgus.jiudge.feature.map
 
-import io.github.nexgus.jiudge.service.recording.GuidanceEndReason
-import io.github.nexgus.jiudge.service.recording.GuidanceTarget
 import kotlinx.coroutines.CompletableDeferred
 
 /** 只記下送出的命令. */
 internal class FakeRecordingCommands : RecordingCommands {
     val sent = mutableListOf<String>()
-    var target: GuidanceTarget? = null
 
     override fun startNew() {
         sent += "start"
@@ -31,19 +28,6 @@ internal class FakeRecordingCommands : RecordingCommands {
 
     override fun discard() {
         sent += "discard"
-    }
-
-    override fun setGuidance(target: GuidanceTarget) {
-        this.target = target
-        sent += "guide"
-    }
-
-    override fun reverseGuidance() {
-        sent += "reverse"
-    }
-
-    override fun endGuidance(reason: GuidanceEndReason) {
-        sent += "end $reason"
     }
 }
 

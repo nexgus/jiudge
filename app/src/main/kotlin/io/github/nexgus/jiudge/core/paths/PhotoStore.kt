@@ -21,7 +21,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** 照片子資料夾中的照片複本 (PIS §4.2.7, §5.5). 皆會讀寫檔案, 不可在主執行緒呼叫. */
+/** 照片子資料夾中的照片複本 (PIS §4.2.7, §5.4). 皆會讀寫檔案, 不可在主執行緒呼叫. */
 class PhotoStore(
     context: Context,
 ) {

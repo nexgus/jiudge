@@ -63,7 +63,6 @@ class MarkerLayoutTest {
     fun `some paths have one flag only`() {
         val far = Point(100.0, 0.0)
         assertEquals(listOf(false to 1), facings(Point(0.0, 0.0), far, PathStyleKind.RECORDING))
-        assertEquals(listOf(true to -1), facings(Point(0.0, 0.0), far, PathStyleKind.GUIDANCE))
         assertEquals(listOf(false to 1), facings(Point(0.0, 0.0), Point(0.0, 0.0), hasLength = false))
     }
 
@@ -139,10 +138,9 @@ class MarkerLayoutTest {
     }
 
     @Test
-    fun `recordings and the way back have no distances`() {
-        for (kind in listOf(PathStyleKind.RECORDING, PathStyleKind.GUIDANCE)) {
-            assertEquals(emptyList<String>(), texts(layoutOf(path(0.0 to 0.0, 3500.0 to 0.0, kind = kind)).items.single()))
-        }
+    fun `recordings have no distances`() {
+        val recording = path(0.0 to 0.0, 3500.0 to 0.0, kind = PathStyleKind.RECORDING)
+        assertEquals(emptyList<String>(), texts(layoutOf(recording).items.single()))
         assertEquals(emptyList<String>(), texts(layoutOf(path(0.0 to 0.0, 3500.0 to 0.0), hasDistances = false).items.single()))
     }
 

@@ -88,11 +88,9 @@ private fun allKinds(sketch: Sketch): List<PaintedPath> =
             PathStyleKind.PLAN,
             listOf(sketch.curve(215.0, 60.0, 340.0, 60.0)),
             points = listOf(215.0 to 60.0, 257.0 to 60.0, 298.0 to 60.0, 340.0 to 60.0).map { PathPoint(sketch.at(it.first, it.second)) },
-            isGuided = true,
             topPass = 1,
         ),
         PaintedPath(PathStyleKind.RECORDING, listOf(sketch.curve(20.0, 120.0, 190.0, 115.0))),
-        PaintedPath(PathStyleKind.GUIDANCE, listOf(sketch.curve(340.0, 130.0, 215.0, 120.0))),
     )
 
 private fun thereAndBack(
@@ -198,7 +196,7 @@ private fun Panel(
 internal fun PathOverlayPreview() {
     val halves = Arrangement.spacedBy(4.dp)
     Column(Modifier.background(Color.White)) {
-        Panel("錄製軌跡, 導引中的規劃路線, 錄製中, 原路返回", provisional = true, paths = ::allKinds)
+        Panel("錄製軌跡, 規劃路線, 錄製中", provisional = true, paths = ::allKinds)
         Panel("同上, 步道在上", options = PaintOptions(trailsOnTop = true), provisional = true, paths = ::allKinds)
         Panel("同上, 步道在上, 坡度開啟", options = PaintOptions(slope = true, trailsOnTop = true), provisional = true, paths = ::allKinds)
         Row(horizontalArrangement = halves) {

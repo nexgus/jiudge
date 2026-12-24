@@ -101,7 +101,6 @@ internal data class MapSwitches(
  * @property routes 已開啟的路線, 由下層到上層.
  * @property plan 不在編輯或量測中時為 null.
  * @property isStarting 正在準備進入編輯或量測.
- * @property guided 為導引對象的已開啟路線, 以 [OpenedPath.id] 表示.
  * @property isPhotosOn 照片開關的狀態. 地圖上沒有照片時為 null.
  */
 internal data class MapScreenModel(
@@ -116,7 +115,6 @@ internal data class MapScreenModel(
     val plan: PlanView? = null,
     val isStarting: Boolean = false,
     val recordingState: RecState = RecState.IDLE,
-    val guided: Long? = null,
     val isPhotosOn: Boolean? = null,
 ) {
     /** 錄製期間, 包括已暫停. */
@@ -501,7 +499,7 @@ private fun CardSheet(
                     modifier,
                     buttons = { RouteCardButtons(route, canEdit = !model.isStarting, model.isRecording, actions) },
                 ) {
-                    RouteCardContent(route, model.card.ascentM, isGuided = route.id == model.guided)
+                    RouteCardContent(route, model.card.ascentM)
                 }
             }
         MapCard.RouteList ->

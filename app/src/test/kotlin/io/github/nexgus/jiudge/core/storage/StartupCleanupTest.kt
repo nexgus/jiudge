@@ -30,7 +30,8 @@ class StartupCleanupTest {
                 "exports/上山.gpx",
                 "exports/x.migrating",
                 "photos/20251219-104000-abcd/a.jpg",
-                "plans/.old.jsonl.1a2b3c4d.tmp",
+                "plans/x.jsonl.tmp",
+                "other/.x.jsonl.1a2b3c4d.tmp",
                 ".outside.tmp",
             )
         val removed =
@@ -39,6 +40,8 @@ class StartupCleanupTest {
                 "paths/上山-1.jsonl.tmp",
                 "paths/.recording-1.jsonl.tmp",
                 "paths/上山-1.jsonl.migrating",
+                "plans/.上山-1.jsonl.1a2b3c4d.tmp",
+                "tracks/.上山-1.jsonl.1a2b3c4d.tmp",
                 "exports/.上山.gpx.1a2b3c4d.tmp",
                 "photos/20251219-104000-abcd/.a.jpg.1a2b3c4d.tmp",
             )

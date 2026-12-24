@@ -1,5 +1,6 @@
 package io.github.nexgus.jiudge.core.paths
 
+import io.github.nexgus.jiudge.core.storage.PathKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -40,6 +41,32 @@ class PathRecordsTest {
     }
 
     @Test
+    fun `a photo is placed along the line between the points with a time`() {
+        // 第二點沒有時刻且偏離前後兩點的連線, 照片仍在路線上.
+        val line =
+            listOf(
+                ll(24.0, 121.0) to null,
+                ll(24.01, 121.0) to 0,
+                ll(24.01, 121.01) to null,
+                ll(24.0, 121.01) to 100,
+                ll(23.9, 121.0) to null,
+            )
+        val section = TrackSection(line.map { (at, second) -> TrackPoint(at.latitude, at.longitude, second?.let(::at)) })
+
+        assertEquals(ll(24.01, 121.0), photoPosition(listOf(section), at(-5)))
+        assertEquals(ll(24.0, 121.01), photoPosition(listOf(section), at(500)))
+        assertEquals(24.01, photoPosition(listOf(section), at(20))!!.latitude, 1e-9)
+        assertEquals(121.01, photoPosition(listOf(section), at(80))!!.longitude, 1e-9)
+    }
+
+    @Test
+    fun `a photo on a line without any time takes the first point`() {
+        val sections = track(listOf(0, 10), listOf(20)).sections.map { s -> s.copy(points = s.points.map { it.copy(timeMs = null) }) }
+
+        assertEquals(ll(24.0, 121.0), photoPosition(sections, at(15)))
+    }
+
+    @Test
     fun `without points there is no position`() {
         assertNull(photoPosition(emptyList(), CREATED))
     }
@@ -67,5 +94,9 @@ class PathRecordsTest {
     fun `the activity date is the first point of a track and the creation of a plan`() {
         assertEquals(at(7), track(listOf(7, 9)).activityAt)
         assertEquals(CREATED, plan().activityAt)
+        assertEquals(CREATED, track(listOf(7, 9)).copy(kind = PathKind.PLAN).activityAt)
+        val untimed = TrackSection(listOf(trackPoint(1).copy(timeMs = null)))
+        assertEquals(at(7), track(listOf(7, 9)).let { it.copy(sections = listOf(untimed) + it.sections) }.activityAt)
+        assertEquals(CREATED, track(listOf(7)).copy(sections = listOf(untimed)).activityAt)
     }
 }

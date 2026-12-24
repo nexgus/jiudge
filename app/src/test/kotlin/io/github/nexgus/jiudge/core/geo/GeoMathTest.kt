@@ -29,14 +29,14 @@ class GeoMathTest {
     }
 
     @Test
-    fun `nearest point on a segment is clamped to its ends`() {
-        val beside = GeoMath.nearestOnSegment(LatLong(24.005, 121.001), line[0], line[1])
+    fun `nearest point on a single segment is clamped to its ends`() {
+        val beside = GeoMath.nearestOnLine(line.take(2), LatLong(24.005, 121.001))!!
         assertEquals(0.5, beside.fraction, 1e-6)
         assertEquals(101.7, beside.distanceM, 0.5)
-        val beyond = GeoMath.nearestOnSegment(LatLong(24.02, 121.0), line[0], line[1])
+        val beyond = GeoMath.nearestOnLine(line.take(2), LatLong(24.02, 121.0))!!
         assertEquals(1.0, beyond.fraction, 0.0)
         assertEquals(cumulative[1], beyond.alongM, 1e-9)
-        assertEquals(0.0, GeoMath.nearestOnSegment(line[1], line[0], line[0]).fraction, 0.0)
+        assertEquals(0.0, GeoMath.nearestOnLine(listOf(line[0], line[0]), line[1])!!.fraction, 0.0)
     }
 
     @Test

@@ -7,7 +7,7 @@ import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import org.mapsforge.core.model.LatLong
 import kotlin.math.abs
 
-/** 剖面圖上的地點 (PES §8.4, PIS §5.6). */
+/** 剖面圖上的地點 (PES §8.4, PIS §5.5). */
 object ProfilePlaces {
     /** 路線與地點相距在此以內時為經過. */
     private const val PASS_M = 50.0

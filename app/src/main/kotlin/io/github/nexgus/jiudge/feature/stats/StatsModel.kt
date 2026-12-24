@@ -3,6 +3,8 @@ package io.github.nexgus.jiudge.feature.stats
 import io.github.nexgus.jiudge.core.elevation.ProfileSample
 import io.github.nexgus.jiudge.core.elevation.SlopeClass
 import io.github.nexgus.jiudge.core.elevation.TraceStats
+import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.isReversed
 import io.github.nexgus.jiudge.core.places.ProfileMark
 import io.github.nexgus.jiudge.core.profile.Axis
 import io.github.nexgus.jiudge.feature.map.speedText
@@ -16,11 +18,42 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 
+/** 路線的時刻的完整程度, 決定統計畫面是否顯示時間與速度 (PES §8.1). 它與路線的種類無關. */
+internal enum class TimeRecord {
+    NONE,
+    COMPLETE,
+
+    /** 有些點沒有時刻. */
+    PARTIAL,
+
+    /** 匯入的路線的時刻依順序有減少. 無從得知哪些時刻正確, 因此皆不使用. */
+    REVERSED,
+}
+
+internal val SavedPath.timeRecord: TimeRecord
+    get() {
+        val times = sections.flatMap { section -> section.points.map { it.timeMs } }
+        val known = times.filterNotNull()
+        return when {
+            known.isEmpty() -> TimeRecord.NONE
+            origin == SavedPath.ORIGIN_IMPORT && known.isReversed() -> TimeRecord.REVERSED
+            known.size < times.size -> TimeRecord.PARTIAL
+            else -> TimeRecord.COMPLETE
+        }
+    }
+
+/** 統計使用的各點的時刻. 不顯示時間與速度時為 null. */
+internal fun SavedPath.statsTimes(): List<List<Long?>>? =
+    when (timeRecord) {
+        TimeRecord.NONE, TimeRecord.REVERSED -> null
+        TimeRecord.COMPLETE, TimeRecord.PARTIAL -> sections.map { section -> section.points.map { it.timeMs } }
+    }
+
 /** 統計畫面目前的內容. */
 internal data class StatsUi(
     /** 讀取完成之前為空字串. */
     val title: String = "",
-    val isTrack: Boolean = false,
+    val timeRecord: TimeRecord = TimeRecord.NONE,
     /** 計算完成之前為 null. */
     val stats: TraceStats? = null,
     val axis: Axis = Axis.DISTANCE,
@@ -36,6 +69,18 @@ internal data class StatsUi(
 ) {
     /** 沒有任何海拔時不顯示剖面圖. */
     val hasElevation: Boolean = stats?.profile?.samples?.any { it.elevationM != null } == true
+
+    /** 顯示時間與速度的統計, 以及橫軸的切換鍵. */
+    val hasTime: Boolean get() = timeRecord == TimeRecord.COMPLETE || timeRecord == TimeRecord.PARTIAL
+
+    /** 時間與速度不完整或不顯示的原因. 沒有須說明的事項時為 null. */
+    val timeNotice: String?
+        get() =
+            when (timeRecord) {
+                TimeRecord.NONE, TimeRecord.COMPLETE -> null
+                TimeRecord.PARTIAL -> Messages.Stats.PARTIAL_TIME
+                TimeRecord.REVERSED -> Messages.Stats.REVERSED_TIME
+            }
 
     /** 總時間為零時不能以時間為橫軸 (PES §8.3). */
     val canSelectTime: Boolean get() = hasElevation && (stats?.time?.totalMs ?: 0) > 0
@@ -70,7 +115,7 @@ internal fun summaryItems(stats: TraceStats?): List<StatItem> =
         StatItem(Messages.Stats.DESCENT, metersText(stats?.descentM)),
     )
 
-/** PES 表 8-1 的各組. 時間與速度兩組只用於錄製軌跡. */
+/** PES 表 8-1 的各組. 沒有時刻時只有第一組. */
 internal fun statGroups(
     stats: TraceStats,
     zone: ZoneId = ZoneId.systemDefault(),
@@ -117,7 +162,7 @@ internal fun statGroups(
     )
 }
 
-/** 游標的資訊的各項 (PES §8.2). 規劃路線沒有時刻與經過時間. */
+/** 游標的資訊的各項 (PES §8.2). 游標處沒有時刻時, 不含時刻與經過時間. */
 internal fun cursorItems(
     sample: ProfileSample,
     zone: ZoneId = ZoneId.systemDefault(),

@@ -14,6 +14,7 @@ import io.github.nexgus.jiudge.core.overlay.PathPoint
 import io.github.nexgus.jiudge.core.overlay.PathStyleKind
 import io.github.nexgus.jiudge.core.overlay.PhotoGroup
 import io.github.nexgus.jiudge.core.overlay.ProvisionalLink
+import io.github.nexgus.jiudge.core.paths.waypoints
 import io.github.nexgus.jiudge.core.places.PlaceKind
 import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.MapDataManifest
@@ -27,18 +28,16 @@ import io.github.nexgus.jiudge.feature.planning.PlanKeyItem
 import io.github.nexgus.jiudge.feature.planning.PlanMode
 import io.github.nexgus.jiudge.feature.planning.PlanTotals
 import io.github.nexgus.jiudge.feature.transfer.MapMode
-import io.github.nexgus.jiudge.service.recording.GuidanceTarget
 import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.mapsforge.core.model.LatLong
 import org.mapsforge.core.model.Point
@@ -69,7 +68,7 @@ internal interface MapScreenHost {
 
     fun openStats(target: StatsTarget)
 
-    /** 開啟照片檢視畫面. [file] 為錄製軌跡的檔名, 本次錄製時為 null. [photos] 為照片複本的檔名, 自第一張開始檢視. */
+    /** 開啟照片檢視畫面. [file] 為路線檔案的指稱, 本次錄製時為 null. [photos] 為照片複本的檔名, 自第一張開始檢視. */
     fun openPhotos(
         file: String?,
         photos: List<String>,
@@ -114,7 +113,7 @@ internal class MapScreenState(
     thumbnail: (recId: String, file: String, px: Int) -> Bitmap?,
     private val claimUnreadableNotice: () -> Boolean = { unreadableNoticeShown.compareAndSet(false, true) },
 ) {
-    /** 因開啟卡片, 或開始編輯而須保持看得到的內容 (PIS §5.15). */
+    /** 因開啟卡片, 或開始編輯而須保持看得到的內容 (PIS §5.14). */
     private sealed interface Kept {
         /** [isCentered] 為 true 時維持在目的位置, 否則只在看不到時移動. */
         class Point(
@@ -131,20 +130,18 @@ internal class MapScreenState(
     /**
      * 決定地圖上各路線的全部條件, 與目前相同時不重新產生 (PIS §4.2.3).
      *
-     * @property guided 導引的對象.
      * @property photos 各錄製軌跡的照片標記, 不含本次錄製.
      */
     private data class PathsKey(
         val opened: List<OpenedPath>,
         val selected: Long?,
-        val guided: Long?,
         val editedFile: String?,
         val mode: PlanMode?,
         val doc: PlanDoc?,
         val photos: Map<String?, List<PhotoGroup>>,
     )
 
-    /** 錄製中由 Jiudge 進行的地圖移動, 完成後不視為使用者移動了地圖 (PIS §5.15). */
+    /** 錄製中由 Jiudge 進行的地圖移動, 完成後不視為使用者移動了地圖 (PIS §5.14). */
     private enum class OwnMove { CENTER, TURN }
 
     val plan: PlanEditor = planEditor(PlanMap())
@@ -159,7 +156,6 @@ internal class MapScreenState(
     private val _showPhotos = MutableStateFlow(settings.showPhotoMarkers)
     private val _hasPhotos = MutableStateFlow(false)
     private val _photoSpots = MutableStateFlow(emptyList<PhotoSpot>())
-    private val _guided = MutableStateFlow<Long?>(null)
     private val _ascent = MutableStateFlow<Double?>(null)
     private val _orientation = MutableStateFlow(settings.mapOrientation)
     private val _rotation = MutableStateFlow(0f)
@@ -191,9 +187,6 @@ internal class MapScreenState(
 
     /** 畫面上的照片標記, 供無障礙功能使用. 地圖移動期間不更新. */
     val photoSpots: StateFlow<List<PhotoSpot>> = _photoSpots.asStateFlow()
-
-    /** 為導引對象的已開啟路線, 以 [OpenedPath.id] 表示. */
-    val guided: StateFlow<Long?> = _guided.asStateFlow()
 
     /** 路線卡所說明的路線的累計爬升. 計算完成之前與沒有高程資料時為 null. */
     val ascent: StateFlow<Double?> = _ascent.asStateFlow()
@@ -228,6 +221,13 @@ internal class MapScreenState(
     /** 收到下一個定位時, 把現在位置移到畫面中央一次. 由定位鍵, 或錄製開始, 繼續與畫面重建時設定 (PES 表 4-2, 表 4-3). */
     private var isCenterPending = false
     private var kept: Kept? = null
+        set(value) {
+            field = value
+            awaitSettling()
+        }
+
+    /** 進行期間, 版面仍可能因卡片與按鍵列的出現或畫面的旋轉而改變. */
+    private var settling: Job? = null
     private var isVisible = false
     private var query: Job? = null
 
@@ -236,7 +236,7 @@ internal class MapScreenState(
     /** 本次錄製以外的路線. */
     private var paintedRoutes = emptyList<PaintedPath>()
 
-    /** 本次錄製, 以及原路返回起點的路線. */
+    /** 本次錄製. 沒有任何點時為空. */
     private var paintedRecording = emptyList<PaintedPath>()
     private val painted get() = paintedRoutes + paintedRecording
     private val recorded = RecordedLine()
@@ -270,13 +270,6 @@ internal class MapScreenState(
         scope.launch { RecordingStatus.state.collect(::onRecordingStateChanged) }
         scope.launch {
             with(RecordingStatus) { combine(recId, parts, photos, provisional, info) { _, _, _, _, _ -> } }
-                .collect { onRecordingChanged() }
-        }
-        scope.launch {
-            // 剩餘距離隨每個定位改變, 而地圖只須得知對象與路線.
-            RecordingStatus.guidance
-                .map { it?.target to it?.route }
-                .distinctUntilChanged()
                 .collect { onRecordingChanged() }
         }
         scope.launch {
@@ -321,10 +314,13 @@ internal class MapScreenState(
     }
 
     fun onLayout(new: MapLayout) {
-        if (layout == new) return
+        val previous = layout
+        if (previous == new) return
         _placement.value = new
         showOverviewIfNeeded()
-        kept?.let(::keepInSight)
+        if (previous?.width != new.width || previous.height != new.height) awaitSettling()
+        // 其後 banner 或卡片的內容改變高度時, 地圖不移動.
+        if (settling?.isActive == true) kept?.let(::keepInSight)
         centerIfPending()
         updateMarkerOnScreen()
         followLocation()
@@ -388,9 +384,15 @@ internal class MapScreenState(
         _isDrawn.value = true
     }
 
-    /** 底圖或地圖樣式無法讀取. 每個行程只告知一次 (PIS §4.2.2). */
+    /** 繪製時底圖或地圖樣式無法讀取. 每個行程只告知一次 (PIS §4.2.2). */
     fun onUnreadable() {
         if (claimUnreadableNotice()) _isUnreadableShown.value = true
+    }
+
+    /** 使用者的操作因底圖無法讀取而失敗. 每次皆告知, 其後繪製時不再告知. */
+    private fun showUnreadable() {
+        claimUnreadableNotice()
+        _isUnreadableShown.value = true
     }
 
     fun dismissUnreadable() {
@@ -509,7 +511,7 @@ internal class MapScreenState(
 
     fun openRouteStats() {
         val id = selected()?.id ?: return
-        // 要求權限期間路線可能已改名, 因此之後才取得檔名.
+        // 要求權限期間路線可能已改名, 因此之後才取得指稱.
         withFiles {
             opened.paths.value
                 .firstOrNull { it.id == id }
@@ -550,7 +552,7 @@ internal class MapScreenState(
         showPaths()
     }
 
-    // 錄製與導引.
+    // 錄製.
 
     /** 按錄製狀態列, 開啟或收起錄製面板. */
     fun onRecordingBar() = update(_ui.value.recordingBarPressed())
@@ -558,18 +560,6 @@ internal class MapScreenState(
     /** 接續路線卡所說明的錄製軌跡. */
     fun continueRoute() {
         selected()?.let { recording.askContinue(it.file, it.path.name) }
-    }
-
-    /** 導引至路線卡所說明的路線. */
-    fun guideRoute() {
-        selected()?.let { recording.guide(it, located()) }
-    }
-
-    /** 由 "導引" 對話框選擇一條已開啟的路線. */
-    fun guideTo(id: Long) {
-        opened.paths.value
-            .firstOrNull { it.id == id }
-            ?.let { recording.guide(it, located()) }
     }
 
     fun openRecordingStats() = host.openStats(StatsTarget.Recording)
@@ -605,7 +595,7 @@ internal class MapScreenState(
         query =
             scope.launch {
                 val found = queries.identify(at, zoom.roundToInt())
-                found.onSuccess(::showSymbols).onFailure { onUnreadable() }
+                found.onSuccess(::showSymbols).onFailure { showUnreadable() }
             }
     }
 
@@ -688,7 +678,7 @@ internal class MapScreenState(
 
     private fun onPlanChanged() {
         val current = plan.state.value
-        val count = current?.doc?.waypoints?.size ?: 0
+        val count = current?.doc?.pathPoints?.size ?: 0
         val isPointAdded = count > pointCount
         pointCount = count
         _planView.value =
@@ -742,12 +732,10 @@ internal class MapScreenState(
     private fun updatePaths() {
         val editing = plan.state.value
         val groups = updatePhotoGroups(editing?.editedFile)
-        val guidance = RecordingStatus.guidance.value
         val key =
             PathsKey(
                 opened = opened.paths.value,
                 selected = selected()?.id,
-                guided = guidedPath(opened.paths.value, guidance?.target)?.id,
                 editedFile = editing?.editedFile,
                 mode = editing?.mode,
                 doc = editing?.doc,
@@ -759,16 +747,14 @@ internal class MapScreenState(
                 recorded.parts.takeIf { it.isNotEmpty() }?.let {
                     PaintedPath(PathStyleKind.RECORDING, it, photos = groups[null].orEmpty())
                 },
-                guidance?.takeIf { it.target == GuidanceTarget.Backtrack }?.let { PaintedPath(PathStyleKind.GUIDANCE, it.route) },
             )
         if (key == previous && recording == paintedRecording) return
         paintedRecording = recording
-        _guided.value = key.guided
         if (key != previous) {
             pathsKey = key
             paintedRoutes =
                 key.opened.filter { it.file != key.editedFile }.map {
-                    it.painted(it.id == key.selected, it.id == key.guided, key.photos[it.file].orEmpty())
+                    it.painted(it.id == key.selected, key.photos[it.file].orEmpty())
                 } + listOfNotNull(editing?.painted)
         }
         _hasPaths.value = painted.any { it.parts.isNotEmpty() || it.points.isNotEmpty() }
@@ -777,7 +763,7 @@ internal class MapScreenState(
         if (key.opened != previous?.opened || key.doc != previous.doc) checkElevation()
     }
 
-    /** 各錄製軌跡的照片標記, 以檔名為鍵, 本次錄製為 null. 不顯示時為空. 照片開關關閉時縮圖隨之捨棄. */
+    /** 各路線的照片標記, 以檔案的指稱為鍵, 本次錄製為 null. 不顯示時為空. 照片開關關閉時縮圖隨之捨棄. */
     private fun updatePhotoGroups(editedFile: String?): Map<String?, List<PhotoGroup>> {
         val tracks =
             opened.paths.value.filter { it.file != editedFile }.mapNotNull { path ->
@@ -947,7 +933,7 @@ internal class MapScreenState(
         handle.moveTo(fix.at, target(handle))
     }
 
-    /** 錄製中看得到現在位置時, 使它留在畫面上 (PES 表 4-3, PIS §5.15). */
+    /** 錄製中看得到現在位置時, 使它留在畫面上 (PES 表 4-3, PIS §5.14). */
     private fun followLocation() {
         val handle = map ?: return
         val current = layout ?: return
@@ -967,7 +953,7 @@ internal class MapScreenState(
         handle.rotateTo(rotation, pivot)
     }
 
-    /** 編輯與量測中為準心, 其餘依版面 (PIS §5.15). */
+    /** 編輯與量測中為準心, 其餘依版面 (PIS §5.14). */
     private fun target(handle: MapHandle): Point =
         layout?.target()?.takeIf { planMode == null } ?: handle.projection.let { Point(it.width / 2.0, it.height / 2.0) }
 
@@ -976,6 +962,11 @@ internal class MapScreenState(
             kept = it
             keepInSight(it)
         }
+
+    private fun awaitSettling() {
+        settling?.cancel()
+        settling = if (kept == null) null else scope.launch { delay(LAYOUT_SETTLE_MS) }
+    }
 
     private fun keepInSight(kept: Kept) {
         val handle = map ?: return
@@ -1054,12 +1045,6 @@ internal class MapScreenState(
 
         override fun openStats() = host.openStats(StatsTarget.Editing)
 
-        override fun onEditStarted(file: String) {
-            opened.paths.value
-                .firstOrNull { it.file == file }
-                ?.let(recording::routeLeft)
-        }
-
         override suspend fun requireFiles(): Boolean = host.requireFiles()
 
         override fun showMessage(text: String) = host.showMessage(text)
@@ -1072,11 +1057,14 @@ internal class MapScreenState(
     }
 
     private companion object {
-        /** 選擇座標後, 看得清步道的比例尺為 1:25,000 (PIS §5.15). */
+        /** 選擇座標後, 看得清步道的比例尺為 1:25,000 (PIS §5.14). */
         const val TRAIL_SCALE = 25_000.0
 
-        /** 單擊現在位置標記與路線的容差 (PIS §5.9). */
+        /** 單擊現在位置標記與路線的容差 (PIS §5.8). */
         const val TAP_TOLERANCE_DP = 24
+
+        /** 框住路線或移到一點之後, 版面在此時間內改變時重新移動 (PIS §5.14). */
+        const val LAYOUT_SETTLE_MS = 1000L
 
         /** 行進方向朝上時, 方向的改變小於此值不旋轉, 避免地圖隨感測器的雜訊持續轉動. */
         const val MIN_TURN_DEG = 2f
@@ -1092,7 +1080,6 @@ internal val LocationFix.at: LatLong get() = LatLong(lat, lon)
 
 private fun OpenedPath.painted(
     isSelected: Boolean,
-    isGuided: Boolean,
     photos: List<PhotoGroup>,
 ): PaintedPath {
     val isPlan = path.kind == PathKind.PLAN
@@ -1102,7 +1089,6 @@ private fun OpenedPath.painted(
         points = if (isPlan) path.waypoints.map { PathPoint(it) } else emptyList(),
         photos = photos,
         isSelected = isSelected,
-        isGuided = isGuided,
         topPass = topPass,
     )
 }

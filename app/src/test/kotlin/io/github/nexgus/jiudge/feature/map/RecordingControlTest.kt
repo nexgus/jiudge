@@ -3,11 +3,10 @@ package io.github.nexgus.jiudge.feature.map
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.planSections
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.StorageRule
-import io.github.nexgus.jiudge.service.recording.GuidanceState
-import io.github.nexgus.jiudge.service.recording.GuidanceTarget
 import io.github.nexgus.jiudge.service.recording.RecOutcome
 import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
@@ -28,7 +27,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.mapsforge.core.model.LatLong
 
-/** 錄製與導引的對話框, 命令與結果 (PES 第 9 章). */
+/** 錄製的對話框, 命令與結果 (PES 第 9 章). */
 class RecordingControlTest {
     @get:Rule
     val dirs = StorageRule()
@@ -38,8 +37,7 @@ class RecordingControlTest {
 
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val store = PathStore()
-    private val opened: OpenedPaths =
-        OpenedPaths(scope, store, { true }, Dispatchers.Unconfined, onLeft = { control.routeLeft(it) })
+    private val opened = OpenedPaths(scope, store, { true }, Dispatchers.Unconfined)
     private val commands = FakeRecordingCommands()
     private val host = FakeRecordingHost()
     private val control: RecordingControl by lazy {
@@ -52,7 +50,7 @@ class RecordingControlTest {
     fun tearDown() = scope.cancel()
 
     private fun open(name: String): OpenedPath {
-        val path = SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, segments = listOf(PlanSegment(listOf(south, north))))
+        val path = SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, sections = planSections(PlanSegment(listOf(south, north))))
         val file = store.saveNew(path, name)
         runBlocking { opened.open(file) }
         return opened.paths.value.last()
@@ -66,11 +64,6 @@ class RecordingControlTest {
 
     private fun finish(outcome: RecOutcome) {
         RecordingStatus.mutableOutcome.value = outcome
-    }
-
-    private fun guide(path: OpenedPath) {
-        val target = GuidanceTarget.Path(path.file, path.path.name, path.parts, reversed = false)
-        RecordingStatus.mutableGuidance.value = GuidanceState(target, path.parts, 100.0, false)
     }
 
     // 開始與接續.
@@ -155,19 +148,6 @@ class RecordingControlTest {
         assertEquals(listOf(Messages.Permission.NO_PRECISE_LOCATION), host.messages)
         assertEquals(listOf("a"), names())
         assertNull(RecordingStatus.outcome.value)
-    }
-
-    @Test
-    fun `guidance that ended with the recording is told after the result`() {
-        control
-        val path = open("new")
-        finish(RecOutcome.Saved(path.file, "new", null, guidanceEnded = true))
-        assertEquals(listOf(Messages.Recording.saved("new"), Messages.Guidance.ENDED), host.messages)
-        host.messages.clear()
-        finish(RecOutcome.Discarded(null))
-        assertTrue(host.messages.isEmpty())
-        finish(RecOutcome.Discarded(null, guidanceEnded = true))
-        assertEquals(listOf(Messages.Guidance.ENDED), host.messages)
     }
 
     // 暫停與結束.
@@ -267,10 +247,10 @@ class RecordingControlTest {
     @Test
     fun `outcomes wait until the activity is visible`() {
         control.setStarted(false)
-        finish(RecOutcome.GuidanceEnded)
+        finish(RecOutcome.ResumeDenied)
         assertTrue(host.messages.isEmpty())
         control.setStarted(true)
-        assertEquals(listOf(Messages.Guidance.ENDED), host.messages)
+        assertEquals(listOf(Messages.Permission.NO_PRECISE_LOCATION), host.messages)
         control.setStarted(false)
         control.setStarted(true)
         assertEquals("only once", 1, host.messages.size)
@@ -313,50 +293,29 @@ class RecordingControlTest {
         assertEquals(listOf("resume"), commands.sent)
     }
 
-    // 導引.
-
     @Test
-    fun `the direction is asked only when the end is nearer`() {
-        val path = open("a")
-        control.guide(path, south)
-        assertTrue("not recording", commands.sent.isEmpty())
-        become(RecState.RECORDING)
-        control.guide(path, null)
-        control.guide(path, south)
-        assertEquals(listOf("guide", "guide"), commands.sent)
-        control.guide(path, north)
-        assertEquals(2, commands.sent.size)
-        assertTrue(control.dialog.value is RecordingDialog.Direction)
-        control.chooseDirection(reversed = true)
-        assertTrue((commands.target as GuidanceTarget.Path).reversed)
+    fun `an unreadable recording is told once and nothing is asked`() {
+        RecordingStatus.mutableIsJournalBroken.value = true
+        repeat(2) { assertTrue(scope.async { control.offerRecovered() }.isCompleted) }
+        assertEquals(listOf(Messages.Recording.RECOVERED_UNREADABLE), host.messages)
         assertNull(control.dialog.value)
     }
 
-    @Test
-    fun `guidance ends when its route is closed or deleted, also after renaming`() {
-        control
-        become(RecState.RECORDING)
-        val (a, b) = listOf(open("a"), open("b"))
-        guide(a)
-        opened.close(b.file)
-        assertTrue(commands.sent.isEmpty())
-        val renamed = store.rename(a.file, "c")
-        runBlocking { opened.renamed(a.file, renamed) }
-        assertTrue(commands.sent.isEmpty())
-        opened.close(renamed)
-        assertEquals(listOf("end OTHER"), commands.sent)
-    }
+    // 儲存期間.
 
     @Test
-    fun `the user can reverse and end the guidance`() {
-        become(RecState.RECORDING)
-        control.openGuidance()
-        assertEquals(RecordingDialog.Guidance, control.dialog.value)
-        control.reverseGuidance()
+    fun `the end dialog cannot be closed while saving but the recording can be discarded`() {
+        become(RecState.PAUSED)
+        control.askEnd()
+        control.save("大屯山")
+        control.closeDialog()
+        assertTrue((control.dialog.value as RecordingDialog.End).isSaving)
+        control.askDiscard()
+        control.cancelDiscard()
+        assertTrue("still saving", (control.dialog.value as RecordingDialog.End).isSaving)
+        control.askDiscard()
+        control.confirmDiscard()
+        assertEquals("discard", commands.sent.last())
         assertNull(control.dialog.value)
-        control.endGuidance()
-        control.backtrack()
-        assertEquals(listOf("reverse", "end USER", "guide"), commands.sent)
-        assertEquals(GuidanceTarget.Backtrack, commands.target)
     }
 }

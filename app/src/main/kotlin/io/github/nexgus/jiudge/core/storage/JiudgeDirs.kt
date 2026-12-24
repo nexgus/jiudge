@@ -21,6 +21,11 @@ object JiudgeDirs {
             "Jiudge",
         )
 
+    fun plans(): File = plansIn(root())
+
+    fun tracks(): File = tracksIn(root())
+
+    /** 先前版本放置兩種路線檔案的資料夾, 只供搬移其中的檔案使用. */
     fun paths(): File = pathsIn(root())
 
     fun photos(): File = photosIn(root())
@@ -48,6 +53,10 @@ object JiudgeDirs {
         } else {
             context.checkSelfPermission(WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
         }
+
+    internal fun plansIn(root: File): File = File(root, "plans")
+
+    internal fun tracksIn(root: File): File = File(root, "tracks")
 
     internal fun pathsIn(root: File): File = File(root, "paths")
 

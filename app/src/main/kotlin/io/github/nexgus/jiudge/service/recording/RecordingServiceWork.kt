@@ -10,8 +10,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /** 錄製服務的命令 (PIS 表 4-2). */
@@ -33,16 +31,6 @@ internal sealed interface RecordingServiceCommand {
     data object Discard : RecordingServiceCommand
 
     data object Recover : RecordingServiceCommand
-
-    data class SetGuidance(
-        val target: GuidanceTarget,
-    ) : RecordingServiceCommand
-
-    data object ReverseGuidance : RecordingServiceCommand
-
-    data class EndGuidance(
-        val reason: GuidanceEndReason,
-    ) : RecordingServiceCommand
 
     data class PhotoRemoved(
         val file: String,
@@ -72,12 +60,11 @@ internal interface RecordingServiceHost {
 /** 錄製服務使用的定位 (PIS §4.2.8). */
 internal class RecordingServiceFixes(
     val every: Flow<LocationFix>,
-    val current: StateFlow<LocationFix?>,
     val serviceEnabled: Flow<Boolean>,
 )
 
 /**
- * 錄製服務在專用執行緒上的工作, 即依序處理命令, 定位與照片, 並使導引, 異常與照片的監看符合錄製的狀態 (PIS §7.4).
+ * 錄製服務在專用執行緒上的工作, 即依序處理命令, 定位與照片, 並使異常與照片的監看符合錄製的狀態 (PIS §7.4).
  *
  * @param scope 專用執行緒. 除 [submit] 與 [close] 以外, 全部的工作皆在其上執行.
  * @param newSession 參數為寫入失敗的回呼.
@@ -100,11 +87,10 @@ internal class RecordingServiceWork(
 
     private val requests = Channel<Request>(Channel.UNLIMITED)
     private val alerts = newAlerts(::onAlertStarted)
-    private val guidance = Guidance()
     private val session = newSession(alerts::onWriteFailed)
     private val photos = newPhotos(::addPhoto)
 
-    /** 導引, 異常與照片的監看目前所依的狀態. */
+    /** 異常與照片的監看目前所依的狀態. */
     private var applied = RecState.IDLE
 
     /** 等待照片處理完成的儲存. */
@@ -117,7 +103,6 @@ internal class RecordingServiceWork(
     init {
         // 先訂閱定位再處理命令, 使開始錄製後的第一個定位不會遺漏.
         scope.launch { fixes.every.collect(::onFix) }
-        scope.launch { fixes.current.filterNotNull().collect(::onCurrentFix) }
         scope.launch { fixes.serviceEnabled.collect { guarded { alerts.onServiceEnabled(it) } } }
         scope.launch { alerts.active.collect(::onAlertsChanged) }
         scope.launch {
@@ -164,9 +149,6 @@ internal class RecordingServiceWork(
             is RecordingServiceCommand.Save -> return save(command)
             RecordingServiceCommand.Discard -> discard()
             RecordingServiceCommand.Recover -> recover()
-            is RecordingServiceCommand.SetGuidance -> guide(command.target)
-            RecordingServiceCommand.ReverseGuidance -> guidance.reverse()?.let(::publishGuidance)
-            is RecordingServiceCommand.EndGuidance -> endGuidance(command.reason)
             is RecordingServiceCommand.PhotoRemoved -> session.photoRemoved(command.file)
             RecordingServiceCommand.CheckPhotos -> scope.launch { guarded { photos.checkNow() } }
         }
@@ -224,19 +206,6 @@ internal class RecordingServiceWork(
         if (session.recId != null) host.enterForeground()
     }
 
-    private fun guide(target: GuidanceTarget) {
-        if (session.recId == null) return
-        val started = guidance.start(target, RecordingStatus.parts.value, fixes.current.value) ?: return
-        publishGuidance(started)
-    }
-
-    private fun endGuidance(reason: GuidanceEndReason) {
-        if (RecordingStatus.guidance.value == null) return
-        guidance.end()
-        publishGuidance(null)
-        if (reason == GuidanceEndReason.OTHER) RecordingStatus.mutableOutcome.value = RecOutcome.GuidanceEnded
-    }
-
     private fun onFix(fix: LocationFix) {
         guarded {
             alerts.onFix()
@@ -244,8 +213,6 @@ internal class RecordingServiceWork(
         }
         applyState()
     }
-
-    private fun onCurrentFix(fix: LocationFix) = guarded { publishGuidance(guidance.onFix(fix)) }
 
     private fun addPhoto(
         file: String,
@@ -272,16 +239,10 @@ internal class RecordingServiceWork(
                     photos.stop()
                     alerts.onEnded()
                     onAlertsChanged(emptySet())
-                    guidance.end()
-                    publishGuidance(null)
                 }
             }
         }
         host.onStateChanged(state)
-    }
-
-    private fun publishGuidance(state: GuidanceState?) {
-        RecordingStatus.mutableGuidance.value = state
     }
 
     private fun onAlertStarted(alert: RecAlert) {

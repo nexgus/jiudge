@@ -12,7 +12,6 @@ import io.github.nexgus.jiudge.core.places.ProfilePlaces
 import io.github.nexgus.jiudge.core.profile.Axis
 import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.JiudgeException
-import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.StatsAxis
 import io.github.nexgus.jiudge.ui.Messages
 import io.github.nexgus.jiudge.ui.SnackbarAction
@@ -63,6 +62,9 @@ internal class StatsScreenState(
     val placeFailure: StateFlow<String?> = _placeFailure.asStateFlow()
 
     private var subject: Subject? = null
+
+    /** 最近一次移除地點的路線, 供畫面關閉後復原. */
+    private var undoable: Subject? = null
     private var opening: Job? = null
     private val writing = Mutex()
     private val marking = Mutex()
@@ -117,9 +119,10 @@ internal class StatsScreenState(
                 try {
                     val opened = read()
                     subject = opened
-                    val isTrack = opened.path.kind == PathKind.TRACK
                     val isNewPlan = opened.file == null && opened.path.name.isBlank()
-                    _ui.update { it.copy(title = if (isNewPlan) Messages.Stats.NEW_PLAN_TITLE else opened.path.name, isTrack = isTrack) }
+                    val timeRecord = withContext(io) { opened.path.timeRecord }
+                    val title = if (isNewPlan) Messages.Stats.NEW_PLAN_TITLE else opened.path.name
+                    _ui.update { it.copy(title = title, timeRecord = timeRecord) }
                     opened.stats = withContext(io) { source.compute(opened.path) }
                     refreshMarks()
                 } catch (e: JiudgeException) {
@@ -184,10 +187,21 @@ internal class StatsScreenState(
     private fun offerUndo(
         target: Subject,
         place: HiddenPlace,
-    ) = showMessage(
-        Messages.Stats.placeRemoved(place.name),
-        SnackbarAction(Messages.Stats.UNDO) { edit(target) { it.restoring(place) } },
-    )
+    ) {
+        undoable = target
+        showMessage(
+            Messages.Stats.placeRemoved(place.name),
+            SnackbarAction(Messages.Stats.UNDO) { edit(target) { it.restoring(place) } },
+        )
+    }
+
+    /** [old] 已改名為 [new], 使先前移除的地點仍可復原. */
+    suspend fun renamed(
+        old: String,
+        new: String,
+    ) = writing.withLock {
+        for (same in setOfNotNull(undoable, subject)) if (same.file == old) same.file = new
+    }
 
     /**
      * 以 [change] 的結果取代 [target] 的檔案. 依呼叫的順序逐一進行, 每次先重新讀取檔案, 使先前開啟的統計畫面

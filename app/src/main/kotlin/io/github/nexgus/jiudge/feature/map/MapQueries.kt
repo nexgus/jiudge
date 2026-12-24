@@ -90,7 +90,7 @@ internal class InstalledMapQueries : MapQueries {
     override suspend fun identify(
         at: LatLong,
         zoom: Int,
-    ): Result<List<SymbolCandidate>> = withContext(Dispatchers.IO) { SymbolIdentifier.query(at, zoom, IDENTIFY_RADIUS_PX) }
+    ): Result<List<SymbolCandidate>> = withContext(Dispatchers.IO) { SymbolIdentifier.query(at, zoom, IDENTIFY_RADIUS_DP) }
 
     /** 底圖的範圍. 無法讀取時為台灣一帶, 使座標的輸入照常可用. */
     private fun coverage(): BoundingBox {
@@ -109,8 +109,8 @@ internal class InstalledMapQueries : MapQueries {
     }
 
     private companion object {
-        /** 搜尋範圍 (PIS §5.7). */
-        const val IDENTIFY_RADIUS_PX = 32f
+        /** 搜尋範圍 (PIS §5.6). */
+        const val IDENTIFY_RADIUS_DP = 32f
 
         val TAIWAN = BoundingBox(21.5, 118.0, 26.6, 122.3)
     }

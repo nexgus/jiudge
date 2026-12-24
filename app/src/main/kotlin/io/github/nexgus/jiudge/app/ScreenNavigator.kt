@@ -31,7 +31,7 @@ sealed interface Screen {
     ) : Screen
 
     /**
-     * 照片檢視畫面. [file] 為錄製軌跡的檔名, 本次錄製時為 null. [photos] 為所點選的標記代表的照片,
+     * 照片檢視畫面. [file] 為路線檔案的指稱, 本次錄製時為 null. [photos] 為所點選的標記代表的照片,
      * [current] 為目前顯示的照片, 兩者皆為照片複本的檔名.
      */
     data class Photos(

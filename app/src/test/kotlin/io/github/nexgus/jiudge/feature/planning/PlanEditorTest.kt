@@ -5,13 +5,19 @@ import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.PlanDraft
 import io.github.nexgus.jiudge.core.paths.PlanSegment
+import io.github.nexgus.jiudge.core.paths.REC_ID
 import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.WaypointMark
+import io.github.nexgus.jiudge.core.paths.everything
 import io.github.nexgus.jiudge.core.paths.ll
 import io.github.nexgus.jiudge.core.paths.plan
+import io.github.nexgus.jiudge.core.paths.sectionsOf
+import io.github.nexgus.jiudge.core.paths.waypoints
 import io.github.nexgus.jiudge.core.routing.RouteResult
 import io.github.nexgus.jiudge.core.storage.AppPaths
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
+import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.StorageRule
 import io.github.nexgus.jiudge.core.storage.has
 import io.github.nexgus.jiudge.core.storage.put
@@ -103,8 +109,6 @@ class PlanEditorTest {
             statsOpened++
         }
 
-        override fun onEditStarted(file: String) = Unit
-
         override suspend fun requireFiles() = filesGranted
 
         override fun showMessage(text: String) {
@@ -135,7 +139,10 @@ class PlanEditorTest {
 
     private fun PlanEditor.addPoints(vararg points: Int) = points.forEach { press(PlanKey.ADD, p(it)) }
 
-    private val PlanEditor.points get() = state.value!!.doc.waypoints
+    private val PlanEditor.points get() =
+        state.value!!
+            .doc.pathPoints
+            .map { it.at }
     private val PlanEditor.keys get() = state.value!!.keys.map { it.key }
     private val PlanEditor.enabled get() =
         state.value!!
@@ -293,11 +300,10 @@ class PlanEditorTest {
         val (road, added) = listOf(ll(24.01, 121.0002), ll(24.02, 121.0002))
         assertEquals(listOf(p(0), p(1), added), editor.points)
         assertEquals(
-            listOf(p(1), road, added),
+            listOf(p(0), p(1), road, added),
             editor.state.value!!
-                .doc.segments
-                .last()
-                .points,
+                .doc.parts
+                .single(),
         )
     }
 
@@ -410,9 +416,9 @@ class PlanEditorTest {
         assertNull(draft())
         editor.addPoints(3)
         val draft = draft()!!
-        assertEquals(listOf(file, "原路線"), listOf(draft.source, draft.name))
-        assertEquals(HIDDEN, draft.hidden)
-        assertEquals(1, draft.unknown.size)
+        assertEquals(listOf(file, "原路線"), listOf(draft.source, draft.path.name))
+        assertEquals(HIDDEN, draft.path.hidden)
+        assertEquals(1, draft.path.unknown.size)
         assertTrue(editor.state.value!!.isChanged)
         editor.press(PlanKey.REMOVE_LAST)
         assertFalse(editor.state.value!!.isChanged)
@@ -439,11 +445,11 @@ class PlanEditorTest {
         val file = DraftFile(scope, late)
 
         fun put(vararg points: Int) =
-            file.put(PlanDraft("", null, SavedPath.ORIGIN_JIUDGE, points.map(::p), points.toList().zipWithNext(::seg)))
+            file.put(PlanDraft(null, plan().copy(sections = sectionsOf(points.map(::p), points.toList().zipWithNext(::seg)))))
         put(0)
         put(0, 1)
         runWrites()
-        assertEquals(listOf(p(0), p(1)), draft()!!.waypoints)
+        assertEquals(listOf(p(0), p(1)), draft()!!.path.waypoints)
         put(0, 1, 2)
         file.put(null)
         runWrites()
@@ -475,6 +481,104 @@ class PlanEditorTest {
         assertEquals(5L, current.createdAt)
     }
 
+    /** 儲存並編輯一條具備每一種資料的規劃路線, 例如由錄製軌跡的目錄移入者. */
+    private fun editEverything(): String {
+        dirs.jiudge.put("photos/$REC_ID/a.jpg")
+        val file = store.saveNew(everything(PathKind.PLAN), "全部")
+        runBlocking { opened.open(file) }
+        editor.startEdit(file)
+        return file
+    }
+
+    /** [path] 在最後加上 [points] 個點之後的內容. */
+    private fun assertOnlyAdded(
+        path: SavedPath,
+        points: Int,
+    ) {
+        val before = everything(PathKind.PLAN)
+        assertEquals(before.copy(sections = emptyList()), path.copy(name = "", createdAt = before.createdAt, sections = emptyList()))
+        // 沒有標記的最後一點與標為不能移除的路段的終點意義相同, 加點之後才仍可辨認.
+        val sections =
+            before.sections.map { section ->
+                val last = section.points.last()
+                val isMarked = section.points.size == 1 || last.mark != null
+                section.copy(points = section.points.dropLast(1) + if (isMarked) last else last.copy(mark = WaypointMark.FIXED))
+            }
+        assertEquals(sections.dropLast(1), path.sections.dropLast(1))
+        val (old, new) = sections.last().points to path.sections.last().points
+        assertEquals(old, new.take(old.size))
+        assertEquals(points, new.drop(old.size).count { it.mark == WaypointMark.PLAN })
+    }
+
+    @Test
+    fun `editing keeps everything but the added points`() {
+        val file = editEverything()
+        assertFalse(PlanKey.REMOVE_LAST in editor.enabled)
+        editor.addPoints(3, 4)
+        editor.press(PlanKey.REMOVE_LAST)
+        editor.press(PlanKey.SAVE)
+        editor.overwrite()
+        assertOnlyAdded(store.load(file), 1)
+        editor.startEdit(file)
+        editor.addPoints(5)
+        editor.press(PlanKey.SAVE)
+        editor.askCopyName()
+        editor.save("副本")
+        assertOnlyAdded(store.load(file), 1)
+        assertOnlyAdded(
+            store.load(
+                store
+                    .list()
+                    .paths
+                    .single { it.name == "副本" }
+                    .file,
+            ),
+            2,
+        )
+    }
+
+    @Test
+    fun `a draft keeps everything of the edited path`() {
+        val file = editEverything()
+        editor.addPoints(3)
+        val again = create()
+        offer(again)
+        again.resumeDraft()
+        assertEquals(editor.state.value!!.doc, again.state.value!!.doc)
+        assertOnlyAdded(again.current()!!, 1)
+        again.press(PlanKey.REMOVE_LAST)
+        assertFalse(again.state.value!!.isChanged)
+        assertNull(draft())
+        again.addPoints(3)
+        again.press(PlanKey.SAVE)
+        again.overwrite()
+        assertOnlyAdded(store.load(file), 1)
+    }
+
+    @Test
+    fun `a draft of a previous version finds the edited plan`() {
+        // 前一版以檔名指稱, 而兩個目錄可能有同名的檔案.
+        val leg = """{"k":"seg","i":0,"pts":[[24.0,121.0],[24.01,121.0]]}"""
+        val header = """{"v":3,"name":"原路線","createdAt":5,"origin":"jiudge"}"""
+        dirs.jiudge.put("plans/a.jsonl", header + "\n" + leg)
+        dirs.jiudge.put("tracks/a.jsonl", header + "\n" + """{"k":"pt","lat":24.0,"lon":121.0,"t":1}""")
+        val waypoints = (0..2).map { """{"k":"wpt","i":$it,"lat":${24 + it / 100.0},"lon":121.0}""" }
+        val added = """{"k":"seg","i":1,"pts":[[24.01,121.0],[24.02,121.0]]}"""
+        for (source in listOf("a.jsonl", "../plans/a.jsonl")) {
+            val lines = listOf("""{"v":3,"name":"原路線","origin":"jiudge","source":"$source"}""") + waypoints + leg + added
+            dirs.app.put("planning/draft.jsonl", lines.joinToString("\n"))
+            val again = create()
+            offer(again)
+            again.resumeDraft()
+            assertEquals("plans/a.jsonl", again.state.value!!.editedFile)
+            assertEquals(listOf(p(0), p(1), p(2)), again.points)
+            assertTrue(again.state.value!!.isChanged)
+            again.press(PlanKey.REMOVE_LAST)
+            assertFalse(again.state.value!!.isChanged)
+            again.back()
+        }
+    }
+
     @Test
     fun `a draft with a single point continues`() {
         editor.startNew()
@@ -484,7 +588,7 @@ class PlanEditorTest {
         again.resumeDraft()
         assertEquals(listOf(p(0)), again.points)
         again.addPoints(1)
-        assertEquals(2, draft()!!.waypoints.size)
+        assertEquals(2, draft()!!.path.waypoints.size)
     }
 
     @Test
@@ -548,29 +652,61 @@ class PlanEditorTest {
     }
 
     @Test
-    fun `an edited plan replaces its file`() {
-        val file = existing()
-        editor.startEdit(file)
-        editor.addPoints(3)
-        editor.press(PlanKey.SAVE)
-        assertEquals(PlanDialog.Save("原路線"), editor.dialog.value)
-        editor.save("改名")
-        val saved = opened.paths.value.single()
-        assertEquals("改名", saved.path.name)
-        assertEquals(5L, saved.path.createdAt)
-        assertEquals(HIDDEN, saved.path.hidden)
-        assertEquals(1, store.list().paths.size)
-    }
-
-    @Test
-    fun `an edited plan can keep its name`() {
+    fun `an edited plan updates its file without asking again`() {
         editor.startEdit(existing())
         editor.addPoints(3)
         editor.press(PlanKey.SAVE)
-        editor.save("原路線")
+        assertEquals(PlanDialog.Choose("原路線"), editor.dialog.value)
+        editor.overwrite()
         assertNull(editor.state.value)
+        assertNull(editor.dialog.value)
+        assertNull(draft())
         val saved = opened.paths.value.single()
-        assertEquals(listOf(4, 3), listOf(saved.path.waypoints.size, saved.path.segments.size))
+        assertEquals("原路線", saved.path.name)
+        assertEquals(5L, saved.path.createdAt)
+        assertEquals(HIDDEN, saved.path.hidden)
+        assertEquals(listOf(p(0), p(1), p(2), p(3)), saved.path.waypoints)
+        assertEquals(1, saved.path.sections.size)
+        assertEquals(1, store.list().paths.size)
+        assertEquals(listOf(Messages.Planning.saved("原路線")), host.messages)
+    }
+
+    @Test
+    fun `saving as another plan keeps the edited one`() {
+        val file = existing()
+        val before = store.load(file)
+        editor.startEdit(file)
+        editor.addPoints(3)
+        editor.press(PlanKey.SAVE)
+        editor.askCopyName()
+        assertEquals(PlanDialog.Save("原路線", isCopy = true), editor.dialog.value)
+        editor.save("原路線")
+        assertEquals(PlanDialog.Save("原路線", isCopy = true, isNameTaken = true), editor.dialog.value)
+        editor.save("新路線")
+        assertNull(editor.state.value)
+        assertEquals(before, store.load(file))
+        val saved = opened.paths.value.single()
+        assertEquals("新路線", saved.path.name)
+        assertEquals(NOW, saved.path.createdAt)
+        assertEquals(HIDDEN, saved.path.hidden)
+        assertEquals(4, saved.path.waypoints.size)
+        assertEquals(2, store.list().paths.size)
+    }
+
+    @Test
+    fun `closing either dialog returns to editing`() {
+        val file = existing()
+        val before = store.load(file)
+        editor.startEdit(file)
+        editor.addPoints(3)
+        editor.press(PlanKey.SAVE)
+        editor.closeDialog()
+        editor.press(PlanKey.SAVE)
+        editor.askCopyName()
+        editor.closeDialog()
+        assertNull(editor.dialog.value)
+        assertEquals(4, editor.points.size)
+        assertEquals(before, store.load(file))
         assertEquals(1, store.list().paths.size)
     }
 
@@ -584,6 +720,8 @@ class PlanEditorTest {
         offer(again)
         again.resumeDraft()
         again.press(PlanKey.SAVE)
+        // 沒有可以更新的檔案, 因此直接輸入名稱.
+        assertEquals(PlanDialog.Save("原路線"), again.dialog.value)
         again.save("原路線")
         assertEquals(
             NOW,
@@ -618,13 +756,43 @@ class PlanEditorTest {
         host.filesGranted = true
         editor.press(PlanKey.SAVE)
         // 路線子資料夾的位置被檔案佔用, 因此無法寫入.
-        dirs.jiudge.resolve("paths").deleteRecursively()
-        dirs.jiudge.put("paths", "")
+        dirs.jiudge.resolve("plans").deleteRecursively()
+        dirs.jiudge.put("plans", "")
         editor.save("新路線")
         assertEquals(Messages.Common.SAVE_FAILED_TITLE, (editor.dialog.value as PlanDialog.Failure).title)
         editor.closeDialog()
         assertEquals(2, editor.points.size)
         assertTrue(draft() != null)
+        editor.press(PlanKey.SAVE)
+        assertEquals(PlanDialog.Save("新路線"), editor.dialog.value)
+    }
+
+    @Test
+    fun `a draft not yet asked about is asked before editing starts`() {
+        editor.startNew()
+        editor.addPoints(0, 1)
+        val kept = draft()
+
+        val again = create()
+        again.startMeasure()
+        offer(again)
+        again.endMeasure()
+        again.startNew()
+        assertEquals(PlanDialog.Draft, again.dialog.value)
+        assertNull(again.state.value)
+        assertEquals(kept, draft())
+        // 啟動流程隨後詢問時, 等待同一個對話框.
+        val asking = offer(again)
+        assertTrue(asking.isActive)
+        again.resumeDraft()
+        assertTrue(asking.isCompleted)
+        assertEquals(2, again.points.size)
+
+        val third = create()
+        third.startNew()
+        third.discardDraft()
+        assertTrue(third.points.isEmpty())
+        assertNull(draft())
     }
 
     @Test
@@ -646,7 +814,7 @@ class PlanEditorTest {
         assertNull(editor.state.value)
         assertNull(draft())
         assertEquals(listOf(file), opened.paths.value.map { it.file })
-        assertEquals(2, store.load(file).segments.size)
+        assertEquals(2, store.load(file).waypoints.size - 1)
     }
 
     @Test

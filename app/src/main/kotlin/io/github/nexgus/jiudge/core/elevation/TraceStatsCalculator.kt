@@ -12,20 +12,20 @@ object TraceStatsCalculator {
 
     /**
      * @param parts 各不相連的部分. 沒有點的部分略過.
-     * @param times 各點的時刻, 與 [sectionEnds] 只用於錄製軌跡.
+     * @param times 各點的時刻, 沒有時刻的點為 null. 全部的點皆沒有時刻時, 結果與傳入 null 相同.
      * @param sectionEnds 各錄製區段暫停或結束的時刻, 沒有紀錄者為 null.
      * @throws JiudgeException `STATS_FAILED`, 路線的內容無法計算.
      */
     fun compute(
         parts: List<List<LatLong>>,
-        times: List<List<Long>>?,
+        times: List<List<Long?>>?,
         sectionEnds: List<Long?>?,
         dem: DemElevation,
     ): TraceStats = compute(parts, times, sectionEnds, dem::elevationAt)
 
     internal fun compute(
         parts: List<List<LatLong>>,
-        times: List<List<Long>>?,
+        times: List<List<Long?>>?,
         sectionEnds: List<Long?>?,
         elevationAt: ElevationLookup,
     ): TraceStats =
@@ -34,16 +34,26 @@ object TraceStatsCalculator {
             val sampled = used.map { SampledPart(parts[it], null, elevationAt) }
             val clocks =
                 times?.let { all ->
-                    used.mapIndexed { i, part -> SectionClock(sampled[i], all[part], sectionEnds?.get(part)) }
+                    used.mapIndexed { i, part -> clockOf(sampled[i], all[part], sectionEnds?.get(part)) }
                 }
-            summarize(sampled, clocks)
+            summarize(sampled, clocks?.takeIf { all -> all.any { it != null } })
         } catch (e: RuntimeException) {
             throw JiudgeException(ErrorCode.STATS_FAILED, e)
         }
 
+    private fun clockOf(
+        part: SampledPart,
+        times: List<Long?>,
+        endedAt: Long?,
+    ): SectionClock? {
+        require(times.size == part.points.size) { "點數與時刻數不同" }
+        return timedRange(times, endedAt)?.let { SectionClock(part, times, it) }
+    }
+
+    /** @param clocks 各部分的時間, 沒有任何時刻的部分為 null. */
     private fun summarize(
         parts: List<SampledPart>,
-        clocks: List<SectionClock>?,
+        clocks: List<SectionClock?>?,
     ): TraceStats {
         val climb = ClimbCounter()
         for (part in parts) {
@@ -62,13 +72,13 @@ object TraceStatsCalculator {
             maxElevationM = meters.maxOrNull(),
             minElevationM = meters.minOrNull(),
             profile = profile(parts, clocks),
-            time = clocks?.takeIf { it.isNotEmpty() }?.let { timeStats(parts, it, distanceM) },
+            time = clocks?.let { timeStats(it.filterNotNull()) },
         )
     }
 
     private fun profile(
         parts: List<SampledPart>,
-        clocks: List<SectionClock>?,
+        clocks: List<SectionClock?>?,
     ): Profile {
         val samples = mutableListOf<ProfileSample>()
         val breaks = mutableListOf<Int>()
@@ -90,31 +100,29 @@ object TraceStatsCalculator {
                         at = GeoMath.pointAlong(part.points, part.cumulative, sample.distanceM),
                     )
             }
-            if (clock != null) {
-                recorded += part.cumulative.mapIndexed { k, meters -> RecordedPoint(startM + meters, startMs + clock.elapsedAt(k)) }
-                startMs += clock.durationMs
+            // 各部分以索引對應, 因此沒有時刻的部分列為空.
+            if (clocks != null) {
+                recorded += clock?.points?.map { k -> RecordedPoint(startM + part.cumulative[k], startMs + clock.elapsedAt(k)) }.orEmpty()
             }
+            if (clock != null) startMs += clock.durationMs
             startM += part.totalM
         }
         return Profile(samples, breaks, recorded)
     }
 
-    private fun timeStats(
-        parts: List<SampledPart>,
-        clocks: List<SectionClock>,
-        distanceM: Double,
-    ): TimeStats {
+    private fun timeStats(clocks: List<SectionClock>): TimeStats {
         var movingMs = 0L
         var maxMps: Double? = null
-        parts.forEachIndexed { i, part ->
-            for (k in 1 until part.points.size) {
-                val ms = clocks[i].times[k] - clocks[i].times[k - 1]
-                if (ms <= 0) continue
-                val mps = (part.cumulative[k] - part.cumulative[k - 1]) * MS_PER_S / ms
-                if (mps >= MOVING_MPS) movingMs += ms
-                maxMps = maxOf(maxMps ?: mps, mps)
+        for (clock in clocks) {
+            clock.forEachStep { ms, meters ->
+                if (ms > 0) {
+                    val mps = meters * MS_PER_S / ms
+                    if (mps >= MOVING_MPS) movingMs += ms
+                    maxMps = maxOf(maxMps ?: mps, mps)
+                }
             }
         }
+        val distanceM = clocks.sumOf { it.distanceM }
         val totalMs = clocks.sumOf { it.durationMs }
         // 時刻倒退的檔案, 移動時間的總和可能大於總時間.
         movingMs = movingMs.coerceAtMost(totalMs)
@@ -136,47 +144,90 @@ object TraceStatsCalculator {
 
     private const val MS_PER_S = 1000.0
 
-    /** 一個錄製區段的時間. */
+    /**
+     * 一個部分的時間. 只涵蓋第一個到最後一個有時刻的點, 其間沒有時刻的點依距離內插.
+     *
+     * @param range [times] 的 [timedRange].
+     */
     private class SectionClock(
         private val part: SampledPart,
-        val times: List<Long>,
-        endedAt: Long?,
+        private val times: List<Long?>,
+        range: LongRange,
     ) {
-        // 時刻倒退的點取先前最晚的時刻, 使經過時間沿路線遞增.
+        /** 涵蓋的點的索引. */
+        val points: IntRange = times.indexOfFirst { it != null }..times.indexOfLast { it != null }
+
+        // 時刻倒退的點取先前最晚的時刻, 使經過時間沿路線遞增. 不在 [points] 內者為 0.
         private val increasing = LongArray(times.size)
 
-        val startedAt: Long = times.first()
-
-        /** 不早於最後一點, 因為暫停的時刻取自手機的時鐘, 點的時刻取自定位. */
-        val endedAt: Long
-
+        val startedAt: Long = range.first
+        val endedAt: Long = range.last
         val durationMs: Long get() = endedAt - startedAt
 
+        /** 涵蓋的範圍的長度. */
+        val distanceM: Double get() = part.cumulative[points.last] - part.cumulative[points.first]
+
         init {
-            require(times.size == part.points.size) { "點數與時刻數不同" }
             var latest = startedAt
-            times.forEachIndexed { i, time ->
-                latest = maxOf(latest, time)
+            var previous = points.first
+            for (i in points) {
+                latest = maxOf(latest, times[i] ?: continue)
                 increasing[i] = latest
+                for (k in previous + 1 until i) increasing[k] = between(previous, i, part.cumulative[k])
+                previous = i
             }
-            this.endedAt = maxOf(endedAt ?: latest, latest)
         }
 
-        /** 第 [point] 點的經過時間, 自本區段開始起算. */
+        /** 依序以相鄰兩個有時刻的點的時間差與距離呼叫 [action]. */
+        inline fun forEachStep(action: (ms: Long, meters: Double) -> Unit) {
+            var previous = points.first
+            for (i in points.first + 1..points.last) {
+                val time = times[i] ?: continue
+                action(time - times[previous]!!, part.cumulative[i] - part.cumulative[previous])
+                previous = i
+            }
+        }
+
+        /** 第 [point] 點的經過時間, 自本部分的第一個時刻開始起算. */
         fun elapsedAt(point: Int): Long = increasing[point] - startedAt
 
-        /** 沿線 [distanceM] 處的時刻, 由前後兩點依距離內插. 停留時為抵達的時刻. */
-        fun timeAt(distanceM: Double): Long {
-            var low = 0
-            var high = increasing.lastIndex
+        /** 沿線 [distanceM] 處的時刻, 由前後兩點依距離內插. 停留時為抵達的時刻. 不在涵蓋的範圍內時為 null. */
+        fun timeAt(distanceM: Double): Long? {
+            if (points.first > 0 && distanceM < part.cumulative[points.first]) return null
+            if (points.last < times.lastIndex && distanceM > part.cumulative[points.last]) return null
+            var low = points.first
+            var high = points.last
             while (low < high) {
                 val middle = (low + high) / 2
                 if (part.cumulative[middle] < distanceM) low = middle + 1 else high = middle
             }
-            val length = if (low == 0) 0.0 else part.cumulative[low] - part.cumulative[low - 1]
-            if (length <= 0) return increasing[low]
-            val fraction = ((distanceM - part.cumulative[low - 1]) / length).coerceIn(0.0, 1.0)
-            return increasing[low - 1] + ((increasing[low] - increasing[low - 1]) * fraction).toLong()
+            return if (low == points.first) increasing[low] else between(low - 1, low, distanceM)
+        }
+
+        private fun between(
+            from: Int,
+            to: Int,
+            distanceM: Double,
+        ): Long {
+            val length = part.cumulative[to] - part.cumulative[from]
+            if (length <= 0) return increasing[to]
+            val fraction = ((distanceM - part.cumulative[from]) / length).coerceIn(0.0, 1.0)
+            return increasing[from] + ((increasing[to] - increasing[from]) * fraction).toLong()
         }
     }
+}
+
+/**
+ * 一個部分的第一個時刻與結束的時刻. [times] 皆為 null 時為 null.
+ *
+ * 結束的時刻不早於任何一點, 因為暫停的時刻 [endedAt] 取自手機的時鐘, 點的時刻取自定位. 最後一點沒有時刻時
+ * 不採用 [endedAt], 因為它與最後一個時刻之間的路程不在範圍內.
+ */
+internal fun timedRange(
+    times: List<Long?>,
+    endedAt: Long?,
+): LongRange? {
+    val start = times.firstNotNullOfOrNull { it } ?: return null
+    val latest = times.maxOf { it ?: start }
+    return start..maxOf(latest, endedAt?.takeIf { times.last() != null } ?: latest)
 }

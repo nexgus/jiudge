@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mapsforge.core.model.LatLong
 
-/** PIS §5.15 的判定. */
+/** PIS §5.14 的判定. */
 class LocationFollowTest {
     private val follow = LocationFollow()
     private val camera = MapCamera(LatLong(24.0, 121.0), 14.0)

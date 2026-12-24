@@ -168,7 +168,7 @@ class RudyMapView(
 
     /**
      * 以動畫使 [at] 位於畫面座標 ([x], [y]), 省略時為檢視的中央. [zoom] 與 [rotation] 省略時維持不變.
-     * 手機設定要求移除動畫時直接移到 (PIS §5.15).
+     * 手機設定要求移除動畫時直接移到 (PIS §5.14).
      */
     fun moveTo(
         at: LatLong,
@@ -179,7 +179,7 @@ class RudyMapView(
     ) = animateTo(projectionOf(destination).cameraWith(at, x, y, limitZoom(zoom), normalizeDegrees(rotation)), at)
 
     /**
-     * 以動畫把 [points] 的外接矩形放進畫面上的 [area], 四周各留 48 dp, 縮放不大於 17 (PIS §5.15).
+     * 以動畫把 [points] 的外接矩形放進畫面上的 [area], 四周各留 48 dp, 縮放不大於 17 (PIS §5.14).
      * [area] 為 null 時為整個檢視. [endRoom] 為最後一點的右側另須留出的像素. 角度不變. 檢視的大小確定之前呼叫時, 於確定後移動.
      */
     fun fitTo(

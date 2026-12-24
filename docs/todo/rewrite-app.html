@@ -107,9 +107,9 @@ table#t-s5 > * > tr > :nth-child(3){width:28%}
 table#t-s5 > thead > tr > :nth-child(3){white-space:nowrap}
 /* t-dev */
 table#t-dev > * > tr > :nth-child(1){white-space:nowrap}
-table#t-dev > * > tr > :nth-child(2){width:56%}
+table#t-dev > * > tr > :nth-child(2){width:59%}
 table#t-dev > thead > tr > :nth-child(2){white-space:nowrap}
-table#t-dev > * > tr > :nth-child(3){width:44%}
+table#t-dev > * > tr > :nth-child(3){width:41%}
 table#t-dev > thead > tr > :nth-child(3){white-space:nowrap}
 /* t-alt */
 table#t-alt > * > tr > :nth-child(1){white-space:nowrap}
@@ -122,7 +122,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
 <body>
 
 <h1>Jiudge App 重寫計劃書</h1>
-<p class="meta">最後更新: 2026-12-24. 依據: MRS v0.6, PES v0.23, UX 規格書 v0.22, ARCH v0.20, PIS v0.22.</p>
+<p class="meta">最後更新: 2026-12-24. 依據: MRS v0.7, PES v0.24, UX 規格書 v0.23, ARCH v0.21, PIS v0.23.</p>
 <details open class="toc-block"><summary>目錄</summary><nav><ul class="toc-list">
   <li id="toc-1" class="toc-d1"><a href="#sec-1">1. 目的</a></li>
   <li id="toc-2" class="toc-d1"><a href="#sec-2">2. 定義</a></li>
@@ -216,7 +216,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
 <p class="back-to-toc"><a href="#toc-4-1">回到目錄</a></p>
 
 <h3 id="sec-4-2">4.2 取回的資源</h3>
-<p>下列檔案自封存目錄複製到新的 <code>app/</code>, 位置與內容不變:</p>
+<p>下列檔案自封存目錄複製到新的 <code>app/</code>, 位置不變. 路線計算的設定檔依 PIS §5.3 修改, 其餘的內容不變:</p>
 <ul>
   <li>路線計算的設定檔 <code>app/src/main/assets/hiking-mountain.brf</code> 與 <code>hiking-mountain-tough.brf</code>.</li>
   <li>符號的中文名稱對照 <code>app/src/main/assets/symbols.json</code>.</li>
@@ -230,18 +230,18 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
 <table id="t-port">
   <thead><tr><th>舊的位置</th><th>新的模組</th><th>須修改之處</th></tr></thead>
   <tbody>
-  <tr><td><code>core/<wbr>geo/<wbr>Twd97.<wbr>kt</code>, <code>core/<wbr>geo/<wbr>PolylineSimplify.<wbr>kt</code></td><td><code>Twd97</code>, <code>PolylineSimplify</code></td><td>兩點距離等共用的計算移到 <code>GeoMath</code>. 分帶的判定依 PIS §5.8.</td></tr>
+  <tr><td><code>core/<wbr>geo/<wbr>Twd97.<wbr>kt</code>, <code>core/<wbr>geo/<wbr>PolylineSimplify.<wbr>kt</code></td><td><code>Twd97</code>, <code>PolylineSimplify</code></td><td>兩點距離等共用的計算移到 <code>GeoMath</code>. 分帶的判定依 PIS §5.7.</td></tr>
   <tr><td><code>core/<wbr>mapdata/<wbr>Downloader.<wbr>kt</code>, <code>ZipExtractor.<wbr>kt</code></td><td><code>Downloader</code>, <code>ZipExtractor</code></td><td>續傳紀錄依 PIS §2.10, 只在同一個鏡像站續傳. 錯誤改為 PIS §4.6 的代碼.</td></tr>
   <tr><td><code>core/<wbr>mapdata/<wbr>MapDataCatalog.<wbr>kt</code>, <code>MapDataInstaller.<wbr>kt</code>, <code>MapUpdateChecker.<wbr>kt</code>, <code>MapVersion.<wbr>kt</code></td><td><code>MapDataCatalog</code>, <code>MapDataInstaller</code>, <code>MapUpdateChecker</code></td><td>安裝到版本資料夾並寫入完成標記 (PIS §3.4). 版本紀錄改為地圖資料清單 (PIS §2.4).</td></tr>
   <tr><td><code>core/<wbr>location/<wbr>GpsSource.<wbr>kt</code>, <code>HeadingProvider.<wbr>kt</code></td><td><code>GpsSource</code>, <code>HeadingProvider</code></td><td>網路定位取代衛星定位的等待時間由 20 秒改為 30 秒 (PIS §5.1).</td></tr>
-  <tr><td><code>core/<wbr>index/</code>, <code>feature/<wbr>search/<wbr>PlaceSearch.<wbr>kt</code></td><td><code>PlaceIndex</code>, <code>PlaceIndexBuilder</code>, <code>PlaceIndexStore</code>, <code>PlaceSearch</code></td><td>同一地點的判定由相距 50 m 改為 5 m (PIS §5.6). 索引移到 <code>places/<wbr>places.<wbr>index</code>. 搜尋加入 TWD67 座標.</td></tr>
+  <tr><td><code>core/<wbr>index/</code>, <code>feature/<wbr>search/<wbr>PlaceSearch.<wbr>kt</code></td><td><code>PlaceIndex</code>, <code>PlaceIndexBuilder</code>, <code>PlaceIndexStore</code>, <code>PlaceSearch</code></td><td>同一地點的判定由相距 50 m 改為 5 m (PIS §5.5). 索引移到 <code>places/<wbr>places.<wbr>index</code>. 搜尋加入 TWD67 座標.</td></tr>
   <tr><td><code>feature/<wbr>map/<wbr>RudyMapView.<wbr>kt</code>, <code>RawLabelStore.<wbr>kt</code>, <code>LabelOverlayView.<wbr>kt</code></td><td><code>RudyMapView</code>, <code>LabelOverlay</code></td><td>依地圖資料清單開啟檔案, 並在清單更換時重新開啟. 加入標示層.</td></tr>
   <tr><td><code>feature/<wbr>identify/<wbr>SymbolIdentifier.<wbr>kt</code>, <code>SymbolTable.<wbr>kt</code>, <code>SvgSymbol.<wbr>kt</code></td><td><code>SymbolIdentifier</code>, <code>SymbolTable</code></td><td>介面依 PIS §4.2.2.</td></tr>
   <tr><td><code>core/<wbr>elevation/</code>, <code>core/<wbr>stats/</code></td><td><code>DemElevation</code>, <code>SlopeSampler</code>, <code>SlopeScale</code>, <code>TraceStatsCalculator</code></td><td>區分涵蓋範圍外與無法讀取. 每個不相連的部分各自計算 (PIS §5.2).</td></tr>
-  <tr><td><code>core/<wbr>routing/</code></td><td><code>RouteCalculator</code>, <code>ToughPathDetector</code></td><td>加入第一點的移入, 附近沒有路的判定與 60 秒時限 (PIS §5.3).</td></tr>
+  <tr><td><code>core/<wbr>routing/</code></td><td><code>RouteCalculator</code></td><td>加入第一點的移入, 附近沒有路的判定與 60 秒時限. 艱難路線改以路網資料的標籤判定 (PIS §5.3).</td></tr>
   <tr><td><code>data/<wbr>route/<wbr>Trace.<wbr>kt</code>, <code>PathStore.<wbr>kt</code></td><td><code>TraceCodec</code>, <code>PathStore</code></td><td>格式版本由 2 改為 3, 並讀取版本 1 與 2 (PIS §2.1). 加入鎖定, 照片與兩步驟的儲存 (PIS §4.2.7).</td></tr>
   <tr><td><code>data/<wbr>route/<wbr>GpxImporter.<wbr>kt</code>, <code>GpxExporter.<wbr>kt</code></td><td><code>GpxImporter</code>, <code>GpxExporter</code></td><td>保留不相連的部分與錄製區段 (PIS §4.4, §4.5).</td></tr>
-  <tr><td><code>feature/<wbr>stats/<wbr>ChartViewport.<wbr>kt</code>, <code>ElevationProfileChart.<wbr>kt</code></td><td><code>ProfileChartPainter</code>, <code>ElevationProfileChart</code></td><td>畫法移到 <code>ProfileChartPainter</code>, 供畫面與圖片共用. 加上地點的標示與時間橫軸 (PIS §5.11).</td></tr>
+  <tr><td><code>feature/<wbr>stats/<wbr>ChartViewport.<wbr>kt</code>, <code>ElevationProfileChart.<wbr>kt</code></td><td><code>ProfileChartPainter</code>, <code>ElevationProfileChart</code></td><td>畫法移到 <code>ProfileChartPainter</code>, 供畫面與圖片共用. 加上地點的標示與時間橫軸 (PIS §5.10).</td></tr>
   <tr><td><code>feature/<wbr>recording/<wbr>FixGate.<wbr>kt</code></td><td><code>FixGate</code></td><td>門檻與 PIS 表 5-1 相同, 維持不變. 介面改用 <code>LocationFix</code>.</td></tr>
   </tbody>
 </table>
@@ -264,7 +264,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tr><td>1. 封存與骨架</td><td>無</td><td>否</td></tr>
   <tr><td>2. 地圖</td><td>下載與更新地圖, 看地圖, 現在位置, 搜尋地點, 符號說明, 狀態檢查</td><td>是, 第一次覆蓋舊版</td></tr>
   <tr><td>3. 路線</td><td>檔案管理, 規劃, 量測, 統計, GPX 檔的匯入, 匯出與分享</td><td>是</td></tr>
-  <tr><td>4. 錄製</td><td>錄製, 導引, 照片</td><td>是</td></tr>
+  <tr><td>4. 錄製</td><td>錄製, 照片</td><td>是</td></tr>
   <tr><td>5. 圖片與影片</td><td>存成圖片, 製作影片</td><td>是</td></tr>
   </tbody>
 </table>
@@ -313,13 +313,13 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tbody>
   <tr><td>路線檔案</td><td><code>core/<wbr>paths/</code> 的 <code>PathStore</code>, <code>TraceCodec</code>, <code>PhotoStore</code>, <code>GpxImporter</code>, <code>GpxExporter</code>; <code>core/<wbr>storage/</code> 的 <code>PathSummaryCache</code>, <code>ShareProvider</code></td><td>可同時進行</td></tr>
   <tr><td>統計與剖面圖</td><td><code>core/<wbr>elevation/</code> 的 <code>SlopeSampler</code>, <code>SlopeScale</code>, <code>TraceStatsCalculator</code>; <code>core/<wbr>profile/</code> 的 <code>ProfileChartPainter</code>, <code>ElevationProfileChart</code>; <code>core/<wbr>places/</code> 的 <code>ProfilePlaces</code></td><td>可同時進行</td></tr>
-  <tr><td>路線計算</td><td><code>core/<wbr>routing/</code> 的 <code>RouteCalculator</code>, <code>ToughPathDetector</code></td><td>可同時進行</td></tr>
+  <tr><td>路線計算</td><td><code>core/<wbr>routing/</code> 的 <code>RouteCalculator</code></td><td>可同時進行</td></tr>
   <tr><td>路線的畫法</td><td><code>core/<wbr>overlay/</code> 的 <code>PathPainter</code>, <code>PathOverlayLayer</code></td><td>統計與剖面圖完成後</td></tr>
   <tr><td>檔案管理, 統計, 匯入與匯出</td><td><code>feature/<wbr>files/</code> 的 <code>FileManagerState</code>; <code>feature/<wbr>stats/</code> 的 <code>StatsScreenState</code>; <code>feature/<wbr>transfer/</code> 的 <code>ImportCoordinator</code>, <code>ExportCoordinator</code> (GPX 檔)</td><td>路線檔案, 統計與剖面圖完成後</td></tr>
   <tr><td>規劃與量測</td><td><code>feature/<wbr>planning/</code> 的 <code>PlanEditor</code>; <code>feature/<wbr>map/</code> 的 <code>OpenedPaths</code>, 路線卡與路線清單</td><td>前五組完成後</td></tr>
   </tbody>
 </table>
-<p>接續錄製, 導引, 照片, 存成圖片與製作影片的入口在這個階段停用, 於階段 4 與階段 5 啟用.</p>
+<p>接續錄製, 照片, 存成圖片與製作影片的入口在這個階段停用, 於階段 4 與階段 5 啟用.</p>
 <p class="back-to-toc"><a href="#toc-5-3">回到目錄</a></p>
 
 <h3 id="sec-5-4">5.4 階段 4, 錄製</h3>
@@ -327,10 +327,9 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <thead><tr><th>工作</th><th>模組與目錄</th><th>同時進行</th></tr></thead>
   <tbody>
   <tr><td>錄製的寫入</td><td><code>service/<wbr>recording/</code> 的 <code>FixGate</code>, <code>RecordingJournal</code>, <code>RecordingSession</code>, <code>RecordingStatus</code></td><td>可同時進行</td></tr>
-  <tr><td>導引</td><td><code>service/<wbr>recording/</code> 的 <code>Guidance</code></td><td>可同時進行</td></tr>
-  <tr><td>照片檢視</td><td><code>feature/<wbr>photo/</code> 的 <code>PhotoViewerState</code>; 照片標記的合一與縮圖 (PIS §5.5)</td><td>可同時進行</td></tr>
-  <tr><td>錄製服務</td><td><code>service/<wbr>recording/</code> 的 <code>RecordingService</code>, <code>PhotoWatcher</code>, <code>RecordingAlerts</code>; <code>AndroidManifest.<wbr>xml</code> 查詢相機 App 的宣告 (PIS §4.3.4)</td><td>錄製的寫入與導引完成後</td></tr>
-  <tr><td>錄製的畫面</td><td><code>feature/<wbr>map/</code> 的錄製面板, 錄製狀態列, 導引對話框與錄製中地圖的移動; <code>LaunchCoordinator</code> 的恢復</td><td>前四組完成後</td></tr>
+  <tr><td>照片檢視</td><td><code>feature/<wbr>photo/</code> 的 <code>PhotoViewerState</code>; 照片標記的合一與縮圖 (PIS §5.4)</td><td>可同時進行</td></tr>
+  <tr><td>錄製服務</td><td><code>service/<wbr>recording/</code> 的 <code>RecordingService</code>, <code>PhotoWatcher</code>, <code>RecordingAlerts</code>; <code>AndroidManifest.<wbr>xml</code> 查詢相機 App 的宣告 (PIS §4.3.4)</td><td>錄製的寫入完成後</td></tr>
+  <tr><td>錄製的畫面</td><td><code>feature/<wbr>map/</code> 的錄製面板, 錄製狀態列與錄製中地圖的移動; <code>LaunchCoordinator</code> 的恢復</td><td>前三組完成後</td></tr>
   </tbody>
 </table>
 <p class="back-to-toc"><a href="#toc-5-4">回到目錄</a></p>
@@ -357,7 +356,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <li>TWD67 的換算, 以 <code>temp/pis-work/exp-twd67/data</code> 的控制點核對.</li>
   <li>路線檔案版本 1 與 2 的讀取, 寫入中斷的最後一行, 未知種類的紀錄.</li>
   <li>錄製暫存檔在每一個儲存步驟中斷後的恢復 (PIS §2.2).</li>
-  <li>導引的剩餘距離, 抵達與原路返回起點, 包括原路來回的路線.</li>
+  <li>艱難路線的規則, 包括點加在艱難路線上, 該點附近另有其他的路, 以及不經過艱難路線即無法到達 (PIS §5.3).</li>
   <li>照片的判定, 包括存入的 App, 資料夾, 相機資訊, 以及不足一秒的拍攝時刻.</li>
   <li>影片的分段與視角的計算.</li>
 </ul>
@@ -394,7 +393,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tbody>
   <tr><td>2</td><td>地圖更新的檢查, 中斷下載後續傳, 地圖旋轉與縮放, 五種座標格式, 地點搜尋, 符號說明, 狀態檢查</td><td>戶外的現在位置與方向</td></tr>
   <tr><td>3</td><td>規劃, 編輯與量測; 開啟, 改名與刪除測試用的路線; 統計與剖面圖; GPX 檔的匯入與匯出; 強制結束後恢復規劃草稿</td><td>分享 GPX 檔給其他 App; 從電腦的檔案管理程式查看 Jiudge 資料夾</td></tr>
-  <tr><td>4</td><td>開始, 暫停, 繼續與儲存; 強制結束後恢復錄製; 關閉定位功能的異常通知</td><td>實際走一段路, 包括螢幕關閉, 導引, 拍照與原路返回</td></tr>
+  <tr><td>4</td><td>開始, 暫停, 繼續與儲存; 強制結束後恢復錄製; 關閉定位功能的異常通知</td><td>實際走一段路, 包括螢幕關閉與拍照</td></tr>
   <tr><td>5</td><td>存成圖片; 三種影片長度的製作時間; 取消製作; 製作中強制結束</td><td>檢視圖片與影片; 開啟圖片與影片所在的資料夾</td></tr>
   </tbody>
 </table>
@@ -409,8 +408,8 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tr><td>3</td><td>規劃的第一點以該點與東方 1 m 之處計算一段, 取得路網上的位置 (PIS §5.3). 在步道旁, 路口與沒有路的地方各試三處, 結果須與地圖上的路相符.</td><td>改以東, 南, 西, 北四個方向依序計算, 取移動距離最短的結果.</td></tr>
   <tr><td>3</td><td>寫入檔案後通知媒體掃描 (PIS §3.5). 手機保持連接時, 電腦上須看得到新檔案.</td><td>規格改為重新連接 USB 後可見.</td></tr>
   <tr><td>4</td><td>沒有位置權限而恢復錄製時, 以綁定維持錄製服務 (PIS §7.3). 切換到其他 App 10 分鐘後返回, 錄製須仍為已暫停.</td><td>取消綁定. 錄製暫存檔已寫入儲存裝置, 使用者返回時重新執行恢復.</td></tr>
-  <tr><td>4</td><td>照片存入相簿後隨即加入錄製軌跡 (PIS §5.5). 螢幕關閉時由鎖定畫面開啟相機拍照, 解鎖後照片須已加入.</td><td>返回 Jiudge 與儲存時的查詢仍會加入照片. 記錄該手機的延遲, 由使用者決定是否增加定時查詢.</td></tr>
-  <tr><td>5</td><td>在 Pixel 10a 上, 30, 45 與 60 秒的影片分別在 45, 60 與 75 秒內製作完成 (PIS §5.13.5).</td><td>找出最耗時的步驟並改善. 仍不符合時, 以測得的時間提出新的條件, 由使用者決定.</td></tr>
+  <tr><td>4</td><td>照片存入相簿後隨即加入錄製軌跡 (PIS §5.4). 螢幕關閉時由鎖定畫面開啟相機拍照, 解鎖後照片須已加入.</td><td>返回 Jiudge 與儲存時的查詢仍會加入照片. 記錄該手機的延遲, 由使用者決定是否增加定時查詢.</td></tr>
+  <tr><td>5</td><td>在 Pixel 10a 上, 30, 45 與 60 秒的影片分別在 45, 60 與 75 秒內製作完成 (PIS §5.12.5).</td><td>找出最耗時的步驟並改善. 仍不符合時, 以測得的時間提出新的條件, 由使用者決定.</td></tr>
   </tbody>
 </table>
 <p class="back-to-toc"><a href="#toc-6-5">回到目錄</a></p>

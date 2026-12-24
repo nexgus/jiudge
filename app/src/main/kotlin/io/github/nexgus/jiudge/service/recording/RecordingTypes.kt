@@ -1,7 +1,6 @@
 package io.github.nexgus.jiudge.service.recording
 
 import io.github.nexgus.jiudge.core.storage.ErrorCode
-import org.mapsforge.core.model.LatLong
 
 /** 錄製的狀態 (PES 表 9-1). 未儲存的錄製於恢復後為 [PAUSED]. */
 enum class RecState { IDLE, RECORDING, PAUSED }
@@ -42,15 +41,11 @@ sealed interface RecAlert {
 
 /** 命令的一次性結果, 與錄製中發生的寫入失敗. */
 sealed interface RecOutcome {
-    /**
-     * [source] 為接續錄製的原檔的檔名, 已由 [file] 取代. 新錄製時為 null.
-     * [guidanceEnded] 為導引隨錄製結束, 須另外告知.
-     */
+    /** [source] 為接續錄製的原檔的指稱, 已由 [file] 取代. 新錄製時為 null. */
     data class Saved(
         val file: String,
         val name: String,
         val source: String?,
-        val guidanceEnded: Boolean = false,
     ) : RecOutcome
 
     /** [name] 為使用者輸入的名稱, 供重新顯示對話框. */
@@ -59,10 +54,9 @@ sealed interface RecOutcome {
         val name: String,
     ) : RecOutcome
 
-    /** [source] 為接續錄製的原檔的檔名, 供放回地圖. 新錄製時為 null. [guidanceEnded] 同 [Saved]. */
+    /** [source] 為接續錄製的原檔的指稱, 供放回地圖. 新錄製時為 null. */
     data class Discarded(
         val source: String?,
-        val guidanceEnded: Boolean = false,
     ) : RecOutcome
 
     data class StartFailed(
@@ -75,32 +69,4 @@ sealed interface RecOutcome {
     data class WriteFailed(
         val error: ErrorCode,
     ) : RecOutcome
-
-    /** 導引因路線被關閉, 刪除或進入編輯而結束. 隨錄製結束者見 [Saved] 與 [Discarded]. */
-    data object GuidanceEnded : RecOutcome
 }
-
-/** 導引的對象 (PES §9.8). */
-sealed interface GuidanceTarget {
-    /** [parts] 為路線原本的方向, 不隨 [reversed] 改變. */
-    data class Path(
-        val file: String,
-        val name: String,
-        val parts: List<List<LatLong>>,
-        val reversed: Boolean,
-    ) : GuidanceTarget
-
-    /** 原路返回起點. */
-    data object Backtrack : GuidanceTarget
-}
-
-/** [USER] 為使用者選擇 "結束導引", [OTHER] 為導引的路線被關閉, 刪除或進入編輯. */
-enum class GuidanceEndReason { USER, OTHER }
-
-/** @property route 依導引方向排列的路線. */
-data class GuidanceState(
-    val target: GuidanceTarget,
-    val route: List<List<LatLong>>,
-    val remainingM: Double,
-    val arrived: Boolean,
-)

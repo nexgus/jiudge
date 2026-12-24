@@ -23,12 +23,17 @@ class FixGate {
     internal var latest: LocationFix? = null
         private set
 
+    /** [reset] 之後是否收到過精度足夠的定位. */
+    internal var hasAccurateFix = false
+        private set
+
     /** 開始, 接續或繼續錄製時呼叫. [anchor] 為上一個寫入點, 尚無任何點時為 null. */
     fun reset(anchor: LocationFix?) {
         this.anchor = anchor
         pending = null
         provisional = null
         latest = null
+        hasAccurateFix = false
     }
 
     /** 收到 [fix] 後應依序寫入的點, 0 至 2 個. */
@@ -39,6 +44,7 @@ class FixGate {
             return emptyList()
         }
         latest = fix
+        if (isAccurate(fix)) hasAccurateFix = true
         if (anchor == null) return offerFirst(fix)
         // 精度不足的定位不能證實暫緩的定位, 後者繼續等待.
         if (!isAccurate(fix)) return emptyList()

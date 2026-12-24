@@ -39,11 +39,12 @@ data class SymbolCandidate(
     val at: LatLong,
 )
 
-/** 依點選處查詢底圖的地物 (PIS §4.2.2, §5.7). 建立過 [RudyMapView] 之後才能使用. */
+/** 依點選處查詢底圖的地物 (PIS §4.2.2, §5.6). 建立過 [RudyMapView] 之後才能使用. */
 object SymbolIdentifier {
     private const val MIN_ZOOM = 12
     private const val MAX_ZOOM = 17
     private const val MIN_RADIUS_M = 4.0
+    private const val BASE_TILE_SIZE = 256
     private const val MAX_RADIUS_M = 25.0
 
     @Volatile
@@ -56,18 +57,18 @@ object SymbolIdentifier {
     }
 
     /**
-     * 距 [at] 在畫面上 [radiusPx] 像素以內的地物, 依候選的順序排列, 沒有時為空清單.
+     * 距 [at] 在畫面上 [radiusDp] dp 以內的地物, 依候選的順序排列, 沒有時為空清單.
      *
      * 查詢會讀取檔案, 不可在主執行緒呼叫.
      */
     fun query(
         at: LatLong,
         zoom: Int,
-        radiusPx: Float,
+        radiusDp: Float,
     ): Result<List<SymbolCandidate>> {
         val installed = InstalledMap(MapDataManifest.current())
         val tileSize = DisplayModel().tileSize
-        val radiusM = radiusM(at, zoom, radiusPx, tileSize)
+        val radiusM = radiusM(at, zoom, radiusDp, tileSize)
         val found =
             installed.basemap?.let { read(it, at, zoom.coerceIn(MIN_ZOOM, MAX_ZOOM).toByte(), radiusM, tileSize) }
         if (found == null) {
@@ -80,10 +81,12 @@ object SymbolIdentifier {
     internal fun radiusM(
         at: LatLong,
         zoom: Int,
-        radiusPx: Float,
+        radiusDp: Float,
         tileSize: Int,
     ): Double {
         val projection = MapProjection(MapCamera(at, zoom.toDouble()), 0, 0, tileSize)
+        // 圖磚的邊長隨螢幕密度放大, 密度為 1 時為 256 像素.
+        val radiusPx = radiusDp * tileSize / BASE_TILE_SIZE
         return (radiusPx * projection.metersPerPixel).coerceIn(MIN_RADIUS_M, MAX_RADIUS_M)
     }
 

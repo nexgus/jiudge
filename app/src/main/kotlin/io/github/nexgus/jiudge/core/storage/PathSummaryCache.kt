@@ -4,9 +4,9 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
 
-/** 檔案清單的摘要快取 (PIS §2.9), 以路線檔案的檔名為鍵. 不是資料的來源, 遺失時由路線檔案重建. */
+/** 檔案清單的摘要快取 (PIS §2.9), 以指稱路線檔案的路徑為鍵. 不是資料的來源, 遺失時由路線檔案重建. */
 object PathSummaryCache {
-    private const val VERSION = 1
+    private const val VERSION = 2
 
     /** 無法讀取或解析時為空的對照表. 欄位有誤的一筆略過. */
     fun load(): Map<String, Summary> {

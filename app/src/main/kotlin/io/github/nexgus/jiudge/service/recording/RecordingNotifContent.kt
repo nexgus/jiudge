@@ -51,7 +51,6 @@ internal fun recordingNotif(
     isPaused: Boolean,
     info: RecInfo,
     alerts: Set<RecAlert>,
-    guidance: GuidanceState?,
     now: Long,
     canResume: Boolean,
 ): RecordingNotifContent {
@@ -61,7 +60,7 @@ internal fun recordingNotif(
         return RecordingNotifContent(
             RecordingNotif.RECORDING,
             Messages.Recording.PAUSED,
-            Messages.Recording.notification(elapsed, distance, null),
+            Messages.Recording.notification(elapsed, distance),
             R.drawable.ms_pause,
             RECORD_LIGHT,
             if (canResume) ResumeKey.COMMAND else ResumeKey.ACTIVITY,
@@ -72,7 +71,7 @@ internal fun recordingNotif(
         when {
             RecAlert.LocationOff in alerts -> Messages.Recording.NOTIFICATION_LOCATION_OFF
             noFix != null -> Messages.Recording.notificationNoFix(noFix.minutes)
-            else -> Messages.Recording.notification(elapsed, distance, guidance?.let(::guidanceText))
+            else -> Messages.Recording.notification(elapsed, distance)
         }
     return RecordingNotifContent(
         RecordingNotif.RECORDING,
@@ -83,9 +82,6 @@ internal fun recordingNotif(
         RECORD_LIGHT,
     )
 }
-
-private fun guidanceText(state: GuidanceState): String =
-    if (state.arrived) Messages.Recording.ARRIVED else Messages.Recording.remaining(distanceText(state.remainingM))
 
 internal fun alertNotif(alert: RecAlert) =
     RecordingNotifContent(

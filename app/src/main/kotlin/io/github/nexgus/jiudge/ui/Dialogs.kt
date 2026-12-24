@@ -1,11 +1,17 @@
 package io.github.nexgus.jiudge.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -15,6 +21,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,9 +31,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -35,6 +44,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
+
+/** M3 停用的文字的不透明度. */
+private const val DISABLED_ALPHA = 0.38f
 
 /** 一組按鍵中的主要操作. */
 @Composable
@@ -65,6 +77,58 @@ fun DialogTextButton(
             ButtonDefaults.textButtonColors()
         }
     TextButton(onClick = onClick, enabled = enabled, colors = colors) { Text(label, style = Jiudge.textStyles.button) }
+}
+
+/**
+ * 對話框中的一個選項, [note] 說明選擇後的結果 (UX §4.2).
+ *
+ * @param danger 以錯誤色顯示名稱, 用於不可復原的選項.
+ */
+@Composable
+fun ChoiceRow(
+    label: String,
+    note: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    danger: Boolean = false,
+) {
+    val color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(vertical = 6.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Text(label, style = Jiudge.textStyles.button, color = color)
+        Text(note, style = Jiudge.textStyles.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 單選項的一列, 整列皆可點選. 各列須放在帶有 `selectableGroup` 的容器中. */
+@Composable
+fun RadioRow(
+    label: String,
+    isSelected: Boolean,
+    onSelect: () -> Unit,
+    enabled: Boolean = true,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .selectable(selected = isSelected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = isSelected, onClick = null, enabled = enabled)
+        Text(
+            label,
+            style = Jiudge.textStyles.body,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else DISABLED_ALPHA),
+        )
+    }
 }
 
 /** 不可復原操作的確認按鍵, 以錯誤色填色. */
@@ -196,13 +260,17 @@ fun FailureDialog(
 }
 
 /**
- * 名稱欄的對話框 (UX §4.8). 開啟時取得焦點; 名稱為空白時確認鍵停用.
+ * 名稱欄的對話框 (UX §4.8). 名稱為空白時確認鍵停用.
  *
  * @param onConfirm 收到 [NameInput.normalize] 後的名稱.
  * @param neutralLabel 第三個按鍵, 例如結束錄製的不儲存.
  * @param confirmEnabled 名稱以外停用確認鍵的條件.
  * @param isError 因名稱重複而重新顯示時傳 true, [initialName] 傳使用者原本的輸入. 說明顯示於名稱欄下方,
  *   因為限時訊息會被對話框與鍵盤遮住. 使用者修改名稱後即消失.
+ * @param errorText 名稱重複的說明.
+ * @param hint 名稱欄下方的說明, 例如確認鍵停用的原因. 名稱重複的說明優先於它.
+ * @param isFocused 名稱欄取得焦點並顯示鍵盤. 橫式時鍵盤會遮住 [content].
+ * @param content 名稱欄之下的其他欄位.
  */
 @Composable
 fun NameDialog(
@@ -216,7 +284,12 @@ fun NameDialog(
     neutralLabel: String? = null,
     onNeutral: () -> Unit = {},
     confirmEnabled: Boolean = true,
+    dismissEnabled: Boolean = true,
     isError: Boolean = false,
+    errorText: String = Messages.Common.NAME_TAKEN,
+    hint: String? = null,
+    isFocused: Boolean = true,
+    content: @Composable ColumnScope.() -> Unit = {},
 ) {
     var value by rememberSaveable(initialName, stateSaver = TextFieldValue.Saver) {
         val text = NameInput.take(initialName, NameInput.MAX_LENGTH)
@@ -228,13 +301,14 @@ fun NameDialog(
     val name = NameInput.normalize(value.text)
     val canConfirm = confirmEnabled && name.isNotEmpty()
     val showsError = isError && value.text == initialName
+    val supporting = if (showsError) errorText else hint
     JiudgeDialog(
         onDismissRequest = onDismiss,
         title = title,
         confirmButton = { DialogFilledButton(confirmLabel, { onConfirm(name) }, enabled = canConfirm) },
         dismissButtons = {
             if (neutralLabel != null) DialogTextButton(neutralLabel, onNeutral)
-            DialogTextButton(dismissLabel, onDismiss)
+            DialogTextButton(dismissLabel, onDismiss, enabled = dismissEnabled)
         },
     ) {
         OutlinedTextField(
@@ -257,12 +331,13 @@ fun NameDialog(
             label = { Text(fieldLabel) },
             singleLine = true,
             isError = showsError,
-            supportingText = if (showsError) ({ Text(Messages.Common.NAME_TAKEN) }) else null,
+            supportingText = supporting?.let { { Text(it) } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (canConfirm) onConfirm(name) }),
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
         )
-        LaunchedEffect(Unit) { focusRequester.requestFocus() }
+        content()
+        LaunchedEffect(isFocused) { if (isFocused) focusRequester.requestFocus() }
     }
 }
 

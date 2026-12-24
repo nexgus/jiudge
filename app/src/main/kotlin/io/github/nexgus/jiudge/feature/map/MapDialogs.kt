@@ -10,14 +10,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,6 +36,7 @@ import io.github.nexgus.jiudge.ui.JiudgeDialog
 import io.github.nexgus.jiudge.ui.JiudgeIcon
 import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.RadioRow
 import org.mapsforge.core.model.LatLong
 
 /** "設定" 對話框 (PES §11.2). 選擇後立即生效. */
@@ -61,18 +60,7 @@ internal fun SettingsDialog(
         )
         Column(Modifier.selectableGroup()) {
             for (option in ScreenOrientation.entries) {
-                val isSelected = option == orientation
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .selectable(selected = isSelected, role = Role.RadioButton) { onOrientation(option) },
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = isSelected, onClick = null)
-                    Text(option.label, style = Jiudge.textStyles.body, color = MaterialTheme.colorScheme.onSurface)
-                }
+                RadioRow(option.label, option == orientation, { onOrientation(option) })
             }
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)

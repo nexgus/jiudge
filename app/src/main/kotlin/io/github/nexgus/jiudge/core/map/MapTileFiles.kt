@@ -123,7 +123,7 @@ internal class MapTileFiles(
         )
 
     private companion object {
-        /** 使斜角的角落仍在快取中 (PIS §5.10, AD-2). */
+        /** 使斜角的角落仍在快取中 (PIS §5.9, AD-2). */
         const val SCREEN_RATIO = 2.0f
 
         val cacheCount = AtomicInteger()

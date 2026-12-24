@@ -103,8 +103,8 @@ class TraceCodecTest {
     @Test
     fun `an old plan with an imported leg is imported and disconnected legs become gaps`() {
         val imported = ""","origin":"gpx""""
-        val path =
-            pathOf(
+        val lines =
+            arrayOf(
                 oldHeader,
                 wpt(0, 1.0),
                 wpt(1, 2.0),
@@ -112,11 +112,15 @@ class TraceCodecTest {
                 seg(0, 1.0, 2.0, imported),
                 seg(1, 2.0, 3.0, imported),
                 seg(2, 5.0, 6.0, imported),
-            )!!
+            )
+        val path = pathOf(*lines)!!
+        val segments = parse(*lines)!!.planSegments()
         assertEquals(SavedPath.ORIGIN_IMPORT, path.origin)
-        assertEquals(listOf(true, true, true, false), path.segments.map { it.imported })
-        assertEquals(listOf(false, false, true, false), path.segments.map { it.gap })
+        assertEquals(listOf(true, true, true, false), segments.map { it.imported })
+        assertEquals(listOf(false, false, true, false), segments.map { it.gap })
         assertEquals(listOf(1.0, 2.0, 3.0, 5.0, 6.0, 7.0), path.waypoints.map { it.latitude })
+        val (plan, fixed) = WaypointMark.PLAN to WaypointMark.FIXED
+        assertEquals(listOf(listOf(null, fixed, fixed), listOf(null, fixed, plan)), path.sections.map { s -> s.points.map { it.mark } })
         assertEquals(listOf(listOf(1.0, 2.0, 3.0), listOf(5.0, 6.0, 7.0)), path.parts().map { p -> p.map { it.latitude } })
     }
 
@@ -124,7 +128,14 @@ class TraceCodecTest {
     fun `an old plan without imported legs is made by jiudge and has no gap`() {
         val path = pathOf(oldHeader, seg(0, 1.0, 2.0), seg(1, 2.5, 3.0))!!
         assertEquals(SavedPath.ORIGIN_JIUDGE, path.origin)
-        assertEquals(listOf(false, false), path.segments.map { it.gap })
+        assertEquals(1, path.sections.size)
+        assertTrue(
+            path.sections
+                .single()
+                .points
+                .filter { it.mark != null }
+                .all { it.mark == WaypointMark.PLAN },
+        )
     }
 
     @Test
@@ -150,7 +161,6 @@ class TraceCodecTest {
                 "",
                 "[1,2]",
                 pt(3).dropLast(1),
-                """{"k":"pt","lat":24.0,"lon":121.0}""",
                 """{"k":"pt","lat":"24","lon":121.0,"t":1}""",
                 """{"k":"pt","lat":91.0,"lon":121.0,"t":1}""",
                 """{"k":"seg","i":0,"pts":[[24.0,121.0]]}""",
@@ -163,6 +173,14 @@ class TraceCodecTest {
                 """{"k":"hide","name":"n","kind":"peak","lat":-91.0,"lon":121.0}""",
             )
         assertEquals(emptyList<TraceCodec.Record>(), parse(header, *damaged.toTypedArray())!!.records)
+    }
+
+    @Test
+    fun `a point without a readable time is kept without it`() {
+        for (time in listOf("", ""","t":null""", ""","t":"1"""")) {
+            val path = pathOf(header, """{"k":"pt","lat":24.0,"lon":121.0$time}""")!!
+            assertEquals(listOf(TrackPoint(24.0, 121.0, null)), path.sections.single().points)
+        }
     }
 
     @Test
@@ -189,7 +207,7 @@ class TraceCodecTest {
     fun `invalid headers make the file unreadable`() {
         val invalid =
             listOf(
-                """{"v":4,"name":"a","createdAt":1}""",
+                """{"v":5,"name":"a","createdAt":1}""",
                 """{"v":0,"name":"a","createdAt":1}""",
                 """{"name":"a","createdAt":1}""",
                 """{"v":3,"createdAt":1}""",
@@ -216,10 +234,10 @@ class TraceCodecTest {
     }
 
     @Test
-    fun `the written header is version 3 and omits absent fields`() {
+    fun `the written header is version 4 and omits absent fields`() {
         val json = JSONObject(written(plan(), "山").first())
         assertEquals(setOf("v", "name", "createdAt", "origin"), json.keys().asSequence().toSet())
-        assertEquals(3, json.getInt("v"))
+        assertEquals(4, json.getInt("v"))
         assertEquals("山", json.getString("name"))
     }
 
@@ -234,20 +252,45 @@ class TraceCodecTest {
 
     @Test
     fun `optional record fields are written only when they apply`() {
-        val lines =
-            written(plan(PlanSegment(listOf(ll(1.0, 1.0), ll(2.0, 2.0))), PlanSegment(listOf(ll(3.0, 3.0), ll(4.0, 4.0)), true, true)))
-                .filter { "seg" in it }
-                .map { JSONObject(it) }
-        assertEquals(setOf("k", "i", "pts"), lines[0].keys().asSequence().toSet())
-        assertEquals("import", lines[1].getString("origin"))
-        assertTrue(lines[1].getBoolean("gap"))
+        val points =
+            listOf(
+                TrackPoint(1.0, 1.0, null),
+                TrackPoint(2.0, 1.0, 7, network = true, mark = WaypointMark.FIXED),
+                TrackPoint(3.0, 1.0, null, mark = WaypointMark.PLAN),
+            )
+        val lines = written(plan().copy(sections = listOf(TrackSection(points)))).drop(2).map { JSONObject(it) }
+        assertEquals(setOf("k", "lat", "lon"), lines[0].keys().asSequence().toSet())
+        assertEquals(setOf("k", "lat", "lon", "t", "src", "wpt"), lines[1].keys().asSequence().toSet())
+        assertEquals(listOf("fixed", "plan"), lines.drop(1).map { it.getString("wpt") })
+        assertEquals(setOf("k", "lat", "lon", "wpt"), lines[2].keys().asSequence().toSet())
+    }
+
+    @Test
+    fun `an older plan is written without legs and reads back the same`() {
+        val path = pathOf(header, seg(0, 1.0, 2.0), seg(1, 3.0, 4.0, ""","origin":"import","gap":true"""))!!
+        val lines = written(path)
+        assertEquals(listOf("sec", "pt", "pt", "sec", "pt", "pt"), lines.drop(1).map { JSONObject(it).getString("k") })
+        assertEquals(path.sections, pathOf(*lines.toTypedArray())!!.sections)
+    }
+
+    @Test
+    fun `an unknown mark is treated as none`() {
+        val point = """{"k":"pt","lat":24.0,"lon":121.0,"wpt":"new"}"""
+        assertNull(
+            pathOf(header, point)!!
+                .sections
+                .single()
+                .points
+                .single()
+                .mark,
+        )
     }
 
     @Test
     fun `photos are written in time order between the points`() {
         val photos = listOf(15, 3, -1, 11, 99).map { PhotoMark("$it.jpg", at(it), ll(24.0, 121.0)) }
         val base = track(listOf(0, 10), listOf(20, 30), recId = REC_ID, photos = photos)
-        val path = base.copy(sections = base.sections.map { it.copy(endedAt = it.points.last().timeMs + 2_000) })
+        val path = base.copy(sections = base.sections.map { it.copy(endedAt = it.points.last().timeMs!! + 2_000) })
         val order =
             written(path).drop(1).map { line ->
                 val json = JSONObject(line)
@@ -261,7 +304,7 @@ class TraceCodecTest {
         val commit = TraceCodec.line(TraceCodec.Record.Commit("上山-1.jsonl", "0a1b2c3d"))
         val parsed = parse(header, pt(0), commit)!!
         assertEquals(TraceCodec.Record.Commit("上山-1.jsonl", "0a1b2c3d"), parsed.records.last())
-        assertEquals(emptyList<String>(), parsed.toSavedPath(CREATED, emptySet())!!.unknown)
+        assertEquals(emptyList<String>(), parsed.toSavedPath(PathKind.TRACK, CREATED, emptySet())!!.unknown)
     }
 
     @Test
@@ -285,7 +328,7 @@ class TraceCodecTest {
         val parsed = AppPaths.journal.bufferedReader().use(TraceCodec::readUnfinished)!!
         assertEquals(CREATED, parsed.header.startedAt)
         assertNotNull(parsed.header.recId)
-        val path = parsed.toSavedPath(at(9), emptySet())!!
+        val path = parsed.toSavedPath(PathKind.TRACK, at(9), emptySet())!!
         assertEquals("早", path.name)
         assertEquals(
             listOf(at(1) to false, at(2) to true),

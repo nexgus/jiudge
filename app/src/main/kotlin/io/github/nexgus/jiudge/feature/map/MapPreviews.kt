@@ -13,7 +13,6 @@ import io.github.nexgus.jiudge.core.geo.CoordinateReading
 import io.github.nexgus.jiudge.core.location.SignalRating
 import io.github.nexgus.jiudge.core.map.SymbolCandidate
 import io.github.nexgus.jiudge.core.paths.PhotoMark
-import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.places.Place
 import io.github.nexgus.jiudge.core.storage.MapOrientation
@@ -208,7 +207,6 @@ private fun previewRoute(
             createdAt = 0,
             origin = SavedPath.ORIGIN_JIUDGE,
             kind = kind,
-            waypoints = if (kind == PathKind.PLAN) points else emptyList(),
             photos = if (kind == PathKind.TRACK) List(12) { PhotoMark("$it.jpg", 0, SUMMIT) } else emptyList(),
         )
     return OpenedPath(id, name, path, listOf(points), distanceM, passCount)
@@ -268,7 +266,7 @@ private fun PlanningPreview(
     isComputing: Boolean = false,
 ) {
     val points = listOf(SUMMIT, LatLong(25.18, 121.53), LatLong(25.19, 121.54))
-    val doc = PlanDoc.of(points, points.zipWithNext { from, to -> PlanSegment(listOf(from, to)) })
+    val doc = points.fold(PlanDoc.EMPTY) { doc, at -> doc.appended(at, listOfNotNull(doc.last, at)) }
     val state =
         PlanState(
             mode,
@@ -317,13 +315,9 @@ private object NoActions : MapActions {
 
     override fun endRecording() = Unit
 
-    override fun openGuidance() = Unit
-
     override fun openRecordingStats() = Unit
 
     override fun continueRoute() = Unit
-
-    override fun guideRoute() = Unit
 
     override fun openMenu() = Unit
 

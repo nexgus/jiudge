@@ -18,7 +18,7 @@ import javax.xml.transform.dom.DOMSource
 import javax.xml.transform.stream.StreamResult
 
 /**
- * 由已安裝的地圖樣式取出標示層的樣式, 即步道與道路的線及其白邊 (PIS §5.10).
+ * 由已安裝的地圖樣式取出標示層的樣式, 即步道與道路的線及其白邊 (PIS §5.9).
  *
  * 結果不含引用圖檔的元素, 不需要地圖樣式的圖檔即可使用. 無法讀取或解析時為 MAP_UNREADABLE.
  */

@@ -18,7 +18,7 @@ private const val LONGEST_NAME = "玉山主峰北峰縱走經排雲山莊與圓�
 
 @Composable
 private fun DialogPreview(dialog: PlanDialog) {
-    JiudgeTheme { PlanDialogContent(dialog, {}, {}, {}, {}, {}) }
+    JiudgeTheme { PlanDialogContent(dialog, {}, {}, {}, {}, {}, {}, {}) }
 }
 
 @LightDarkPreview
@@ -48,6 +48,11 @@ private fun DraftDialogPreview() = DialogPreview(PlanDialog.Draft)
 @LightDarkPreview
 @Composable
 private fun DiscardDialogPreview() = DialogPreview(PlanDialog.Discard)
+
+@LightDarkPreview
+@Preview(name = "字級最大", widthDp = 320, heightDp = 640, fontScale = 2f)
+@Composable
+private fun ChooseDialogPreview() = DialogPreview(PlanDialog.Choose(LONGEST_NAME))
 
 @LightDarkPreview
 @Composable

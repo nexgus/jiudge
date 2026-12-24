@@ -45,7 +45,7 @@ internal data class PlanState(
             PaintedPath(
                 kind = if (mode == PlanMode.EDITING) PathStyleKind.EDITING else PathStyleKind.MEASURE,
                 parts = doc.parts,
-                points = doc.pathPoints(),
+                points = doc.pathPoints,
             )
 
     /** 按鍵列的項目, 由左至右. */
@@ -91,12 +91,27 @@ internal sealed interface PlanDialog {
     data object Discard : PlanDialog
 
     /**
+     * 儲存既有的規劃路線時, 選擇存檔或另存新檔.
+     *
+     * @property name 既有的規劃路線的名稱.
+     * @property isSaving 寫入中, 對話框的按鍵不起作用.
+     */
+    data class Choose(
+        val name: String,
+        val isSaving: Boolean = false,
+    ) : PlanDialog
+
+    /**
+     * 輸入名稱並存成新的規劃路線.
+     *
      * @property name 名稱欄的內容.
+     * @property isCopy 由另存新檔開啟.
      * @property isNameTaken 名稱重複而重新顯示.
      * @property isSaving 寫入中, 對話框的按鍵不起作用.
      */
     data class Save(
         val name: String,
+        val isCopy: Boolean = false,
         val isNameTaken: Boolean = false,
         val isSaving: Boolean = false,
     ) : PlanDialog

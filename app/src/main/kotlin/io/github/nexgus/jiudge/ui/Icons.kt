@@ -82,14 +82,6 @@ enum class JiudgeIcons(
         outlined(R.drawable.ms_stop, R.drawable.ms_stop_dark) +
             small(R.drawable.ms_stop_20, R.drawable.ms_stop_20_dark),
     ),
-    ROUTE(
-        outlined(R.drawable.ms_route, R.drawable.ms_route_dark) +
-            small(R.drawable.ms_route_20, R.drawable.ms_route_20_dark),
-    ),
-    SPORTS_SCORE(
-        outlined(R.drawable.ms_sports_score, R.drawable.ms_sports_score_dark) +
-            small(R.drawable.ms_sports_score_20, R.drawable.ms_sports_score_20_dark),
-    ),
     EDIT_ROAD(
         outlined(R.drawable.ms_edit_road, R.drawable.ms_edit_road_dark) +
             small(R.drawable.ms_edit_road_20, R.drawable.ms_edit_road_20_dark),

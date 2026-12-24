@@ -42,7 +42,7 @@ private const val PIN_HOLE_RADIUS = 80f
 private const val PIN_HALF_WIDTH = 320f
 
 /**
- * 現在位置, 指定的地點, 辨識到的符號與準心 (UX §5.5 至 §5.7). 尺寸依 PIS §5.10, 以畫面座標繪製而保持正立.
+ * 現在位置, 指定的地點, 辨識到的符號與準心 (UX §5.5 至 §5.7). 尺寸依 PIS §5.9, 以畫面座標繪製而保持正立.
  */
 internal class MarksOverlay(
     private val density: Float,

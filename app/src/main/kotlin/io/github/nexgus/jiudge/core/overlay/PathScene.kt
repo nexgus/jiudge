@@ -3,6 +3,7 @@ package io.github.nexgus.jiudge.core.overlay
 import io.github.nexgus.jiudge.core.elevation.SlopeProfile
 import io.github.nexgus.jiudge.core.map.MapProjection
 import org.mapsforge.core.model.LatLong
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.pow
@@ -18,6 +19,9 @@ private const val ARROW_CLEARANCE_DP = 14.0
 
 /** 箭頭的方向取前後各此距離的兩點. */
 private const val ARROW_REACH_DP = 3.0
+
+/** 沿線的距離大於直線距離的此倍數, 才是折返. */
+private const val MIN_DETOUR = 3
 
 /**
  * 取得一個不相連的部分的坡度. [previous] 為同一部分先前的結果, 供只續算新增的部分. 該部分的前段可能已經改變.
@@ -100,14 +104,14 @@ internal fun samplingOf(
     density: Float,
 ): Sampling = Sampling.onScreen(worldPixels(projection) / density, projection.metersPerPixel * density)
 
-/** 是否以 40% 不透明畫出 (PIS §5.10, UX §5.1). */
+/** 是否以 40% 不透明畫出 (PIS §5.9, UX §5.1). */
 internal fun isMuted(
     path: PaintedPath,
     all: List<PaintedPath>,
 ): Boolean =
     when {
         all.any { it.kind.isBeingPlaced } -> !path.kind.isBeingPlaced
-        all.any { it.isSelected } -> path.kind.isOpened && !path.isSelected && !path.isGuided
+        all.any { it.isSelected } -> path.kind.isOpened && !path.isSelected
         else -> false
     }
 
@@ -123,6 +127,10 @@ internal class SceneBuilder {
     private var tracers = emptyList<Tracer>()
     private var paths = emptyList<PaintedPath>()
 
+    /** 最近一次 [update] 加入了先前沒有的路線, 其坡度尚未計算. */
+    var hasNewPath = false
+        private set
+
     /** 含尚無任何點的編輯與量測, 其他路線依它變淡. */
     private var given = emptyList<PaintedPath>()
 
@@ -135,10 +143,13 @@ internal class SceneBuilder {
         val unused = tracers.toMutableList()
         this.paths = ordered
         given = paths
+        hasNewPath = false
         tracers =
             ordered.map { path ->
                 val line = path.parts.filter { it.isNotEmpty() }
-                val tracer = unused.maxByOrNull { it.commonPoints(line) }?.takeIf { it.commonPoints(line) > 0 } ?: Tracer()
+                val known = unused.maxByOrNull { it.commonPoints(line) }?.takeIf { it.commonPoints(line) > 0 }
+                if (known == null) hasNewPath = true
+                val tracer = known ?: Tracer()
                 unused -= tracer
                 tracer.also { it.trace(line, sampling) }
             }
@@ -188,7 +199,7 @@ internal class SceneBuilder {
             val spots = tracers[i].arrows
             // 折返處留下的箭頭須與在上的方向一致.
             result[i] =
-                (if (top > 1) spots.asReversed() else spots).filter { spot ->
+                (if (top != 1 && tracers[i].passCount > 1) spots.asReversed() else spots).filter { spot ->
                     !isCovered(spot, top) &&
                         above.none { it.isWithin(spot.x, spot.y, HALF_WIDTH_DP) } &&
                         placed.addIfClear(spot)
@@ -235,11 +246,10 @@ private class Tracer {
     var arrows = emptyList<ArrowSpot>()
         private set
 
-    fun topPass(path: PaintedPath): Int {
-        val last = runs.maxOf { it.pass }
-        // 縮小地圖後重複經過的次數可能減少.
-        return if (path.topPass == 0) last else minOf(path.topPass, last)
-    }
+    val passCount: Int get() = runs.maxOf { it.pass }
+
+    /** 縮小地圖後重複經過的次數可能減少. 為 0 時以後經過者在上. */
+    fun topPass(path: PaintedPath): Int = minOf(path.topPass, passCount)
 
     fun commonPoints(parts: List<List<LatLong>>): Int = line?.commonPoints(parts) ?: 0
 
@@ -317,7 +327,7 @@ private class Tracer {
         }
     }
 
-    /** 沿線 [at] 處, 即 ([x], [y]), 在判定距離以內的其他次經過. */
+    /** 沿線 [at] 處, 即 ([x], [y]), 在判定距離以內的其他次經過. 沿線的距離遠大於直線距離者為折返後的另一次經過, 不是相連的下一段. */
     private fun otherPasses(
         shape: PathShape,
         x: Double,
@@ -327,7 +337,8 @@ private class Tracer {
         val reach = shape.sampling.reach
         var result = 0L
         index.forNear(x, y) { j ->
-            if (isAnotherPass(shape.length[j] - at, reach) && hypot(shape.x[j] - x, shape.y[j] - y) <= reach) {
+            val gap = hypot(shape.x[j] - x, shape.y[j] - y)
+            if (gap <= reach && abs(shape.length[j] - at) > maxOf(reach, MIN_DETOUR * gap)) {
                 result = result or (1L shl minOf(passOf(j), Long.SIZE_BITS - 1))
             }
         }

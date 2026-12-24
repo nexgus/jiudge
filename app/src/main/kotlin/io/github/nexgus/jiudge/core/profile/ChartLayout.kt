@@ -10,7 +10,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 
-/** 圖形的尺寸, dp (PIS §5.11). */
+/** 圖形的尺寸, dp (PIS §5.10). */
 internal object ChartDp {
     const val CURVE = 4f
     const val LINE = 1f
@@ -121,9 +121,8 @@ internal class ChartLayout(
 
     fun yOf(meters: Double): Float = (plot.bottom - (meters - elevation.low) / (elevation.high - elevation.low) * plot.height).toFloat()
 
-    /** 畫面上 [x] 處最近的取樣點 (PIS §5.11). 沒有取樣點時為 null. */
-    fun sampleAt(x: Float): Int? =
-        if (series.samples.isEmpty()) null else series.nearestSample(viewport.start + fractionAt(x).toDouble() * viewport.span)
+    /** 畫面上 [x] 處最近的取樣點 (PIS §5.10). 橫軸上沒有取樣點時為 null. */
+    fun sampleAt(x: Float): Int? = series.nearestSample(viewport.start + fractionAt(x).toDouble() * viewport.span)
 
     /** [x] 在繪圖區寬度中的比例. */
     fun fractionAt(x: Float): Float = ((x - plot.left) / plot.width).coerceIn(0f, 1f)
@@ -158,8 +157,9 @@ internal class ChartLayout(
 
     /** 取樣點 [sample] 在橫軸上的位置, 不在可見範圍內時為 null. */
     fun cursorX(sample: Int): Float? =
-        series.xs
-            .getOrNull(sample)
+        sample
+            .takeIf { it in series.samples.indices }
+            ?.let(series::xOf)
             ?.takeIf(::isVisible)
             ?.let(::xOf)
 
@@ -298,10 +298,10 @@ internal class ChartLayout(
 
     /** 可見範圍涵蓋的沿線距離. 以時間為橫軸而停留不動時趨近於 0, 因此有下限. */
     private fun visibleDistance(): Double {
-        if (series.axis == Axis.DISTANCE || series.samples.isEmpty()) return viewport.span
-        val from = series.samples[series.nearestSample(viewport.start)].distanceM
-        val to = series.samples[series.nearestSample(viewport.end)].distanceM
-        return maxOf(to - from, Axis.DISTANCE.minSpan)
+        if (series.axis == Axis.DISTANCE) return viewport.span
+        val from = series.nearestSample(viewport.start) ?: return viewport.span
+        val to = series.nearestSample(viewport.end) ?: return viewport.span
+        return maxOf(series.samples[to].distanceM - series.samples[from].distanceM, Axis.DISTANCE.minSpan)
     }
 
     private fun place(marks: List<ProfileMark>): List<PlacedMark> {
@@ -348,7 +348,7 @@ internal class ChartLayout(
     }
 
     internal companion object {
-        /** 縱向誇大的上限 (PIS §5.11). */
+        /** 縱向誇大的上限 (PIS §5.10). */
         const val MAX_EXAGGERATION = 25.0
 
         private const val NAME_CHARS = 8

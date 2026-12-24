@@ -52,7 +52,7 @@ internal class RudyMapHandle(
         isPath: Boolean,
     ) = view.fitTo(points, area, if (isPath) totalRoom() else 0.0)
 
-    /** 總距離由終點向右伸出的寬度, 扣除已在按鍵左側留出的部分 (PIS §5.15). */
+    /** 總距離由終點向右伸出的寬度, 扣除已在按鍵左側留出的部分 (PIS §5.14). */
     private fun totalRoom(): Double {
         val metrics = view.resources.displayMetrics
         label.textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, TOTAL_SIZE_SP, metrics)

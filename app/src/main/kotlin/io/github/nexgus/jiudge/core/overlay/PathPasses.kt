@@ -28,7 +28,7 @@ internal class PassRun(
 )
 
 /**
- * 以方格索引畫出的線的各點, 判定各點是第幾次經過同一處 (PIS §5.10).
+ * 以方格索引畫出的線的各點, 判定各點是第幾次經過同一處 (PIS §5.9).
  *
  * 內容隨 [update] 改變, 不可由多個執行緒同時使用.
  */
@@ -113,7 +113,7 @@ internal class PassIndex {
             while (stop < end && passes[stop] == passes[i]) stop++
             val isShort = shape.length[stop - 1] - shape.length[i] < MIN_RUN * shape.sampling.reach
             if (i > firsts[0] && passes[i] != merged.last() && !isShort) {
-                firsts += i
+                firsts += if (passes[i] > merged.last()) turnBefore(shape, i, firsts.last()) else i
                 merged += passes[i]
             }
             i = stop
@@ -123,11 +123,50 @@ internal class PassIndex {
             PassRun(part, firsts[k], last, shape.length[firsts[k]], shape.length[last], merged[k])
         }
     }
+
+    /**
+     * 由原路折返而使次數增加時, 回傳折返的點, 否則回傳 [at]. [at] 為判定為另一次經過的第一點, [after] 為前一段的第一點.
+     *
+     * 折返處的前後沿線太近, 逐點判定時仍為同一次經過. 由 [at] 往回, 並由它先前經過的同一處往前, 兩者沿途相鄰而會合之處即折返的點.
+     */
+    private fun turnBefore(
+        shape: PathShape,
+        at: Int,
+        after: Int,
+    ): Int {
+        val reach = shape.sampling.reach
+
+        fun gap(
+            i: Int,
+            j: Int,
+        ) = hypot(shape.x[i] - shape.x[j], shape.y[i] - shape.y[j])
+        var out = -1
+        forNear(shape.x[at], shape.y[at]) { j ->
+            if (j in (out + 1)..<at && isAnotherPass(shape.length[at] - shape.length[j], reach) && gap(at, j) <= reach) out = j
+        }
+        if (out <= after) return at
+        var back = at
+        while (back - out > 1) {
+            val both = gap(out + 1, back - 1)
+            val outOnly = gap(out + 1, back)
+            val backOnly = gap(out, back - 1)
+            if (minOf(both, outOnly, backOnly) > reach) return at
+            if (both <= outOnly && both <= backOnly) {
+                out++
+                back--
+            } else if (outOnly <= backOnly) {
+                out++
+            } else {
+                back--
+            }
+        }
+        return back
+    }
 }
 
 /**
  * 路線卡的 "切換去回程" 可以切換的次數, 即經過同一處的最大次數. 為 1 時沒有重複經過, 不顯示此鍵.
- * 以 15 m 判定, 不隨縮放改變 (PIS §5.10). 不可在主執行緒呼叫.
+ * 以 15 m 判定, 不隨縮放改變 (PIS §5.9). 不可在主執行緒呼叫.
  */
 fun countPasses(parts: List<List<LatLong>>): Int {
     val first = parts.firstOrNull { it.isNotEmpty() }?.first() ?: return 1
@@ -135,11 +174,16 @@ fun countPasses(parts: List<List<LatLong>>): Int {
     return PassIndex().update(shape, 0).maxOf { it.pass }
 }
 
-/** 次數 [pass] 的上下順序, 大者在上. [topPass] 為最上層的次數, 其餘以次數小者在上. */
+/** 次數 [pass] 的上下順序, 大者在上. [topPass] 為最上層的次數, 其餘以次數小者在上. 為 0 時一律以次數大者在上. */
 internal fun passRank(
     pass: Int,
     topPass: Int,
-): Int = if (pass == topPass) Int.MAX_VALUE else -pass
+): Int =
+    when (topPass) {
+        0 -> pass
+        pass -> Int.MAX_VALUE
+        else -> -pass
+    }
 
 /** 沿線 [distance] 是否足以視為另一次經過. */
 internal fun isAnotherPass(

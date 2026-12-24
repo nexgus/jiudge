@@ -61,10 +61,9 @@ class ExportCoordinatorTest {
     fun tearDown() = scope.cancel()
 
     @Test
-    fun `exporting replaces the previous file and tells its location`() {
-        val file = store.saveNew(track(), "上山")
-        dirs.jiudge.put("exports/上山.gpx", "old")
-        exporter.exportGpx(file)
+    fun `exporting tells the location`() {
+        exporter.exportGpx(store.saveNew(track(), "上山"))
+        assertNull(exporter.dialog.value)
         val text = File(dirs.jiudge, "exports/上山.gpx").readText()
         assertTrue(text.contains("<trkpt"))
         val (message, action) = messages.single()
@@ -85,6 +84,71 @@ class ExportCoordinatorTest {
         canOpen = false
         open.onClick()
         assertEquals("這支手機無法直接開啟資料夾，檔案位於 文件／Jiudge／exports／上山.gpx。" to null, messages.last())
+    }
+
+    private fun exportTwice() {
+        val file = store.saveNew(track(), "上山")
+        dirs.jiudge.put("exports/上山.gpx", "old")
+        exporter.exportGpx(file)
+        assertEquals(ExportDialog.Exists("上山.gpx", "上山 (2).gpx"), exporter.dialog.value)
+        assertEquals("old", exported("上山"))
+        assertTrue(messages.isEmpty())
+    }
+
+    private fun exported(name: String) = File(dirs.jiudge, "exports/$name.gpx").readText()
+
+    private fun assertExported(name: String) {
+        assertTrue(exported(name).contains("<trkpt"))
+        assertEquals("已存到 文件／Jiudge／exports／$name.gpx。", messages.single().first)
+        assertNull(exporter.dialog.value)
+        assertFalse(exporter.busy.value)
+    }
+
+    @Test
+    fun `an existing file is replaced only when chosen`() {
+        exportTwice()
+        exporter.replace()
+        assertExported("上山")
+        assertFalse(dirs.jiudge.has("exports/上山 (2).gpx"))
+    }
+
+    @Test
+    fun `numbering keeps the existing files`() {
+        dirs.jiudge.put("exports/上山 (2).gpx", "older")
+        val file = store.saveNew(track(), "上山")
+        dirs.jiudge.put("exports/上山.gpx", "old")
+        exporter.exportGpx(file)
+        assertEquals(ExportDialog.Exists("上山.gpx", "上山 (3).gpx"), exporter.dialog.value)
+        exporter.autoNumber()
+        assertExported("上山 (3)")
+        assertEquals("old", exported("上山"))
+        assertEquals("older", exported("上山 (2)"))
+    }
+
+    @Test
+    fun `renaming asks again while the name is taken`() {
+        exportTwice()
+        exporter.askName()
+        assertEquals(ExportDialog.Rename("上山"), exporter.dialog.value)
+        exporter.rename("上山")
+        assertEquals(ExportDialog.Rename("上山", isError = true), exporter.dialog.value)
+        exporter.rename("下:山")
+        assertExported("下-山")
+        assertEquals("old", exported("上山"))
+        // 只改變匯出的檔名, 路線本身的名稱不變.
+        assertEquals("上山", store.load(store.scan(emptyMap()).keys.single()).name)
+    }
+
+    @Test
+    fun `cancelling exports nothing`() {
+        exportTwice()
+        exporter.cancel()
+        exporter.replace()
+        assertNull(exporter.dialog.value)
+        assertFalse(exporter.busy.value)
+        assertEquals("old", exported("上山"))
+        assertEquals(listOf("上山.gpx"), File(dirs.jiudge, "exports").list()!!.toList())
+        assertTrue(messages.isEmpty())
     }
 
     @Test
@@ -122,14 +186,14 @@ class ExportCoordinatorTest {
 
     @Test
     fun `a failure tells the reason and leaves no file`() {
-        exporter.exportGpx("沒有-1.jsonl")
+        exporter.exportGpx("tracks/沒有-1.jsonl")
         assertEquals(ErrorCode.NOT_FOUND.reason, exporter.failure.value)
         assertFalse(exporter.busy.value)
         exporter.dismissFailure()
         assertNull(exporter.failure.value)
 
-        val damaged = dirs.jiudge.put("paths/壞-1.jsonl", "damaged").name
-        exporter.shareGpx(damaged)
+        dirs.jiudge.put("tracks/壞-1.jsonl", "damaged")
+        exporter.shareGpx("tracks/壞-1.jsonl")
         assertEquals(ErrorCode.UNREADABLE.reason, exporter.failure.value)
         assertTrue(shared.isEmpty())
         assertTrue(messages.isEmpty())

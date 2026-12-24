@@ -3,7 +3,7 @@ package io.github.nexgus.jiudge.feature.map
 import io.github.nexgus.jiudge.core.map.MapCamera
 
 /**
- * 錄製中, 看得到現在位置時使它留在畫面上的判定 (PIS §5.15). 只決定是否移動, 不操作地圖.
+ * 錄製中, 看得到現在位置時使它留在畫面上的判定 (PIS §5.14). 只決定是否移動, 不操作地圖.
  */
 internal class LocationFollow {
     /** 上次判定時地圖的位置. 尚未判定時為 null. */

@@ -19,7 +19,7 @@ internal data class ElevationAxis(
     val ticks: List<Tick> get() = multiples(low, high, step).map { Tick(it, "${it.roundToLong()} m") }
 }
 
-/** 刻度的間距與縱軸的範圍 (PIS §5.11). */
+/** 刻度的間距與縱軸的範圍 (PIS §5.10). */
 internal object ChartTicks {
     private const val MINUTE_MS = 60_000.0
     private const val HOUR_MS = 60 * MINUTE_MS

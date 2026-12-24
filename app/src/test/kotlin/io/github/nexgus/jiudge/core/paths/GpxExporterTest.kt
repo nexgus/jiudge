@@ -1,6 +1,7 @@
 package io.github.nexgus.jiudge.core.paths
 
 import io.github.nexgus.jiudge.core.elevation.Elevation
+import io.github.nexgus.jiudge.core.storage.PathKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -62,13 +63,25 @@ class GpxExporterTest {
         val path = track(listOf(0, 1, 7), listOf(20), listOf(30, 31)).copy(name = "晨")
         val content = GpxImporter.parse(export(path).byteInputStream())
         assertEquals("晨", content.name)
-        assertEquals(path.sections, content.toSavedPath("晨", CREATED).sections)
+        assertEquals(path.sections, content.toSavedPath("晨", CREATED, PathKind.TRACK).sections)
+    }
+
+    @Test
+    fun `times survive exporting and importing for either kind, and points without one stay without`() {
+        val part = TrackSection(listOf(trackPoint(0), trackPoint(3).copy(timeMs = null), trackPoint(5).copy(timeMs = at(5) + 120)))
+        for (kind in PathKind.entries) {
+            val path = track().copy(kind = kind, sections = listOf(part, TrackSection(listOf(trackPoint(9)))))
+            val text = export(path)
+            assertEquals(3, Regex("<time>").findAll(text.substringAfter("</metadata>")).count())
+            assertEquals(kind == PathKind.PLAN, "<rte>" in text)
+            assertEquals(path.sections, GpxImporter.parse(text.byteInputStream()).toSavedPath("a", CREATED, kind).sections)
+        }
     }
 
     @Test
     fun `importing an exported plan gives the same parts`() {
         val content = GpxImporter.parse(export(gapped).byteInputStream())
         assertEquals("A & <B> \"C\"", content.name)
-        assertEquals(gapped.parts(), content.toSavedPath("a", CREATED).parts())
+        assertEquals(gapped.parts(), content.toSavedPath("a", CREATED, PathKind.PLAN).parts())
     }
 }

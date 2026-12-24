@@ -45,7 +45,7 @@ class MapProjection(
     private val cos = cos(Math.toRadians(camera.rotation.toDouble()))
     private val sin = sin(Math.toRadians(camera.rotation.toDouble()))
 
-    /** 畫面中央的緯度上, 每像素的地面距離 (PIS §5.9). */
+    /** 畫面中央的緯度上, 每像素的地面距離 (PIS §5.8). */
     val metersPerPixel: Double
         get() = cos(Math.toRadians(camera.center.latitude)) * 2 * PI * LatLongUtils.EQUATORIAL_RADIUS / worldSize
 

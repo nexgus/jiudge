@@ -31,7 +31,7 @@ class RecordingJournalTest {
 
     private fun install(text: String) = dirs.app.put("recording/journal.jsonl", text)
 
-    private fun restore(revs: Map<String, String> = emptyMap()) = journal().restore(revs::get)
+    private fun restore(revs: Map<String, String> = emptyMap()) = journal().restore { file, rev -> file.takeIf { revs[it] == rev } }
 
     private fun records(): List<Record> = (restore() as RecordingJournal.Restored.Unfinished).content.records
 
@@ -107,7 +107,7 @@ class RecordingJournalTest {
     fun `an incomplete last line is dropped and separated from the next`() {
         install("$headerLine\n{\"k\":\"sec\"}\n{\"k\":\"pt\",\"lat\":24.0,\"lon\":121.0,\"t\":17661")
         val journal = journal()
-        assertEquals(listOf(Record.Section), (journal.restore { null } as RecordingJournal.Restored.Unfinished).content.records)
+        assertEquals(listOf(Record.Section), (journal.restore { _, _ -> null } as RecordingJournal.Restored.Unfinished).content.records)
         journal.append(point(5))
         assertEquals(listOf(Record.Section, point(5)), records())
     }
@@ -116,7 +116,7 @@ class RecordingJournalTest {
     fun `a complete last line without a newline is kept`() {
         install("$headerLine\n{\"k\":\"sec\"}\n{\"k\":\"pt\",\"lat\":24.0,\"lon\":121.0,\"t\":${T0 + 4}}")
         val journal = journal()
-        journal.restore { null }
+        journal.restore { _, _ -> null }
         journal.append(point(5))
         assertEquals(listOf(Record.Section, point(4), point(5)), records())
     }
@@ -125,7 +125,7 @@ class RecordingJournalTest {
     fun `a commit counts only when it is last and the file has its version`() {
         val commit = """{"k":"commit","file":"a.jsonl","rev":"0a0a0a0a"}"""
         install("$headerLine\n{\"k\":\"sec\"}\n$commit\n")
-        assertEquals(RecordingJournal.Restored.Saved(null, "a.jsonl"), restore(mapOf("a.jsonl" to "0a0a0a0a")))
+        assertEquals(RecordingJournal.Restored.Saved(null, null, "a.jsonl"), restore(mapOf("a.jsonl" to "0a0a0a0a")))
         assertTrue(restore(mapOf("a.jsonl" to "0b0b0b0b")) is RecordingJournal.Restored.Unfinished)
         assertTrue(restore() is RecordingJournal.Restored.Unfinished)
 
@@ -144,12 +144,12 @@ class RecordingJournalTest {
         for (bad in listOf(
             "",
             "garbage",
-            headerLine.replace("\"v\":3", "\"v\":4"),
+            headerLine.replace("\"v\":3", "\"v\":5"),
             headerLine.replace("startedAt", "x"),
             headerLine.replace("recId", "x"),
         )) {
             install(bad)
-            assertEquals(RecordingJournal.Restored.Nothing, restore())
+            assertEquals(RecordingJournal.Restored.Broken, restore())
             assertFalse(dirs.app.has("recording/journal.jsonl"))
             assertEquals(bad, AppPaths.brokenJournal.readText())
         }

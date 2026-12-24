@@ -8,7 +8,7 @@ internal data class SymbolInfo(
     val svg: String?,
 )
 
-/** 地物的標籤與符號中文名稱的對照, 取自隨 App 安裝的 `symbols.json` (PIS §5.7). */
+/** 地物的標籤與符號中文名稱的對照, 取自隨 App 安裝的 `symbols.json` (PIS §5.6). */
 internal class SymbolTable private constructor(
     private val symbols: Map<String, SymbolInfo>,
     private val keyPriority: List<String>,

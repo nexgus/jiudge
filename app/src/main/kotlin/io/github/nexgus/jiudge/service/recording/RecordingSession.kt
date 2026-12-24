@@ -1,6 +1,7 @@
 package io.github.nexgus.jiudge.service.recording
 
 import io.github.nexgus.jiudge.core.elevation.RunningTotals
+import io.github.nexgus.jiudge.core.elevation.timedRange
 import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.paths.PathName
 import io.github.nexgus.jiudge.core.paths.PathStore
@@ -15,12 +16,11 @@ import io.github.nexgus.jiudge.core.paths.photoPosition
 import io.github.nexgus.jiudge.core.paths.toRecords
 import io.github.nexgus.jiudge.core.paths.toSavedPath
 import io.github.nexgus.jiudge.core.storage.ErrorCode
-import io.github.nexgus.jiudge.core.storage.JiudgeDirs
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.RecordingId
+import kotlinx.coroutines.flow.update
 import org.mapsforge.core.model.LatLong
-import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -55,7 +55,7 @@ class RecordingSession(
     val recId: String? get() = track?.recId
 
     /**
-     * 本次錄製於本行程中錄製中的期間 (PIS §5.5), 含兩端. 進行中的期間以 [Long.MAX_VALUE] 結束.
+     * 本次錄製於本行程中錄製中的期間 (PIS §5.4), 含兩端. 進行中的期間以 [Long.MAX_VALUE] 結束.
      * 開始時刻未捨去不足一秒的部分.
      */
     val recordingIntervals: List<LongRange> get() = intervals.toList()
@@ -122,12 +122,16 @@ class RecordingSession(
      */
     fun recover() {
         if (track != null) return
-        when (val restored = journal.restore(store::rev)) {
+        when (val restored = journal.restore(::findSaved)) {
             RecordingJournal.Restored.Nothing -> Unit
+            RecordingJournal.Restored.Broken -> RecordingStatus.mutableIsJournalBroken.value = true
             is RecordingJournal.Restored.Saved -> {
-                // 儲存在改名之後, 刪除原檔之前中斷時, 原檔仍存在.
-                val source = restored.source?.takeIf { it != restored.file }
-                if (source != null) runCatching { store.delete(source) }
+                // 儲存在改名之後, 刪除原檔之前中斷時, 原檔仍存在. 先前保存的指稱可能指到另一個同名的檔案,
+                // 因此加入時間須相符.
+                val source = restored.source?.let { store.referenceOf(it) }?.takeIf { it != restored.file }
+                if (source != null && restored.createdAt != null && store.createdAt(source) == restored.createdAt) {
+                    runCatching { store.delete(source) }
+                }
                 journal.delete()
             }
             is RecordingJournal.Restored.Unfinished -> {
@@ -156,6 +160,8 @@ class RecordingSession(
             return
         }
         RecordingStatus.mutableRecovered.value = null
+        // 先前的寫入失敗已排除, 不再告知.
+        RecordingStatus.mutableOutcome.update { if (it is RecOutcome.WriteFailed) null else it }
         startSection(clock())
         publishInfo(track)
         RecordingStatus.mutableState.value = RecState.RECORDING
@@ -177,8 +183,8 @@ class RecordingSession(
                 return
             }
         }
-        // 目前的錄製區段寫入第一點之前, 顯示精度與暫定起點.
-        if (track.current.isEmpty()) {
+        // 停留在原地時不寫入點, 因此已有點時以精度判定.
+        if (track.current.isEmpty() && (track.lastPoint == null || !gate.hasAccurateFix)) {
             RecordingStatus.mutableProvisional.value = gate.provisional?.let { LatLong(it.lat, it.lon) }
             RecordingStatus.mutableAccuracyM.value = gate.latest?.accuracyM
         } else {
@@ -226,19 +232,17 @@ class RecordingSession(
                 RecordingStatus.mutableOutcome.value = RecOutcome.SaveFailed(e.code, name)
                 return
             }
-        finish(RecOutcome.Saved(file, PathName.trim(name), track.source, isGuiding()))
+        finish(RecOutcome.Saved(file, PathName.trim(name), track.source))
     }
 
     /** 不儲存. 刪除本次新增的照片複本與錄製暫存檔, 刪除失敗時仍轉為未錄製. 呼叫者須先停止照片的監看. */
     fun discard() {
         val track = track ?: return
         for (photo in track.photos) if (!photo.fromSource) runCatching { removePhoto(track.recId, photo.file) }
-        finish(RecOutcome.Discarded(track.source, isGuiding()))
+        finish(RecOutcome.Discarded(track.source))
     }
 
     private val state: RecState get() = RecordingStatus.mutableState.value
-
-    private fun isGuiding(): Boolean = RecordingStatus.guidance.value != null
 
     /** 有未儲存的錄製時先恢復它, 避免被新的錄製取代. */
     private fun isIdle(): Boolean {
@@ -254,7 +258,9 @@ class RecordingSession(
     private fun startSection(now: Long) {
         val track = track ?: return
         track.startSection()
-        gate.reset(track.lastPoint?.let { LocationFix(it.lat, it.lon, it.timeMs, !it.network, null, null, null, null, null) })
+        // 沒有時刻的點視為很久以前, 使移動的速度必定合理, 只依間距判定.
+        gate.reset(track.lastPoint?.let { LocationFix(it.lat, it.lon, it.timeMs ?: 0, !it.network, null, null, null, null, null) })
+        RecordingStatus.mutableIsLocating.value = true
         intervals += now..Long.MAX_VALUE
     }
 
@@ -282,16 +288,16 @@ class RecordingSession(
         onWriteFailed()
     }
 
-    /** 儲存的四個步驟之中, 刪除錄製暫存檔以外的部分. 回傳檔名. */
+    /** 儲存的四個步驟之中, 刪除錄製暫存檔以外的部分. 回傳檔案的指稱. */
     private fun write(
         track: Track,
         name: String,
     ): String {
         val now = clock()
         val path = track.toSavedPath(name, createdAt = track.createdAt ?: now, endedAt = now)
-        val temp = store.writeTemp(path, name, store.targetFor(name, path.createdAt, track.source))
+        val temp = store.writeTemp(path, name, store.targetFor(path, name, track.source))
         try {
-            journal.commit(temp.target, store.rev(temp.temp.name) ?: throw JiudgeException(ErrorCode.IO_ERROR))
+            journal.commit(temp.target, temp.rev)
         } catch (e: JiudgeException) {
             temp.temp.delete()
             throw e
@@ -313,7 +319,7 @@ class RecordingSession(
         } catch (e: JiudgeException) {
             store.lock(source)
             // 不經 PathStore.delete, 它會一併刪除本次新增的照片複本.
-            File(JiudgeDirs.paths(), file).delete()
+            store.withdraw(file)
             throw e
         }
     }
@@ -339,9 +345,20 @@ class RecordingSession(
         RecordingStatus.mutableOutcome.value = outcome
     }
 
+    /** 沒有檔案存取權時無從得知, 視為尚未儲存. */
+    private fun findSaved(
+        file: String,
+        rev: String,
+    ): String? =
+        try {
+            store.findRev(file, rev)
+        } catch (_: JiudgeException) {
+            null
+        }
+
     private fun trackOf(content: Parsed): Track {
-        val header = content.header
-        val path = content.toSavedPath(header.createdAt ?: 0, emptySet())
+        val header = content.header.copy(source = content.header.source?.let { store.referenceOf(it) })
+        val path = content.toSavedPath(PathKind.TRACK, header.createdAt ?: 0, emptySet())
         val track = Track(header, path, newTotals())
         val records = content.records
         val copies =
@@ -400,6 +417,7 @@ class RecordingSession(
     private fun clearWaiting() {
         RecordingStatus.mutableProvisional.value = null
         RecordingStatus.mutableAccuracyM.value = null
+        RecordingStatus.mutableIsLocating.value = false
     }
 
     private class Photo(
@@ -440,6 +458,9 @@ class RecordingSession(
         var lastPoint: TrackPoint? = null
             private set
 
+        // 最後一個有時刻的點的時刻.
+        private var lastTimeMs: Long? = null
+
         init {
             for (section in base?.sections.orEmpty()) {
                 startSection()
@@ -451,8 +472,9 @@ class RecordingSession(
         fun startSection() = totals.startPart()
 
         fun add(point: TrackPoint) {
-            // 只有不早於最後一點的照片, 位置會因新的一點而改變. 尚無任何點時為全部的照片.
-            val changedFrom = lastPoint?.let { minOf(it.timeMs, point.timeMs) } ?: Long.MIN_VALUE
+            // 只有不早於最後一個時刻的照片, 位置會因新的一點而改變. 尚無任何時刻時為全部的照片.
+            val changedFrom = lastTimeMs?.let { minOf(it, point.timeMs ?: it) } ?: Long.MIN_VALUE
+            lastTimeMs = point.timeMs ?: lastTimeMs
             current += point
             lastPoint = point
             pointCount++
@@ -480,7 +502,7 @@ class RecordingSession(
         /** [parts] 各區段結束的時刻. */
         fun ends(): List<Long?> = finished.map { it.endedAt } + listOfNotNull(current.takeIf { it.isNotEmpty() }).map { null }
 
-        /** 尚無任何點時為空 (PES §9.9). */
+        /** 尚無任何點時為空 (PES §9.8). */
         fun marks(): List<PhotoMark> =
             photos.mapNotNull { photo ->
                 photo.at?.let { PhotoMark(photo.file, photo.takenAt, it, photo.fromSource) }
@@ -514,11 +536,9 @@ class RecordingSession(
             photo.at = photoPosition(sections(), photo.takenAt)
         }
 
-        /** 與統計的總時間相同, 結束時刻不早於最後一點. */
-        private fun durationMs(section: TrackSection): Long {
-            val last = section.points.maxOf { it.timeMs }
-            return maxOf(section.endedAt ?: last, last) - section.points.first().timeMs
-        }
+        /** 與統計的總時間相同. */
+        private fun durationMs(section: TrackSection): Long =
+            timedRange(section.points.map { it.timeMs }, section.endedAt)?.let { it.last - it.first } ?: 0
     }
 
     private companion object {

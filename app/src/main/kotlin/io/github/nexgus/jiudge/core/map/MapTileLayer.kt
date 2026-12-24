@@ -100,7 +100,7 @@ private class VisibleFirstQueue(
 /**
  * 在背景把底圖繪製成圖磚的圖層. mapsforge 的 TileRendererLayer 不能更換存放地名的方式, 也不能得知底圖無法讀取.
  *
- * 畫面內的圖磚第一次全部繪出之後, 才開始繪製畫面外預先準備的圖磚 (PIS §5.10). 兩者同時繪製時互相佔用處理器, 地圖較晚出現.
+ * 畫面內的圖磚第一次全部繪出之後, 才開始繪製畫面外預先準備的圖磚 (PIS §5.9). 兩者同時繪製時互相佔用處理器, 地圖較晚出現.
  *
  * [theme] 須已完成解析. 移出地圖後以 [discard] 釋放. [onDrawn] 於那時呼叫一次, 可能由任何執行緒呼叫.
  */
@@ -214,7 +214,7 @@ internal open class MapTileLayer(
 }
 
 /**
- * 標示層的圖磚. 它不畫到地圖本身, 由路線疊圖以 [drawTo] 疊在路線的範圍內 (PIS §5.10).
+ * 標示層的圖磚. 它不畫到地圖本身, 由路線疊圖以 [drawTo] 疊在路線的範圍內 (PIS §5.9).
  */
 internal class MarkingLayer(
     basemap: OpenBasemap,

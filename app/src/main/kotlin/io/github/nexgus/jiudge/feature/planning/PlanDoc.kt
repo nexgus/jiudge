@@ -2,123 +2,92 @@ package io.github.nexgus.jiudge.feature.planning
 
 import io.github.nexgus.jiudge.core.geo.GeoMath
 import io.github.nexgus.jiudge.core.overlay.PathPoint
-import io.github.nexgus.jiudge.core.paths.PlanSegment
-import io.github.nexgus.jiudge.core.paths.SavedPath
-import io.github.nexgus.jiudge.core.paths.parts
-import io.github.nexgus.jiudge.core.storage.PathKind
+import io.github.nexgus.jiudge.core.paths.TrackPoint
+import io.github.nexgus.jiudge.core.paths.TrackSection
+import io.github.nexgus.jiudge.core.paths.WaypointMark
+import io.github.nexgus.jiudge.core.paths.boundaries
 import org.mapsforge.core.model.LatLong
 
-/** 與點相距此距離以內的路線起點與終點, 視為同一處. */
-private const val SAME_PLACE_M = 0.5
-
 /**
- * 編輯中或量測中的點與路段 (PES §5.1, PIS §5.3). 各函數回傳操作之後的內容, 路線由呼叫者先行計算.
+ * 編輯中或量測中的內容 (PES §5.1, PIS §5.3). 各函數回傳操作之後的內容, 路線由呼叫者先行計算.
  *
- * 第 i 段的起點為第 i+g 點, g 為第 0 段至第 i 段之中帶 `gap` 的段數 (PIS §2.1.2). 路線檔案無法表示只有一點而
- * 沒有路段的部分, 因此只有一點的內容必定沒有任何路段.
+ * 只在最後一點之後增減路段, 其餘的點與各部分的結束時刻保持不變.
  */
 internal data class PlanDoc(
-    val waypoints: List<LatLong>,
-    val segments: List<PlanSegment>,
+    val sections: List<TrackSection>,
 ) {
-    /** 各段的起點. */
-    private val starts: List<Int> by lazy {
-        var gaps = 0
-        segments.mapIndexed { i, segment ->
-            if (segment.gap) gaps++
-            i + gaps
-        }
-    }
-
-    val isEmpty: Boolean get() = waypoints.isEmpty()
+    val isEmpty: Boolean get() = sections.isEmpty()
 
     /** 可以統計與儲存, 即至少兩點. */
-    val hasRoute: Boolean get() = segments.isNotEmpty()
+    val hasRoute: Boolean get() = sections.sumOf { it.points.size } >= 2
 
-    val lengthM: Double by lazy { segments.sumOf { GeoMath.length(it.points) } }
+    /** 最後一點. 沒有任何點時為 null. */
+    val last: LatLong? get() = lastPoint?.at
 
-    /** 最後一點與通往它的路段可以移除. */
-    val canRemoveLast: Boolean get() = !isEmpty && !isFixed(waypoints.lastIndex)
-
-    /** 各不相連的部分的折線. */
-    val parts: List<List<LatLong>> by lazy {
-        if (hasRoute) {
-            SavedPath("", PathKind.PLAN, 0, SavedPath.ORIGIN_JIUDGE, waypoints = waypoints, segments = segments).parts()
-        } else {
-            waypoints.map(::listOf)
+    /** 供疊圖繪製的各點. 不能移除的路段的兩端與不能移除的第一點為方形. */
+    val pathPoints: List<PathPoint> by lazy {
+        sections.flatMap { section ->
+            val ends = section.boundaries.map { section.points[it] }
+            // 路段能否移除記於它的終點, 因此起點另看下一個分界.
+            ends.mapIndexed { i, point -> PathPoint(point.at, isImported = !point.isPlanned || ends.getOrNull(i + 1)?.isPlanned == false) }
         }
     }
 
-    /** 終點為第 [point] 點的路段, 沒有時為 -1. */
-    private fun segmentTo(point: Int): Int = starts.indexOf(point - 1)
+    /** 各不相連的部分的折線. */
+    val parts: List<List<LatLong>> by lazy { sections.map { section -> section.points.map { it.at } } }
 
-    /** 起點為第 [point] 點的路段, 沒有時為 -1. */
-    private fun segmentFrom(point: Int): Int = starts.indexOf(point)
+    val lengthM: Double by lazy { parts.sumOf(GeoMath::length) }
 
-    /** 匯入的路段兩端的點, 不能移除. */
-    private fun isFixed(point: Int): Boolean = listOf(segmentTo(point), segmentFrom(point)).any { it >= 0 && segments[it].imported }
+    /** 最後一點與通往它的路段可以移除. */
+    val canRemoveLast: Boolean get() = lastPoint?.isPlanned == true
+
+    private val lastPoint: TrackPoint? get() = sections.lastOrNull()?.points?.last()
+
+    private val TrackPoint.isPlanned: Boolean get() = mark == WaypointMark.PLAN
 
     /** 在最後一點之後加入 [at]. [route] 為最後一點到 [at] 的路線, 沒有任何點時不使用. */
     fun appended(
         at: LatLong,
         route: List<LatLong>,
-    ): PlanDoc = PlanDoc(waypoints + at, if (isEmpty) emptyList() else segments + PlanSegment(route))
-
-    /**
-     * 移除最後一點與通往它的路段.
-     *
-     * 另有其他部分, 而該部分只剩一點時, 該點一併移除.
-     */
-    fun withoutLast(): PlanDoc {
-        if (segments.size <= 1) return PlanDoc(waypoints.dropLast(1), emptyList())
-        return PlanDoc(waypoints.dropLast(if (segments.last().gap) 2 else 1), segments.dropLast(1))
+    ): PlanDoc {
+        val added = TrackPoint(at.latitude, at.longitude, timeMs = null, mark = WaypointMark.PLAN)
+        val section = sections.lastOrNull() ?: return PlanDoc(listOf(TrackSection(listOf(added))))
+        val between = route.drop(1).dropLast(1).map { TrackPoint(it.latitude, it.longitude, timeMs = null) }
+        return PlanDoc(sections.dropLast(1) + section.copy(points = section.points + between + added))
     }
 
-    /** 供疊圖繪製的各點. */
-    fun pathPoints(): List<PathPoint> = waypoints.mapIndexed { i, at -> PathPoint(at, isImported = isFixed(i)) }
+    /**
+     * 移除最後一點與通往它的路段. [canRemoveLast] 為 true 時才可呼叫.
+     *
+     * 另有其他部分, 而該部分只剩一個可以移除的點時, 該點一併移除.
+     */
+    fun withoutLast(): PlanDoc {
+        val section = sections.last()
+        val others = sections.dropLast(1)
+        val end = section.boundaries.dropLast(1).lastOrNull() ?: return PlanDoc(others)
+        if (end == 0 && others.isNotEmpty() && section.points.first().isPlanned) return PlanDoc(others)
+        return PlanDoc(others + section.copy(points = section.points.take(end + 1)))
+    }
 
     companion object {
-        val EMPTY = PlanDoc(emptyList(), emptyList())
+        val EMPTY = PlanDoc(emptyList())
 
         /**
          * 由路線檔案或規劃草稿的內容產生.
          *
-         * 先前版本儲存的檔案, 相鄰兩段在接點的座標相差可達數十公分, 因此使各段的兩端與點相同.
+         * 沒有標記的最後一點標為不能移除的路段的終點, 因為在其後加點後它不再是最後一點. 只有一點的部分沒有路段,
+         * 維持沒有標記.
          */
-        fun of(
-            waypoints: List<LatLong>,
-            segments: List<PlanSegment>,
-        ): PlanDoc {
-            val starts = PlanDoc(waypoints, segments).starts
-            return PlanDoc(
-                waypoints,
-                segments.mapIndexed { i, segment ->
-                    val from = waypoints[starts[i]]
-                    val to = waypoints[starts[i] + 1]
-                    if (segment.points.first() == from && segment.points.last() == to) {
-                        segment
+        fun of(sections: List<TrackSection>): PlanDoc =
+            PlanDoc(
+                sections.map { section ->
+                    val last = section.points.last()
+                    if (section.points.size == 1 || last.mark != null) {
+                        section
                     } else {
-                        segment.copy(points = joined(from, segment.points, to))
+                        section.copy(points = section.points.dropLast(1) + last.copy(mark = WaypointMark.FIXED))
                     }
                 },
             )
-        }
     }
-}
-
-/**
- * [route] 的兩端改為 [from] 與 [to], 使路段的端點與點完全相同 (PIS §2.1.2).
- *
- * 匯入的路段的端點可能不在路網上, 這時以直線連接.
- */
-internal fun joined(
-    from: LatLong,
-    route: List<LatLong>,
-    to: LatLong,
-): List<LatLong> {
-    val inner =
-        route
-            .dropWhile { GeoMath.distance(it, from) <= SAME_PLACE_M }
-            .dropLastWhile { GeoMath.distance(it, to) <= SAME_PLACE_M }
-    return listOf(from) + inner + to
 }

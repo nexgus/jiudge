@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 
 /**
@@ -144,7 +143,7 @@ class RecordingService : Service() {
         return RecordingServiceWork(
             scope = scope,
             host = Host(),
-            fixes = RecordingServiceFixes(GpsSource.fixes, GpsSource.fix, GpsSource.serviceEnabled),
+            fixes = RecordingServiceFixes(GpsSource.fixes, GpsSource.serviceEnabled),
             newSession = { onWriteFailed ->
                 RecordingSession(
                     store = PathStore(),
@@ -171,10 +170,6 @@ class RecordingService : Service() {
             ACTION_SAVE -> intent.getStringExtra(EXTRA_NAME)?.let(RecordingServiceCommand::Save)
             ACTION_DISCARD -> RecordingServiceCommand.Discard
             ACTION_RECOVER -> RecordingServiceCommand.Recover
-            ACTION_SET_GUIDANCE -> targets.poll()?.let(RecordingServiceCommand::SetGuidance)
-            ACTION_REVERSE_GUIDANCE -> RecordingServiceCommand.ReverseGuidance
-            ACTION_END_GUIDANCE ->
-                intent.getStringExtra(EXTRA_REASON)?.let { RecordingServiceCommand.EndGuidance(GuidanceEndReason.valueOf(it)) }
             ACTION_PHOTO_REMOVED -> intent.getStringExtra(EXTRA_FILE)?.let(RecordingServiceCommand::PhotoRemoved)
             ACTION_CHECK_PHOTOS -> RecordingServiceCommand.CheckPhotos
             else -> null
@@ -243,7 +238,6 @@ class RecordingService : Service() {
             isPaused = RecordingStatus.state.value == RecState.PAUSED,
             info = RecordingStatus.info.value,
             alerts = RecordingStatus.alerts.value,
-            guidance = RecordingStatus.guidance.value,
             now = System.currentTimeMillis(),
             canResume =
                 isGranted(ACCESS_FINE_LOCATION) &&
@@ -305,17 +299,10 @@ class RecordingService : Service() {
         private const val ACTION_SAVE = ACTION_PREFIX + "SAVE_RECORDING"
         private const val ACTION_DISCARD = ACTION_PREFIX + "DISCARD_RECORDING"
         private const val ACTION_RECOVER = ACTION_PREFIX + "RECOVER_RECORDING"
-        private const val ACTION_SET_GUIDANCE = ACTION_PREFIX + "SET_GUIDANCE"
-        private const val ACTION_REVERSE_GUIDANCE = ACTION_PREFIX + "REVERSE_GUIDANCE"
-        private const val ACTION_END_GUIDANCE = ACTION_PREFIX + "END_GUIDANCE"
         private const val ACTION_PHOTO_REMOVED = ACTION_PREFIX + "PHOTO_REMOVED"
         private const val ACTION_CHECK_PHOTOS = ACTION_PREFIX + "CHECK_PHOTOS"
         private const val EXTRA_FILE = "file"
         private const val EXTRA_NAME = "name"
-        private const val EXTRA_REASON = "reason"
-
-        /** 導引的對象, 依送出的順序, 每個對應一個 [ACTION_SET_GUIDANCE]. 點的數量可能超過 intent 的上限, 因此不放入 intent. */
-        private val targets = ConcurrentLinkedQueue<GuidanceTarget>()
 
         /** 開始新錄製. 只在主 Activity 位於前景且權限已取得時呼叫. */
         fun startNew(context: Context) {
@@ -355,25 +342,6 @@ class RecordingService : Service() {
             send(context, intent(context, ACTION_RECOVER))
         }
 
-        fun setGuidance(
-            context: Context,
-            target: GuidanceTarget,
-        ) {
-            targets += target
-            if (!send(context, intent(context, ACTION_SET_GUIDANCE))) targets -= target
-        }
-
-        fun reverseGuidance(context: Context) {
-            send(context, intent(context, ACTION_REVERSE_GUIDANCE))
-        }
-
-        fun endGuidance(
-            context: Context,
-            reason: GuidanceEndReason,
-        ) {
-            send(context, intent(context, ACTION_END_GUIDANCE).putExtra(EXTRA_REASON, reason.name))
-        }
-
         /** 照片複本 [file] 已刪除. */
         fun photoRemoved(
             context: Context,
@@ -394,22 +362,21 @@ class RecordingService : Service() {
         private fun send(
             context: Context,
             intent: Intent,
-        ): Boolean = ignoringBackground { context.startService(intent) }
+        ) = ignoringBackground { context.startService(intent) }
 
         private fun sendForeground(
             context: Context,
             intent: Intent,
-        ): Boolean = ignoringBackground { ContextCompat.startForegroundService(context, intent) }
+        ) = ignoringBackground { ContextCompat.startForegroundService(context, intent) }
 
-        /** 主 Activity 在呼叫的同時進入背景時, 系統不允許啟動服務. 該命令不執行, 狀態不變, 回傳 false. */
-        private fun ignoringBackground(send: () -> Unit): Boolean =
+        /** 主 Activity 在呼叫的同時進入背景時, 系統不允許啟動服務. 該命令不執行, 狀態不變. */
+        private fun ignoringBackground(send: () -> Unit) {
             try {
                 send()
-                true
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "command ignored in background", e)
-                false
             }
+        }
 
         private fun logUnexpected(error: Throwable) {
             Log.e(TAG, "unexpected failure", error)

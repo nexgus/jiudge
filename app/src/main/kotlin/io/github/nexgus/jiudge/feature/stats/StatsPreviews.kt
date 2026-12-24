@@ -23,12 +23,18 @@ private const val STARTED_AT = 1_791_501_560_000L
 private const val LONG_NAME = "二〇二六年秋季陽明山東西大縱走第一段小觀音山經大屯山與七星山至擎天崗並於冷水坑下山搭乘公車返回台北市"
 
 private fun stats(
-    isTrack: Boolean,
+    timeRecord: TimeRecord,
     hasElevation: Boolean = true,
 ): TraceStats {
     val points = List(POINTS) { LatLong(25.17 + it * 0.0004, 121.52) }
-    val times = listOf(List(POINTS) { STARTED_AT + it * 75_000L }).takeIf { isTrack }
-    return TraceStatsCalculator.compute(listOf(points), times, times?.map { null }) { lat, _ ->
+    val known =
+        when (timeRecord) {
+            TimeRecord.NONE, TimeRecord.REVERSED -> IntRange.EMPTY
+            TimeRecord.COMPLETE -> 0 until POINTS
+            TimeRecord.PARTIAL -> 0 until POINTS / 2
+        }
+    val times = listOf(List(POINTS) { i -> (STARTED_AT + i * 75_000L).takeIf { i in known } })
+    return TraceStatsCalculator.compute(listOf(points), times, listOf(null)) { lat, _ ->
         val at = (lat - 25.17) / (POINTS * 0.0004)
         if (hasElevation) Elevation.Value((760 - 330 * cos(at * 2 * PI) + 45 * sin(at * 31)).toFloat()) else Elevation.Unreadable
     }
@@ -51,13 +57,13 @@ private val MARKS =
 
 private fun shown(
     title: String = "大屯山西峰-北峰",
-    isTrack: Boolean = true,
+    timeRecord: TimeRecord = TimeRecord.COMPLETE,
     hasElevation: Boolean = true,
     cursor: Int? = null,
 ) = StatsUi(
     title = title,
-    isTrack = isTrack,
-    stats = stats(isTrack, hasElevation),
+    timeRecord = timeRecord,
+    stats = stats(timeRecord, hasElevation),
     marks = MARKS,
     cursor = cursor,
     canRemovePlaces = true,
@@ -98,7 +104,17 @@ private fun PlacePreview() = StatsPreview(shown(cursor = 112))
 @LightDarkPreview
 @SizePreviews
 @Composable
-private fun PlanPreview() = StatsPreview(shown(title = "新規劃", isTrack = false, cursor = 40).copy(canRemovePlaces = false))
+private fun PlanPreview() = StatsPreview(shown(title = "新規劃", timeRecord = TimeRecord.NONE, cursor = 40).copy(canRemovePlaces = false))
+
+@LightDarkPreview
+@SizePreviews
+@Composable
+private fun PartialTimePreview() = StatsPreview(shown(timeRecord = TimeRecord.PARTIAL))
+
+@LightDarkPreview
+@SizePreviews
+@Composable
+private fun ReversedTimePreview() = StatsPreview(shown(timeRecord = TimeRecord.REVERSED))
 
 @LightDarkPreview
 @Composable
@@ -106,8 +122,9 @@ private fun NoElevationPreview() = StatsPreview(shown(hasElevation = false))
 
 @LightDarkPreview
 @Composable
-private fun CalculatingPreview() = StatsPreview(StatsUi(title = "大屯山西峰-北峰", isTrack = true))
+private fun CalculatingPreview() = StatsPreview(StatsUi(title = "大屯山西峰-北峰", timeRecord = TimeRecord.COMPLETE))
 
 @LightDarkPreview
 @Composable
-private fun FailedPreview() = StatsPreview(StatsUi(title = "大屯山西峰-北峰", isTrack = true, failure = ErrorCode.STATS_FAILED.reason))
+private fun FailedPreview() =
+    StatsPreview(StatsUi(title = "大屯山西峰-北峰", timeRecord = TimeRecord.COMPLETE, failure = ErrorCode.STATS_FAILED.reason))

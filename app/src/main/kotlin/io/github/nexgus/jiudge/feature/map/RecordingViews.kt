@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -31,13 +30,11 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.service.recording.RecInfo
 import io.github.nexgus.jiudge.ui.IconSize
@@ -121,23 +118,6 @@ private fun pulse(): () -> Float {
     return { alpha.value }
 }
 
-/** 導引的資訊. */
-private class GuidanceItem(
-    val icon: JiudgeIcons,
-    val text: String,
-    val color: Color,
-)
-
-/** 剩餘距離或已抵達. 沒有導引時為 null. */
-@Composable
-private fun guidanceItem(view: RecordingView): GuidanceItem? {
-    val guidance = view.guidance ?: return null
-    val scheme = MaterialTheme.colorScheme
-    if (guidance.hasArrived) return GuidanceItem(JiudgeIcons.SPORTS_SCORE, Messages.Recording.ARRIVED, scheme.primary)
-    val color = if (view.isPaused) scheme.onSurfaceVariant else scheme.primary
-    return GuidanceItem(JiudgeIcons.ROUTE, Messages.Recording.remaining(distanceText(guidance.remainingM)), color)
-}
-
 /**
  * 錄製狀態列 (UX §4.4), 位於按鍵列的左側. 點選即開啟或收起錄製面板.
  *
@@ -156,8 +136,7 @@ internal fun RecordingStatusBar(
     val elapsed = durationText(elapsedMs(view.info))
     val distance = distanceText(view.info.distanceM)
     val ascent = "${Messages.Recording.ASCENT} ${metersText(view.info.ascentM)}"
-    val guidance = guidanceItem(view)
-    val spoken = listOfNotNull(view.statusText, elapsed, distance, ascent, guidance?.text).joinToString(", ")
+    val spoken = listOf(view.statusText, elapsed, distance, ascent).joinToString(", ")
     Surface(
         onClick = onClick,
         modifier =
@@ -185,23 +164,8 @@ internal fun RecordingStatusBar(
                 for (text in listOf(elapsed, distance, ascent)) {
                     Box(cell, contentAlignment = Alignment.CenterStart) { Text(text, style = style) }
                 }
-                guidance?.let { GuidanceText(it, style, cell, iconSize = 18) }
             }
         }
-    }
-}
-
-@Composable
-private fun GuidanceText(
-    item: GuidanceItem,
-    style: TextStyle,
-    modifier: Modifier,
-    iconSize: Int,
-) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        JiudgeIcon(item.icon, contentDescription = null, modifier = Modifier.size(iconSize.dp), size = IconSize.SMALL, tint = item.color)
-        Spacer(Modifier.width(4.dp))
-        Text(item.text, style = style, color = item.color)
     }
 }
 
@@ -244,7 +208,6 @@ internal fun ColumnScope.RecordingPanelContent(recording: () -> RecordingView?) 
         Metric(Messages.MapRoutes.ASCENT, AnnotatedString(metersText(view.info.ascentM)))
         if (view.photoCount > 0) Metric(Messages.Recording.PHOTOS, photoCountText(Messages.Recording.photoCount(view.photoCount)))
     }
-    guidanceItem(view)?.let { GuidanceText(it, Jiudge.textStyles.number, Modifier.padding(top = 12.dp), iconSize = 20) }
 }
 
 @Composable
@@ -265,7 +228,6 @@ internal fun RecordingPanelButtons(
         CardButton(JiudgeIcons.PAUSE, Messages.Recording.PAUSE, onClick = actions::pauseRecording)
     }
     CardButton(JiudgeIcons.STOP, Messages.Recording.END, onClick = actions::endRecording)
-    CardButton(JiudgeIcons.ROUTE, Messages.Recording.GUIDANCE, onClick = actions::openGuidance)
     CardButton(
         JiudgeIcons.ELEVATION,
         Messages.Recording.STATS,

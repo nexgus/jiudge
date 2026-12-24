@@ -1,9 +1,6 @@
 package io.github.nexgus.jiudge.feature.map
 
-import io.github.nexgus.jiudge.core.geo.GeoMath
 import io.github.nexgus.jiudge.core.storage.ErrorCode
-import io.github.nexgus.jiudge.service.recording.GuidanceEndReason
-import io.github.nexgus.jiudge.service.recording.GuidanceTarget
 import io.github.nexgus.jiudge.service.recording.RecOutcome
 import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
@@ -17,7 +14,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.mapsforge.core.model.LatLong
 
 /** 錄製需要主 Activity 進行的操作. */
 internal interface RecordingHost {
@@ -39,7 +35,7 @@ internal interface RecordingHost {
     fun showMessage(text: String)
 }
 
-/** 錄製與導引的對話框 (PES §9.2 至 §9.4, §9.8). */
+/** 錄製的對話框 (PES §9.2 至 §9.4). */
 internal sealed interface RecordingDialog {
     /** 接續錄製的確認. */
     data class Continue(
@@ -64,14 +60,6 @@ internal sealed interface RecordingDialog {
     data class Recovered(
         val info: RecoveryInfo,
     ) : RecordingDialog
-
-    /** 選擇導引的對象. */
-    data object Guidance : RecordingDialog
-
-    /** 詢問導引方向. [target] 為依原方向的對象. */
-    data class Direction(
-        val target: GuidanceTarget.Path,
-    ) : RecordingDialog
 }
 
 /** 錄製的失敗告知, 疊在 [RecordingDialog] 之上. */
@@ -81,7 +69,7 @@ internal data class RecordingFailure(
 )
 
 /**
- * 錄製與導引的對話框, 命令與結果的呈現 (PES 第 9 章, PIS §4.1.2). 只在負責畫面的執行緒上呼叫.
+ * 錄製的對話框, 命令與結果的呈現 (PES 第 9 章, PIS §4.1.2). 只在負責畫面的執行緒上呼叫.
  *
  * 錄製的狀態取自 [RecordingStatus], 本類別不另外保存.
  */
@@ -122,8 +110,12 @@ internal class RecordingControl(
         isStarted.value = started
     }
 
-    /** 顯示 "未儲存的錄製", 並等待它與由它開啟的對話框處理完. 沒有未儲存的錄製時立即返回. */
+    /** 顯示 "未儲存的錄製", 並等待它與由它開啟的對話框處理完. 沒有或無法讀取時立即返回, 後者另告知使用者. */
     suspend fun offerRecovered() {
+        if (RecordingStatus.isJournalBroken.value) {
+            RecordingStatus.consumeJournalBroken()
+            host.showMessage(Messages.Recording.RECOVERED_UNREADABLE)
+        }
         _dialog.value = RecordingDialog.Recovered(RecordingStatus.recovered.value ?: return)
         combine(RecordingStatus.recovered, _dialog, _failure, _isRequesting) { recovered, dialog, failure, requesting ->
             recovered == null && dialog == null && failure == null && !requesting
@@ -176,7 +168,8 @@ internal class RecordingControl(
         }
     }
 
-    fun askDiscard() = changeEnd { if (it.isSaving) it else it.copy(isDiscarding = true) }
+    /** 儲存在等待照片時亦可進行, 確認後錄製服務取消該次儲存. */
+    fun askDiscard() = changeEnd { it.copy(isDiscarding = true) }
 
     fun cancelDiscard() = changeEnd { it.copy(isDiscarding = false) }
 
@@ -186,8 +179,9 @@ internal class RecordingControl(
         commands.discard()
     }
 
-    /** 關閉目前的對話框而不進行其操作. "未儲存的錄製" 維持已暫停. */
+    /** 關閉目前的對話框而不進行其操作. "未儲存的錄製" 維持已暫停. 儲存期間沒有作用. */
     fun closeDialog() {
+        if ((_dialog.value as? RecordingDialog.End)?.isSaving == true) return
         leaveRecovered()
         _dialog.value = null
     }
@@ -196,57 +190,7 @@ internal class RecordingControl(
         _failure.value = null
     }
 
-    // 導引.
-
-    fun openGuidance() {
-        if (RecordingStatus.state.value != RecState.IDLE) _dialog.value = RecordingDialog.Guidance
-    }
-
-    /** 導引至 [path]. [here] 距終點較起點近時先詢問方向. 沒有定位時 [here] 為 null, 依原方向. */
-    fun guide(
-        path: OpenedPath,
-        here: LatLong?,
-    ) {
-        val points = path.parts.flatten()
-        if (RecordingStatus.state.value == RecState.IDLE || points.isEmpty()) return
-        val target = GuidanceTarget.Path(path.file, path.path.name, path.parts, reversed = false)
-        if (here != null && GeoMath.distance(here, points.last()) < GeoMath.distance(here, points.first())) {
-            _dialog.value = RecordingDialog.Direction(target)
-        } else {
-            startGuidance(target)
-        }
-    }
-
-    fun chooseDirection(reversed: Boolean) {
-        val shown = _dialog.value as? RecordingDialog.Direction ?: return
-        startGuidance(shown.target.copy(reversed = reversed))
-    }
-
-    fun backtrack() = startGuidance(GuidanceTarget.Backtrack)
-
-    fun reverseGuidance() {
-        _dialog.value = null
-        commands.reverseGuidance()
-    }
-
-    fun endGuidance() {
-        _dialog.value = null
-        commands.endGuidance(GuidanceEndReason.USER)
-    }
-
-    /** [path] 已關閉, 刪除或進入編輯. 為導引的對象時結束導引 (PES §9.8). */
-    fun routeLeft(path: OpenedPath) {
-        val target = RecordingStatus.guidance.value?.target
-        // 進入編輯的路線仍在清單中. 內容相同的另一條路線離開時不影響導引.
-        if (guidedPath(opened.paths.value + path, target)?.file == path.file) commands.endGuidance(GuidanceEndReason.OTHER)
-    }
-
     // 內部.
-
-    private fun startGuidance(target: GuidanceTarget) {
-        _dialog.value = null
-        commands.setGuidance(target)
-    }
 
     /** 取得權限後, 錄製的狀態仍為 [expected] 時進行 [action]. 要求期間不重複進行. */
     private fun request(
@@ -297,7 +241,6 @@ internal class RecordingControl(
                 opened.replaced(outcome.source, outcome.file)
                 host.filesChanged()
                 host.showMessage(Messages.Recording.saved(outcome.name))
-                if (outcome.guidanceEnded) host.showMessage(Messages.Guidance.ENDED)
             }
             is RecOutcome.SaveFailed ->
                 if (outcome.error == ErrorCode.DUPLICATE_NAME) {
@@ -306,10 +249,7 @@ internal class RecordingControl(
                     changeEnd { it.copy(isSaving = false) }
                     fail(Messages.Common.SAVE_FAILED_TITLE, Messages.Common.saveFailedBody(outcome.error.reason))
                 }
-            is RecOutcome.Discarded -> {
-                outcome.source?.let { opened.putBack(it) }
-                if (outcome.guidanceEnded) host.showMessage(Messages.Guidance.ENDED)
-            }
+            is RecOutcome.Discarded -> outcome.source?.let { opened.putBack(it) }
             is RecOutcome.StartFailed -> {
                 opened.takenOut?.let { opened.putBack(it) }
                 fail(Messages.Recording.START_FAILED_TITLE, outcome.error.reason)
@@ -317,7 +257,6 @@ internal class RecordingControl(
             RecOutcome.ResumeDenied -> host.showMessage(Messages.Permission.NO_PRECISE_LOCATION)
             is RecOutcome.WriteFailed ->
                 fail(Messages.Recording.WRITE_FAILED_TITLE, Messages.Recording.writeFailedBody(outcome.error.reason))
-            RecOutcome.GuidanceEnded -> host.showMessage(Messages.Guidance.ENDED)
         }
     }
 
@@ -327,17 +266,4 @@ internal class RecordingControl(
     ) {
         _failure.value = RecordingFailure(title, message)
     }
-}
-
-/**
- * [paths] 中為導引對象的路線. 沒有時為 null.
- *
- * 導引的對象不隨改名更新, 因此檔名不同時以內容比對.
- */
-internal fun guidedPath(
-    paths: List<OpenedPath>,
-    target: GuidanceTarget?,
-): OpenedPath? {
-    if (target !is GuidanceTarget.Path) return null
-    return paths.firstOrNull { it.file == target.file } ?: paths.firstOrNull { it.parts == target.parts }
 }

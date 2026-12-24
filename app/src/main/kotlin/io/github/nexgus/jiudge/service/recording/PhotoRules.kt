@@ -53,7 +53,7 @@ internal data class PhotoExif(
     }
 }
 
-/** 照片是否可能由相機 App 存入 (PIS §5.5). 查不到存入的 App 時, 另須符合 [PhotoExif.hasCamera]. */
+/** 照片是否可能由相機 App 存入 (PIS §5.4). 查不到存入的 App 時, 另須符合 [PhotoExif.hasCamera]. */
 internal fun AlbumPhoto.mayBeFromCamera(cameraApps: Set<String>): Boolean =
     if (owner != null) owner in cameraApps else folder.startsWith(CAMERA_FOLDER, ignoreCase = true)
 

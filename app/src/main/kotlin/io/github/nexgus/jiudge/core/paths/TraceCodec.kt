@@ -15,7 +15,7 @@ import java.io.Writer
  * 不能解析的行一律捨棄. 只有底層串流的讀寫錯誤會拋出.
  */
 object TraceCodec {
-    const val VERSION = 3
+    const val VERSION = 4
 
     /**
      * 檔頭 (PIS 表 2-1). 檔案中沒有的欄位為 null.
@@ -36,11 +36,13 @@ object TraceCodec {
 
     /** 紀錄 (PIS 表 2-2). */
     sealed interface Record {
+        /** 規劃時放下的點. 只見於版本 3 以前的檔案, 與 [Segment] 皆不再寫入. */
         data class Waypoint(
             val index: Int,
             val at: LatLong,
         ) : Record
 
+        /** 兩點之間的一段規劃路線. */
         data class Segment(
             val index: Int,
             val segment: PlanSegment,
@@ -114,8 +116,7 @@ object TraceCodec {
     /** [record] 寫成的一行, 不含換行. */
     fun line(record: Record): String =
         when (record) {
-            is Record.Waypoint -> json("wpt").put("i", record.index).putAt(record.at).toString()
-            is Record.Segment -> segmentLine(record)
+            is Record.Waypoint, is Record.Segment -> throw IllegalArgumentException("legacy record")
             is Record.Point -> pointLine(record.point)
             Record.Section -> json("sec").toString()
             is Record.SectionEnd -> json("end").put("t", record.timeMs).toString()
@@ -200,23 +201,25 @@ object TraceCodec {
         return Record.Segment(index, PlanSegment(points, imported, gap = json.opt("gap") == true))
     }
 
-    private fun segmentLine(record: Record.Segment): String {
-        val points = JSONArray()
-        for (p in record.segment.points) points.put(JSONArray().put(rounded(p.latitude)).put(rounded(p.longitude)))
-        val json = json("seg").put("i", record.index).put("pts", points)
-        if (record.segment.imported) json.put("origin", SavedPath.ORIGIN_IMPORT)
-        if (record.segment.gap) json.put("gap", true)
-        return json.toString()
-    }
-
     private fun pointOf(json: JSONObject): Record? {
         val at = json.at() ?: return null
-        return Record.Point(TrackPoint(at.latitude, at.longitude, json.long("t") ?: return null, json.text("src") == NETWORK))
+        val mark =
+            when (json.text("wpt")) {
+                PLAN_MARK -> WaypointMark.PLAN
+                FIXED_MARK -> WaypointMark.FIXED
+                else -> null
+            }
+        return Record.Point(TrackPoint(at.latitude, at.longitude, json.long("t"), json.text("src") == NETWORK, mark))
     }
 
     private fun pointLine(point: TrackPoint): String {
-        val json = json("pt").put("lat", rounded(point.lat)).put("lon", rounded(point.lon)).put("t", point.timeMs)
+        val json = json("pt").put("lat", rounded(point.lat)).put("lon", rounded(point.lon)).putOpt("t", point.timeMs)
         if (point.network) json.put("src", NETWORK)
+        when (point.mark) {
+            WaypointMark.PLAN -> json.put("wpt", PLAN_MARK)
+            WaypointMark.FIXED -> json.put("wpt", FIXED_MARK)
+            null -> Unit
+        }
         return json.toString()
     }
 
@@ -255,6 +258,8 @@ object TraceCodec {
     private fun rounded(degrees: Double): Double = Math.round(degrees * COORDINATE_SCALE) / COORDINATE_SCALE
 
     private const val NETWORK = "net"
+    private const val PLAN_MARK = "plan"
+    private const val FIXED_MARK = "fixed"
 
     /** 經緯度寫入小數 7 位. */
     private const val COORDINATE_SCALE = 1e7

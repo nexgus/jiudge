@@ -40,17 +40,16 @@ object CoordinateFormat {
     private val gridPattern = Regex("""(?:[Ee]\s*)?([0-9]{1,8})$SEPARATOR(?:[Nn]\s*)?([0-9]{1,8})""")
 
     /**
-     * [text] 的全部解讀 (PES §4.4), 依 TWD97, TWD67 的順序, 各以 121 度的分帶在前. 二度分帶的數字依 TWD97 與 TWD67, 兩種分帶分別換算, 只保留落在
-     * [coverage] (底圖的範圍) 之內的結果; WGS84 的三種格式只有一種解讀, 不受 [coverage] 限制.
-     * 無法辨識為座標時為空清單.
+     * [text] 的全部解讀 (PES §4.4), 依 TWD97, TWD67 的順序, 各以 121 度的分帶在前. 二度分帶的數字依 TWD97 與 TWD67, 兩種分帶分別換算;
+     * WGS84 的三種格式只有一種解讀. 只保留落在 [coverage] (底圖的範圍) 之內的結果. 無法辨識為座標時為空清單.
      */
     fun parse(
         text: String,
         coverage: BoundingBox,
     ): List<CoordinateReading> {
         val input = normalize(text)
-        parseGeographic(input)?.let { return listOf(it) }
-        return gridReadings(input).filter { coverage.contains(it.point) }
+        val readings = parseGeographic(input)?.let(::listOf) ?: gridReadings(input)
+        return readings.filter { coverage.contains(it.point) }
     }
 
     /** [p] 以 [format] 顯示的文字; 不提供 TWD67 的地區, TWD67 為 null. */

@@ -19,9 +19,26 @@ class PathPassesTest {
     fun `the way back is the second pass`() {
         val runs = runsOf(1.0, out + out.reversed())
         assertEquals(listOf(1, 2), runs.map { it.pass })
-        // 折返處沿線須超過判定距離的 6 倍才是另一次經過, 折返點之後的一小段仍為第 1 次.
-        assertEquals(1200.0, runs[0].to, 60.0)
+        assertEquals(1200.0, runs[0].to, 5.0)
         assertEquals(runs[0].last, runs[1].first)
+    }
+
+    @Test
+    fun `the way back starts where the path turns, also beside the way out`() {
+        val beside = walk(0.0 to 0.0, 600.0 to 0.0, 600.0 to 10.0, 0.0 to 10.0)
+        assertEquals(605.0, runsOf(1.0, beside).first().to, 10.0)
+        val again = runsOf(1.0, out + out.reversed() + out)
+        assertEquals(listOf(1, 2, 3), again.map { it.pass })
+        assertEquals(1200.0, again[0].to, 5.0)
+        assertEquals(2400.0, again[1].to, 10.0)
+    }
+
+    @Test
+    fun `a round tour walked twice has no turn`() {
+        val loop = List(200) { ground(300 * cos(it * PI / 100), 300 * sin(it * PI / 100)) }
+        val runs = runsOf(1.0, loop + loop + loop.first())
+        assertEquals(listOf(1, 2), runs.map { it.pass })
+        assertEquals(2 * PI * 300, runs[0].to, 30.0)
     }
 
     @Test

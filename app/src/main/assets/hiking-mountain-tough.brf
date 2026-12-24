@@ -1,16 +1,14 @@
-# Jiudge hiking foot profile - PER-LEG "tough allowed" variant.
+# Jiudge hiking foot profile, "tough paths allowed" variant.
 #
-# Identical to hiking-mountain.brf (pure shortest distance on foot) EXCEPT it does NOT block
-# RudyMap "艱難路線" (hike-tough) paths: they cost the same as any other way (1.0).
+# Identical to hiking-mountain.brf (pure shortest distance on foot) EXCEPT that RudyMap "艱難路線"
+# (hike-tough) paths cost the same as any other way (1.0).
 #
-# This profile is used for a single route leg ONLY when the user placed a waypoint directly on a
-# tough path (see RoutePlanner / ToughPathDetector). On such a leg the route must go straight to
-# that point, so the tough segment has to be ordinary cost - otherwise a huge finite penalty makes
-# BRouter detour around to minimise tough metres instead of going where the user pointed. Every
-# other leg uses the strict hiking-mountain.brf, which keeps tough paths blocked.
+# The app uses it to snap points onto the network and to compute the first candidate of every leg.
+# RouteCalculator then reads the tags of the result and keeps a tough path only where it is
+# connected to a point the user placed on it.
 #
-# Keep this file in sync with hiking-mountain.brf: the ONLY intended difference is the absence of
-# the is_tough block. The "艱難路線" definition itself lives there and in MOI_OSM.xml (hike-tough).
+# Keep this file in sync with hiking-mountain.brf: the ONLY intended difference is the cost of
+# is_tough. The "艱難路線" definition itself comes from MOI_OSM.xml (hike-tough).
 
 ---context:global
 
@@ -40,14 +38,21 @@ assign footaccess =
        if foot= then defaultaccess
        else not foot=private|no|use_sidepath
 
+# --- RudyMap "艱難路線" (hike-tough), matched verbatim -------------------------
+assign is_tough =
+       or trail_visibility=bad|horrible|no
+          sac_scale=demanding_alpine_hiking|difficult_alpine_hiking
+
 # --- cost = distance for every walkable way; block only the non-walkable ------
-# NOTE: no is_tough branch here - tough paths cost 1.0 like any other walkable way.
+# The is_tough branch does not change the cost. BRouter only reports the tags a profile refers to,
+# and RouteCalculator needs these two.
 assign costfactor =
        if      highway=                                          then 10000   # not a walkable way; also excludes ferries
        else if ( highway=motorway|motorway_link )                then 10000   # no foot traffic
        else if ( highway=trunk|trunk_link )                      then 10000
        else if ( highway=proposed|abandoned|construction )       then 10000
        else if ( not footaccess )                                then 10000
+       else if ( is_tough )                                      then 1.0
        else 1.0
 
 ---context:node  # tags of the current node

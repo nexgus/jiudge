@@ -79,7 +79,7 @@ internal val Place.title: String
 
 internal val Place.kindName: String get() = Messages.PLACE_KINDS[kind].orEmpty()
 
-/** 在 [at] 處比例尺為 1:[denominator] 的縮放 (PIS §5.9). [xdpi] 為 `DisplayMetrics.xdpi`. */
+/** 在 [at] 處比例尺為 1:[denominator] 的縮放 (PIS §5.8). [xdpi] 為 `DisplayMetrics.xdpi`. */
 internal fun zoomForScale(
     at: LatLong,
     denominator: Double,

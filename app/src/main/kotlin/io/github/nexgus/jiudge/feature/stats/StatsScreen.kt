@@ -140,7 +140,7 @@ internal fun StatsContent(
                             Row(Modifier.height(height)) {
                                 chart(ui, actions, Modifier.weight(WIDE_CHART_SHARE).fillMaxHeight())
                                 Box(Modifier.weight(1 - WIDE_CHART_SHARE).fillMaxHeight()) {
-                                    StatsBody(ui.stats, Modifier.verticalScroll(bodyScroll))
+                                    StatsBody(ui, Modifier.verticalScroll(bodyScroll))
                                     if (showPanel) CursorPanel(ui, actions, Modifier.align(Alignment.TopCenter), isScrollable = true)
                                 }
                             }
@@ -148,7 +148,7 @@ internal fun StatsContent(
                             val pageScrolls = height > remaining
                             chart(ui, actions, Modifier.fillMaxWidth().height(height * TALL_CHART_SHARE))
                             Box(if (pageScrolls) Modifier else Modifier.height(height * (1 - TALL_CHART_SHARE))) {
-                                StatsBody(ui.stats, if (pageScrolls) Modifier else Modifier.verticalScroll(bodyScroll))
+                                StatsBody(ui, if (pageScrolls) Modifier else Modifier.verticalScroll(bodyScroll))
                                 if (showPanel) CursorPanel(ui, actions, Modifier.align(Alignment.TopCenter), isScrollable = !pageScrolls)
                             }
                         }

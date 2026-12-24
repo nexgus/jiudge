@@ -86,7 +86,7 @@ private fun MutableList<SlopeRun>.append(run: SlopeRun) {
 }
 
 /**
- * 把一個部分中短於 [minLength] 的分段, 由最短者開始併入坡度較接近的相鄰分段, 並以平均坡度重新分級 (PIS §5.10).
+ * 把一個部分中短於 [minLength] 的分段, 由最短者開始併入坡度較接近的相鄰分段, 並以平均坡度重新分級 (PIS §5.9).
  * [runs] 為 [slopeRunsOf] 的結果, 不傳入先前合併的結果.
  */
 internal fun mergeShortRuns(

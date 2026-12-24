@@ -135,6 +135,23 @@ class DownloadWorkTest {
     }
 
     @Test
+    fun `a query stopped by the time limit is a failure`() {
+        val release = CountDownLatch(1)
+        site.handle("m1/${MapDataFixture.THEME_ZIP}") { release.await() }
+        site.handle("m2/${MapDataFixture.THEME_ZIP}") { release.await() }
+        runBlocking {
+            val job = launch(Dispatchers.Default) { work.measure(listOf("theme")) }
+            withTimeout(10_000) {
+                DownloadStatus.check.first { it == CheckState.Checking }
+                job.cancel(TimeLimitException())
+                job.join()
+            }
+        }
+        assertEquals(CheckState.Failed(ErrorCode.NET_INTERRUPTED), DownloadStatus.check.value)
+        release.countDown()
+    }
+
+    @Test
     fun `measuring fails when any item cannot be queried`() {
         runBlocking { work.measure(listOf("basemap", "dem")) }
         assertEquals(listOf("basemap", "dem"), (DownloadStatus.check.value as CheckState.Checked).items.map { it.item })

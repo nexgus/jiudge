@@ -45,5 +45,8 @@ class NamesTest {
         assertTrue(name.startsWith("𠮷".repeat(50)))
         assertFalse(name.removeSuffix(".gpx").last().isHighSurrogate())
         assertEquals("山".repeat(50) + ".gpx", exportFileName("山".repeat(50), ".gpx"))
+        val numbered = numberedExportFileName("𠮷".repeat(80), ".gpx") { it.endsWith("(2).gpx") }
+        assertTrue(numbered.toByteArray().size <= 241)
+        assertTrue(numbered.endsWith("𠮷 (3).gpx"))
     }
 }

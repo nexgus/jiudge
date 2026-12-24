@@ -6,18 +6,11 @@
 #      between road / trail / steps. BRouter minimises length * costfactor, so its lowest-cost
 #      path is simply the shortest one.
 #
-#   2. Never route onto a way RudyMap renders as a tough path ("艱難路線"). This is the STRICT
-#      profile - it blocks tough paths outright (costfactor 9998). The "unless the user placed a
-#      waypoint on it" exception is NOT done here with cost: a single cost cannot both avoid tough
-#      paths hard AND go straight to a waypoint sitting on one (a high cost makes BRouter detour to
-#      minimise tough metres rather than head where the user pointed). Instead the app routes a leg
-#      whose endpoint lies on a tough path with the companion profile hiking-mountain-tough.brf,
-#      which drops this block (see RoutePlanner / ToughPathDetector). Keep the two files in sync.
-#
-# 9998 is deliberate: BRouter rejects a segment for routing when costfactor > 9998 (brouter-core
-# v1.7.9, OsmPath), and 10000 is the conventional "hard exclude" that also removes the way before
-# waypoint matching. 9998 is the highest still-routable value, so tough paths are avoided by every
-# ordinary route yet remain in the graph.
+#   2. Never route onto a way RudyMap renders as a tough path ("艱難路線"). This profile removes
+#      them from the network entirely. The app first computes each leg with the companion profile
+#      hiking-mountain-tough.brf, which treats tough paths like any other way, and uses this one to
+#      recompute the parts that ran onto a tough path the user did not place a point on (see
+#      RouteCalculator). Keep the two files in sync.
 #
 # "艱難路線" is matched verbatim from RudyMap's render theme (MOI_OSM.xml, cat="hike-tough"), so the
 # set of blocked ways equals the set RudyMap draws as tough:
@@ -61,22 +54,16 @@ assign is_tough =
           sac_scale=demanding_alpine_hiking|difficult_alpine_hiking
 
 # --- cost = distance for every walkable way; block everything else -------------
-# Two BRouter thresholds matter here (verified against brouter-core v1.7.9):
-#   * costfactor > 9998  -> OsmPath rejects the segment for routing (cannot be traversed), AND the
-#     way is filtered out before waypoint matching, so a tap cannot even snap onto it.
-#   * 10000 is the conventional "hard exclude" - the way is gone entirely.
-# Hard-excluded ways (not walkable at all) use 10000. Tough paths use 9998: that is the HIGHEST
-# routable value, so they are avoided by every ordinary route (9998x distance), yet a waypoint
-# placed directly on one still snaps to it and the route is allowed to traverse it - the
-# "only when explicitly placed there" exception. (At 10000 the way is deleted and the tap snaps
-# to a neighbouring normal path instead, which is the bug this value fixes.)
+# 10000 is BRouter's conventional "hard exclude" (verified against brouter-core v1.7.9): the way is
+# dropped before waypoint matching and cannot be traversed. A finite penalty would still let a route
+# run onto a tough path whenever there is no other way.
 assign costfactor =
        if      highway=                                          then 10000   # not a walkable way; also excludes ferries
        else if ( highway=motorway|motorway_link )                then 10000   # no foot traffic
        else if ( highway=trunk|trunk_link )                      then 10000
        else if ( highway=proposed|abandoned|construction )       then 10000
        else if ( not footaccess )                                then 10000
-       else if ( is_tough )                                      then 9998    # RudyMap hike-tough
+       else if ( is_tough )                                      then 10000   # RudyMap hike-tough
        else 1.0
 
 ---context:node  # tags of the current node

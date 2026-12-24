@@ -128,7 +128,8 @@ class SymbolIdentifierTest {
     fun `radius is the ground distance of the pixels limited to 4 to 25 m`() {
         val perPixel = MapProjection(MapCamera(at, 17.0), 0, 0, 512).metersPerPixel
 
-        assertEquals(32 * perPixel, SymbolIdentifier.radiusM(at, 17, 32f, 512), 1e-9)
+        // 圖磚的邊長 512 即螢幕密度為 2.
+        assertEquals(16 * 2 * perPixel, SymbolIdentifier.radiusM(at, 17, 16f, 512), 1e-9)
         assertEquals(4.0, SymbolIdentifier.radiusM(at, 21, 32f, 512), 0.0)
         assertEquals(25.0, SymbolIdentifier.radiusM(at, 12, 32f, 512), 0.0)
     }

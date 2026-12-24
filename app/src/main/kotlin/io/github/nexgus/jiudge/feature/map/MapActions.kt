@@ -42,8 +42,6 @@ internal interface MapActions {
 
     fun endRecording()
 
-    fun openGuidance()
-
     fun openRecordingStats()
 
     fun startPlan()
@@ -76,9 +74,6 @@ internal interface MapActions {
 
     /** 接續路線卡所說明的錄製軌跡. */
     fun continueRoute()
-
-    /** 導引至路線卡所說明的路線. */
-    fun guideRoute()
 
     fun closeRoute()
 

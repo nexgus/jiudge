@@ -72,7 +72,6 @@ internal fun MapScreen(
     val showPhotos by state.showPhotos.collectAsState()
     val hasPhotos by state.hasPhotos.collectAsState()
     val photoSpots = state.photoSpots.collectAsState()
-    val guided by state.guided.collectAsState()
     val recordingState by RecordingStatus.state.collectAsState()
     val alerts by RecordingStatus.alerts.collectAsState()
     // 每寫入一點即改變, 因此只由顯示它的元件讀取.
@@ -102,7 +101,6 @@ internal fun MapScreen(
                 plan = plan,
                 isStarting = isStarting,
                 recordingState = recordingState,
-                guided = guided,
                 isPhotosOn = showPhotos.takeIf { hasPhotos },
             ),
         recording = { recording.value },
@@ -160,7 +158,7 @@ internal fun MapUpdateDialogs(update: MapUpdateState) {
     }
     val failure by update.failure.collectAsState()
     failure?.let {
-        FailureDialog(Messages.MapUpdate.FAILED_TITLE, Messages.MapUpdate.failedBody(it), update::dismissFailure)
+        FailureDialog(Messages.MapUpdate.FAILED_TITLE, it, update::dismissFailure)
     }
 }
 
@@ -316,8 +314,6 @@ private class ScreenActions(
 
     override fun endRecording() = state.recording.askEnd()
 
-    override fun openGuidance() = state.recording.openGuidance()
-
     override fun openRecordingStats() = state.openRecordingStats()
 
     override fun startPlan() {
@@ -351,8 +347,6 @@ private class ScreenActions(
     override fun editRoute() = state.editRoute()
 
     override fun continueRoute() = state.continueRoute()
-
-    override fun guideRoute() = state.guideRoute()
 
     override fun closeRoute() = state.closeRoute()
 

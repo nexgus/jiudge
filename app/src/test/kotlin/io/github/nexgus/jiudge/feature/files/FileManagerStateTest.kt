@@ -68,7 +68,7 @@ class FileManagerStateTest {
         state.search("x")
         assertEquals(Messages.Files.NO_MATCH, state.list.value.note)
         store.saveNew(track(), "b")
-        dirs.jiudge.put("paths/壞-1.jsonl", "damaged")
+        dirs.jiudge.put("tracks/壞-1.jsonl", "damaged")
         navigator.close()
         assertEquals("", state.list.value.query)
         navigator.open(Screen.Files)
@@ -213,7 +213,7 @@ class FileManagerStateTest {
             assertEquals(listOf("已刪除「a」。"), messages)
             assertTrue(state.names().isEmpty())
             assertTrue(opened.paths.value.isEmpty())
-            assertFalse(File(dirs.jiudge, "paths/$file").exists())
+            assertFalse(File(dirs.jiudge, file).exists())
         }
 
     @Test
@@ -254,7 +254,7 @@ class FileManagerStateTest {
 
     @Test
     fun `an unreadable folder is explained`() {
-        val paths = File(dirs.jiudge, "paths").apply { mkdirs() }
+        val paths = File(dirs.jiudge, "tracks").apply { mkdirs() }
         paths.setReadable(false)
         try {
             val list = shown().list.value

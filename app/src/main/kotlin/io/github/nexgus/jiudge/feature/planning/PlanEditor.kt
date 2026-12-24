@@ -1,10 +1,10 @@
 package io.github.nexgus.jiudge.feature.planning
 
 import io.github.nexgus.jiudge.core.geo.GeoMath
-import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.PlanDraft
 import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.joined
 import io.github.nexgus.jiudge.core.routing.RouteResult
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
@@ -42,9 +42,6 @@ internal interface PlanHost {
     /** 開啟編輯中的規劃路線的統計畫面. */
     fun openStats()
 
-    /** [file] 進入編輯, 編輯期間不視為已開啟的路線. */
-    fun onEditStarted(file: String)
-
     /** 檢查檔案存取權. 未授予時顯示訊息並回傳 false. */
     suspend fun requireFiles(): Boolean
 
@@ -67,19 +64,20 @@ internal class PlanEditor(
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     /**
-     * 編輯的對象. 新規劃的 [file] 為 null, [name] 為空字串.
+     * 編輯的對象. 新規劃的 [file] 為 null, [base] 的名稱為空字串.
      *
+     * @property createdAt 沒有可以更新的檔案時為 null, 即新規劃, 或草稿的原檔已不存在或無法讀取.
      * @property original 進入編輯時的內容, 用於判定是否有未儲存的變更.
+     * @property base 點以外的內容, 例如照片與移除的地點, 儲存時原樣寫回. 其中的點與加入時間不使用.
      */
     private class Subject(
         val file: String? = null,
-        val name: String = "",
         val createdAt: Long? = null,
-        val origin: String = SavedPath.ORIGIN_JIUDGE,
         val original: PlanDoc = PlanDoc.EMPTY,
-        val hidden: List<HiddenPlace> = emptyList(),
-        val unknown: List<String> = emptyList(),
-    )
+        val base: SavedPath = SavedPath("", PathKind.PLAN, 0, SavedPath.ORIGIN_JIUDGE),
+    ) {
+        val name: String get() = base.name
+    }
 
     /** 操作不生效. [error] 為 null 時表示太接近最後一點. */
     private class Rejected(
@@ -105,32 +103,34 @@ internal class PlanEditor(
     private val measuring = Mutex()
     private var isAskingForFiles = false
 
+    /** 儲存失敗時使用者已輸入的名稱, 供再次儲存時顯示. */
+    private var typedName: String? = null
+
     /** 未儲存的規劃的對話框所指的草稿, 與等待該對話框處理完的 [offerDraft]. */
     private var offered: PlanDraft? = null
     private var answered: CompletableDeferred<Unit>? = null
 
+    /** 可能有尚未詢問的草稿. 詢問之前不能進入編輯, 否則新的草稿會蓋過它. */
+    private var mayHaveDraft = true
+
     // 進入與離開.
 
-    fun startNew() = start { enter(PlanMode.EDITING, PlanDoc.EMPTY, Subject()) }
+    fun startNew() = startEditing { enter(PlanMode.EDITING, PlanDoc.EMPTY, Subject()) }
 
     /** 編輯已開啟的規劃路線. 無法讀取時以對話框告知. */
     fun startEdit(file: String) =
-        start {
-            if (!host.requireFiles()) return@start
+        startEditing {
+            if (!host.requireFiles()) return@startEditing
             val path =
                 try {
                     withContext(io) { store.load(file) }
                 } catch (e: JiudgeException) {
                     _dialog.value = PlanDialog.Failure(Messages.Files.OPEN_FAILED_TITLE, e.code.reason)
-                    return@start
+                    return@startEditing
                 }
-            if (path.kind != PathKind.PLAN) return@start
-            val doc = PlanDoc.of(path.waypoints, path.segments)
-            enter(
-                PlanMode.EDITING,
-                doc,
-                Subject(file, path.name, path.createdAt, path.origin, doc, path.hidden, path.unknown),
-            )
+            if (path.kind != PathKind.PLAN) return@startEditing
+            val doc = PlanDoc.of(path.sections)
+            enter(PlanMode.EDITING, doc, Subject(file, path.createdAt, doc, path))
             host.frame(doc.parts.flatten())
         }
 
@@ -144,9 +144,14 @@ internal class PlanEditor(
 
     /**
      * 行程啟動後第一次進入地圖畫面時呼叫 (PIS §6.5). 有草稿時顯示 "未儲存的規劃" 對話框, 使用者選擇後返回.
+     * 在此之前即進入編輯時, 由 [startEditing] 呼叫.
      */
     suspend fun offerDraft() {
-        if (_state.value != null || _isStarting.value) return
+        if (offered != null) {
+            answered?.await()
+            return
+        }
+        if (!mayHaveDraft || _state.value != null || _isStarting.value) return
         // 讀取期間不能進入編輯, 否則新的草稿會蓋過尚未詢問的草稿.
         _isStarting.value = true
         val content =
@@ -156,8 +161,9 @@ internal class PlanEditor(
                 _isStarting.value = false
             }
         when (content) {
-            DraftFile.Content.None -> Unit
+            DraftFile.Content.None -> mayHaveDraft = false
             DraftFile.Content.Unreadable -> {
+                mayHaveDraft = false
                 drafts.put(null)
                 host.showMessage(Messages.Planning.DRAFT_UNREADABLE)
             }
@@ -178,29 +184,19 @@ internal class PlanEditor(
         val answer = answered
         start {
             // 原檔已不存在或無法讀取時照常編輯, 於儲存時才成為新的規劃路線.
+            val file = draft.source?.let { withContext(io) { store.referenceOf(it, PathKind.PLAN) } }
             val source =
-                draft.source?.let { file ->
+                file?.let {
                     try {
                         withContext(io) { store.load(file) }
                     } catch (_: JiudgeException) {
                         null
                     }
                 }
-            val doc = PlanDoc.of(draft.waypoints, draft.segments)
-            val original = source?.let { PlanDoc.of(it.waypoints, it.segments) } ?: PlanDoc.EMPTY
-            enter(
-                PlanMode.EDITING,
-                doc,
-                Subject(
-                    draft.source,
-                    draft.name,
-                    source?.createdAt,
-                    draft.origin,
-                    original,
-                    draft.hidden,
-                    draft.unknown,
-                ),
-            )
+            val doc = PlanDoc.of(draft.path.sections)
+            val original = source?.let { PlanDoc.of(it.sections) } ?: PlanDoc.EMPTY
+            mayHaveDraft = false
+            enter(PlanMode.EDITING, doc, Subject(file, source?.createdAt, original, draft.path))
             host.frame(doc.parts.flatten())
         }.invokeOnCompletion { answer?.complete(Unit) }
     }
@@ -209,6 +205,7 @@ internal class PlanEditor(
     fun discardDraft() {
         if (offered == null) return
         closeOffer()
+        mayHaveDraft = false
         drafts.put(null)
         answered?.complete(Unit)
     }
@@ -216,6 +213,18 @@ internal class PlanEditor(
     private fun closeOffer() {
         offered = null
         _dialog.value = null
+    }
+
+    /** 有尚未詢問的草稿時先行詢問. 使用者繼續編輯草稿時, 不進行 [block]. */
+    private fun startEditing(block: suspend () -> Unit) {
+        if (!mayHaveDraft) {
+            start(block)
+            return
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            offerDraft()
+            if (!mayHaveDraft) start(block)
+        }
     }
 
     private fun start(block: suspend () -> Unit): Job {
@@ -246,7 +255,6 @@ internal class PlanEditor(
                 isChanged = mode == PlanMode.EDITING && doc != subject.original,
             )
         updateTotals(doc)
-        subject.file?.let(host::onEditStarted)
     }
 
     private fun leave() {
@@ -256,6 +264,7 @@ internal class PlanEditor(
         _state.value = null
         _dialog.value = null
         subject = Subject()
+        typedName = null
         if (left.mode == PlanMode.EDITING) drafts.put(null)
     }
 
@@ -287,7 +296,7 @@ internal class PlanEditor(
             PlanKey.ADD -> add(doc)
             PlanKey.REMOVE_LAST -> commit(doc.withoutLast())
             PlanKey.STATS -> host.openStats()
-            PlanKey.SAVE -> askName()
+            PlanKey.SAVE -> askToSave()
             PlanKey.CANCEL -> cancelEditing()
             PlanKey.END_MEASURE -> leave()
         }
@@ -298,7 +307,7 @@ internal class PlanEditor(
     private fun add(doc: PlanDoc) {
         val crosshair = host.crosshair() ?: return
         compute {
-            val last = doc.waypoints.lastOrNull()
+            val last = doc.last
             if (last == null) {
                 doc.appended(snapped(crosshair.at, crosshair.snapM), emptyList())
             } else {
@@ -358,6 +367,7 @@ internal class PlanEditor(
             when (error) {
                 null -> Messages.Planning.TOO_CLOSE
                 ErrorCode.NO_ROAD_NEARBY -> Messages.Planning.NO_ROAD_NEARBY
+                ErrorCode.ROUTE_TOUGH_ONLY -> Messages.Planning.ROUTE_TOUGH_ONLY
                 ErrorCode.ROUTE_TIMEOUT -> Messages.Planning.ROUTE_TIMEOUT
                 else -> Messages.Planning.ROUTE_NOT_FOUND
             },
@@ -429,83 +439,90 @@ internal class PlanEditor(
     /** 編輯中的內容, 供統計畫面讀取. 新規劃的名稱為空字串. 不在編輯中時為 null. */
     fun current(): SavedPath? {
         val doc = _state.value?.takeIf { it.mode == PlanMode.EDITING }?.doc ?: return null
-        return SavedPath(
-            name = subject.name,
-            kind = PathKind.PLAN,
-            createdAt = subject.createdAt ?: now(),
-            origin = subject.origin,
-            waypoints = doc.waypoints,
-            segments = doc.segments,
-            hidden = subject.hidden,
-            unknown = subject.unknown,
-        )
+        return subject.base.copy(createdAt = subject.createdAt ?: now(), sections = doc.sections)
     }
 
-    private fun draftOf(doc: PlanDoc) =
-        PlanDraft(
-            name = subject.name,
-            source = subject.file,
-            origin = subject.origin,
-            waypoints = doc.waypoints,
-            segments = doc.segments,
-            hidden = subject.hidden,
-            unknown = subject.unknown,
-        )
+    private fun draftOf(doc: PlanDoc) = PlanDraft(subject.file, subject.base.copy(sections = doc.sections))
 
-    private fun askName() {
+    /** 有既有的檔案可以更新時, 先選擇存檔或另存新檔. */
+    private fun saveDialog(): PlanDialog =
+        if (subject.createdAt != null) PlanDialog.Choose(subject.name) else PlanDialog.Save(typedName ?: subject.name)
+
+    private fun askToSave() {
         if (isAskingForFiles) return
         isAskingForFiles = true
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                if (host.requireFiles() && _state.value != null) _dialog.value = PlanDialog.Save(subject.name)
+                if (host.requireFiles() && _state.value != null) _dialog.value = saveDialog()
             } finally {
                 isAskingForFiles = false
             }
         }
     }
 
-    /** 儲存對話框的 "儲存". */
+    /** 選擇存檔. 以編輯的內容更新既有的規劃路線, 名稱不變. */
+    fun overwrite() {
+        val shown = _dialog.value as? PlanDialog.Choose ?: return
+        val file = subject.file ?: return
+        if (shown.isSaving) return
+        _dialog.value = shown.copy(isSaving = true)
+        write(shown.name, isCopy = true) { path -> update(path, file, shown.name) }
+    }
+
+    /** 選擇另存新檔, 改為輸入名稱. */
+    fun askCopyName() {
+        val shown = _dialog.value as? PlanDialog.Choose ?: return
+        if (!shown.isSaving) _dialog.value = PlanDialog.Save(typedName ?: shown.name, isCopy = true)
+    }
+
+    /** 名稱對話框的 "儲存". 一律存成新的規劃路線, 另存新檔時既有的規劃路線不變. */
     fun save(name: String) {
         val shown = _dialog.value as? PlanDialog.Save ?: return
-        val path = current() ?: return
         if (shown.isSaving) return
-        _dialog.value = PlanDialog.Save(name, isSaving = true)
+        _dialog.value = PlanDialog.Save(name, shown.isCopy, isSaving = true)
+        typedName = name
+        write(name, shown.isCopy) { path -> store.saveNew(path.copy(createdAt = now()), name) }
+    }
+
+    /** 以 [block] 寫入並回傳檔案的指稱. 成功時離開編輯, 地圖上的原路線改為儲存的路線. */
+    private fun write(
+        name: String,
+        isCopy: Boolean,
+        block: (SavedPath) -> String,
+    ) {
+        val path = current() ?: return
         val file = subject.file
         scope.launch {
             try {
-                val saved = withContext(io) { write(path, file, name) }
+                val saved = withContext(io) { block(path) }
                 opened.replaced(file, saved)
                 leave()
                 host.showMessage(Messages.Planning.saved(name))
             } catch (e: JiudgeException) {
-                if (e.code == ErrorCode.DUPLICATE_NAME) {
-                    _dialog.value = PlanDialog.Save(name, isNameTaken = true)
-                } else {
-                    _dialog.value =
+                _dialog.value =
+                    if (e.code == ErrorCode.DUPLICATE_NAME) {
+                        PlanDialog.Save(name, isCopy, isNameTaken = true)
+                    } else {
                         PlanDialog.Failure(Messages.Common.SAVE_FAILED_TITLE, Messages.Common.saveFailedBody(e.code.reason))
-                }
+                    }
             }
         }
     }
 
-    /** 原檔已不存在或無法讀取時, 存成新的規劃路線 (PIS §2.3). */
-    private fun write(
+    /** 原檔在編輯期間消失或無法讀取時, 存成新的規劃路線 (PIS §2.3). */
+    private fun update(
         path: SavedPath,
-        file: String?,
+        file: String,
         name: String,
     ): String {
         val original =
             try {
-                file?.let(store::load)
+                store.load(file)
             } catch (e: JiudgeException) {
                 if (e.code != ErrorCode.NOT_FOUND && e.code != ErrorCode.UNREADABLE) throw e
-                null
+                return store.saveNew(path.copy(createdAt = now()), name)
             }
-        return if (file == null || original == null) {
-            store.saveNew(path.copy(createdAt = now()), name)
-        } else {
-            store.replace(file, path.copy(createdAt = original.createdAt), name)
-        }
+        return store.replace(file, path.copy(createdAt = original.createdAt), name)
     }
 
     private fun cancelEditing() {
@@ -520,7 +537,8 @@ internal class PlanEditor(
     /** 關閉對話框而不改變內容. 未儲存的規劃須選擇其中一個按鍵, 儲存中不能關閉. */
     fun closeDialog() {
         val shown = _dialog.value
-        if (shown == PlanDialog.Draft || (shown as? PlanDialog.Save)?.isSaving == true) return
+        val isSaving = (shown as? PlanDialog.Save)?.isSaving == true || (shown as? PlanDialog.Choose)?.isSaving == true
+        if (shown == PlanDialog.Draft || isSaving) return
         _dialog.value = null
     }
 }

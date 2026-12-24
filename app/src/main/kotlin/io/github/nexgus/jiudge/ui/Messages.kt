@@ -77,8 +77,9 @@ object Messages {
 
         fun reasonCorrupted(item: String): String = "${item}下載不完整，重試時會重新下載"
 
-        fun description(total: String): String =
-            "第一次使用前，需要下載台灣地形圖、地形陰影和路線規劃資料，共約 $total。" +
+        /** [total] 為 null 時尚未查得下載量. */
+        fun description(total: String?): String =
+            "第一次使用前，需要下載台灣地形圖、地形陰影和路線規劃資料" + (total?.let { "，共約 $it" } ?: "") + "。" +
                 "建議使用 Wi-Fi。下載期間可以關閉螢幕或切換到其他 App。"
 
         fun start(total: String): String = "開始下載（約 $total）"
@@ -159,6 +160,8 @@ object Messages {
         ): String = "正在更新地圖：下載$item（$percent）"
 
         fun failedBody(reason: String): String = "$reason。已下載的部分會保留，重試時會接續下載。目前的地圖不受影響。"
+
+        fun applyFailedBody(reason: String): String = "$reason。新版地圖已下載完成，可以再次套用。目前的地圖不受影響。"
     }
 
     object MapData {
@@ -252,6 +255,7 @@ object Messages {
     object Planning {
         const val NO_ROAD_NEARBY = "準心附近沒有步道或道路。"
         const val ROUTE_NOT_FOUND = "找不到通往這裡的步道或道路。"
+        const val ROUTE_TOUGH_ONLY = "前往這裡會經過艱難路線。如果要走，請把點加在艱難路線上。"
         const val ROUTE_TIMEOUT = "路線計算太久，請在近一點的地方加點。"
         const val TOO_CLOSE = "這裡和最後一點太近了。"
         const val ROUTING_UNREADABLE_TITLE = "無法讀取路網資料"
@@ -265,7 +269,6 @@ object Messages {
         const val END_MEASURE = "結束"
 
         const val TOTAL_DISTANCE = "總距離"
-        const val TOTAL_ASCENT = "總爬升"
         const val ASCENT = "累計爬升"
         const val DESCENT = "累計下降"
 
@@ -275,9 +278,15 @@ object Messages {
         const val KEEP_EDITING = "繼續編輯"
 
         const val SAVE_TITLE = "儲存規劃路線"
+        const val OVERWRITE = "存檔"
+        const val SAVE_AS = "另存新檔"
         const val DRAFT_TITLE = "未儲存的規劃"
         const val DRAFT_BODY = "上次的規劃還沒有儲存，要繼續編輯嗎？"
         const val DRAFT_UNREADABLE = "上次未儲存的規劃無法讀取，已捨棄。"
+
+        fun overwriteNote(name: String): String = "以修改後的內容更新「$name」。"
+
+        fun saveAsNote(name: String): String = "用另一個名稱儲存，原本的「$name」不變。"
 
         fun saved(name: String): String = "已儲存「$name」。"
     }
@@ -312,13 +321,10 @@ object Messages {
         const val PAUSED = "已暫停"
         const val LOCATING = "定位中"
         const val ASCENT = "爬升"
-        const val REMAINING = "剩餘"
-        const val ARRIVED = "已抵達"
 
         const val PAUSE = "暫停"
         const val RESUME = "繼續錄製"
         const val END = "結束"
-        const val GUIDANCE = "導引"
         const val STATS = "本次統計"
         const val PHOTOS = "照片"
         const val CANCEL = "取消"
@@ -329,10 +335,12 @@ object Messages {
         const val END_TITLE = "結束錄製"
         const val SAVE = "儲存"
         const val DISCARD = "不儲存"
+        const val NOTHING_TO_SAVE = "還沒有錄到軌跡，無法儲存。"
         const val DISCARD_TITLE = "不儲存這次錄製"
         const val DISCARD_NEW = "這次錄製的軌跡和照片都會刪除，而且無法復原。"
         const val RECOVERED_TITLE = "有尚未儲存的錄製"
         const val RECOVERED_END = "結束錄製"
+        const val RECOVERED_UNREADABLE = "上次未儲存的錄製無法讀取。"
         const val WRITE_FAILED_TITLE = "錄製已暫停"
 
         const val LOCATION_OFF = "手機的定位功能已關閉，目前無法記錄位置。點此開啟。"
@@ -362,39 +370,18 @@ object Messages {
 
         fun photoCount(count: Int): String = "$count 張"
 
-        /** 錄製的通知的內容. [guidance] 為 [remaining] 或 [ARRIVED], 只在錄製中且導引中時有值. */
+        /** 錄製的通知的內容. */
         fun notification(
             elapsed: String,
             distance: String,
-            guidance: String?,
-        ): String = listOfNotNull(elapsed, distance, guidance).joinToString("・")
-
-        fun remaining(distance: String): String = "$REMAINING $distance"
+        ): String = "$elapsed・$distance"
 
         fun notificationNoFix(minutes: Int): String = "$minutes 分鐘收不到定位訊號"
 
         fun alertNoFix(minutes: Int): String = "已經 $minutes 分鐘收不到定位訊號"
     }
 
-    /** 導引的對話框與訊息 (PES §9.8). */
-    object Guidance {
-        const val TITLE = "導引"
-        const val BACKTRACK = "原路返回起點"
-        const val REVERSE = "反向導引"
-        const val END = "結束導引"
-        const val CURRENT_MARK = "（導引中）"
-        const val CLOSE = "關閉"
-
-        const val DIRECTION_TITLE = "導引方向"
-        const val DIRECTION_REVERSED = "反向導引"
-        const val DIRECTION_ORIGINAL = "依原方向"
-
-        const val ENDED = "導引已結束。"
-
-        fun directionBody(name: String): String = "現在位置比較靠近「$name」的終點，要從終點往起點導引嗎？"
-    }
-
-    /** 照片檢視畫面與照片的加入 (PES §9.9, §11.7). */
+    /** 照片檢視畫面與照片的加入 (PES §9.8, §11.7). */
     object Photos {
         const val REMOVE = "從軌跡移除"
         const val REMOVE_TITLE = "移除照片"
@@ -492,6 +479,9 @@ object Messages {
         const val INVALID = "這不是有效的 GPX 檔。"
         const val TOO_FEW_POINTS = "檔案裡的點少於 2 個。"
         const val UNREADABLE = "無法讀取這個檔案。"
+        const val NO_TIME = "檔案沒有時間，只能匯入為規劃路線。"
+        const val PARTIAL_TIME = "有些點沒有時間，只能匯入為規劃路線。"
+        const val REVERSED_TIME = "時間的先後順序不正確，只能匯入為規劃路線。"
         const val WHILE_EDITING = "正在編輯規劃路線，無法匯入 GPX。請先儲存或放棄編輯。"
 
         fun imported(name: String): String = "已匯入「$name」。"
@@ -500,6 +490,19 @@ object Messages {
     object Export {
         const val FAILED_TITLE = "匯出失敗"
         const val OPEN_LOCATION = "開啟位置"
+        const val EXISTS_TITLE = "檔案已經存在"
+        const val REPLACE = "取代"
+        const val REPLACE_NOTE = "原本的檔案會被刪除，無法復原。"
+        const val AUTO_NUMBER = "自動編號"
+        const val RENAME = "重新命名"
+        const val RENAME_NOTE = "自己輸入檔案的名稱。"
+        const val RENAME_FIELD = "檔案的名稱"
+        const val RENAME_CONFIRM = "匯出"
+        const val NAME_TAKEN = "已經有同名的檔案，請換一個名稱。"
+
+        fun existsBody(fileName: String): String = "已經有「$fileName」，要怎麼處理？"
+
+        fun autoNumberNote(fileName: String): String = "存成「$fileName」。"
 
         fun saved(location: String): String = "已存到 $location。"
 
@@ -540,6 +543,9 @@ object Messages {
         const val CURSOR_SLOPE = "坡度"
         const val CURSOR_TIME = "時刻"
         const val CURSOR_ELAPSED = "經過時間"
+
+        const val PARTIAL_TIME = "時間與速度只包含有記錄時間的部分。"
+        const val REVERSED_TIME = "時間的先後順序不正確，因此不顯示時間與速度。"
 
         const val REMOVE_PLACE = "移除"
         const val UNDO = "復原"

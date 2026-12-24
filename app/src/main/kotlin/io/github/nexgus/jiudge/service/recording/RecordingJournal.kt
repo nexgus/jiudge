@@ -31,9 +31,18 @@ class RecordingJournal internal constructor(
         /** 沒有須恢復的錄製. */
         data object Nothing : Restored
 
-        /** 儲存已完成, 只差刪除錄製暫存檔. [source] 為接續錄製的原檔, [file] 為儲存後的檔案. */
+        /** 無法讀取, 已改名保留. */
+        data object Broken : Restored
+
+        /**
+         * 儲存已完成, 只差刪除錄製暫存檔. [file] 為儲存後的檔案.
+         *
+         * @property source 接續錄製的原檔, 為先前保存的指稱. 沒有原檔, 或儲存時已取代原檔時為 null.
+         * @property createdAt 原檔的加入時間.
+         */
         data class Saved(
             val source: String?,
+            val createdAt: Long?,
             val file: String,
         ) : Restored
 
@@ -92,9 +101,9 @@ class RecordingJournal internal constructor(
     /**
      * 檢查上一個行程留下的錄製暫存檔. 無法恢復者改名保留.
      *
-     * @param revOf 路線檔案的版次, 檔案不存在時為 null.
+     * @param findRev 由先前保存的指稱與版次尋找儲存後的檔案, 沒有時為 null.
      */
-    fun restore(revOf: (String) -> String?): Restored {
+    fun restore(findRev: (file: String, rev: String) -> String?): Restored {
         close()
         if (!AppPaths.journal.exists()) return Restored.Nothing
         val content =
@@ -106,13 +115,13 @@ class RecordingJournal internal constructor(
         val header = content?.header
         if (header?.startedAt == null || header.recId == null) {
             AppPaths.journal.renameTo(AppPaths.brokenJournal)
-            return Restored.Nothing
+            return Restored.Broken
         }
         if (header.recId == abandoned) return Restored.Nothing
         recId = header.recId
         val commit = content.records.lastOrNull() as? Record.Commit
-        if (commit != null && revOf(commit.file) == commit.rev) return Restored.Saved(header.source, commit.file)
-        return Restored.Unfinished(content)
+        val saved = commit?.let { findRev(it.file, it.rev) } ?: return Restored.Unfinished(content)
+        return Restored.Saved(header.source.takeIf { it != commit.file }, header.createdAt, saved)
     }
 
     private fun flush(extra: List<Record>) {

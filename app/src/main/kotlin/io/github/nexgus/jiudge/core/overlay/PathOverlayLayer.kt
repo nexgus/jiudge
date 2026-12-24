@@ -71,7 +71,7 @@ class PathOverlayLayer(
     }
 
     /**
-     * 畫出的線距畫面座標 ([x], [y]) 在 [toleranceDp] 以內的路線, 由上而下排列 (PIS §5.9).
+     * 畫出的線距畫面座標 ([x], [y]) 在 [toleranceDp] 以內的路線, 由上而下排列 (PIS §5.8).
      * 為 [setPaths] 最近一次完成計算的內容, 剛設定的路線可能尚未包含在內.
      */
     fun pathsAt(
@@ -142,15 +142,23 @@ class PathOverlayLayer(
             val paths = paths
             val projection = view.projection
             val sampling = samplingOf(projection.at(key.zoom), key.density)
-            scene =
-                withContext(Dispatchers.Default) {
-                    val drawn = builder.update(paths, sampling)
-                    if (key.slopeGeneration == null) return@withContext drawn
-                    if (key.slopeGeneration != previous?.slopeGeneration) builder.forgetSlopes()
-                    builder.withSlopes { part, known ->
-                        if (known == null) SlopeSampler.sample(part, dem) else SlopeSampler.extend(known, part, dem)
-                    }
+            val drawn = withContext(Dispatchers.Default) { builder.update(paths, sampling) }
+            if (key.slopeGeneration == null) {
+                scene = drawn
+            } else {
+                // 新加入的路線在坡度計算完成之前, 先以種類的顏色顯示 (PES §7).
+                if (builder.hasNewPath) {
+                    scene = drawn
+                    view.invalidate()
                 }
+                scene =
+                    withContext(Dispatchers.Default) {
+                        if (key.slopeGeneration != previous?.slopeGeneration) builder.forgetSlopes()
+                        builder.withSlopes { part, known ->
+                            if (known == null) SlopeSampler.sample(part, dem) else SlopeSampler.extend(known, part, dem)
+                        }
+                    }
+            }
             done = key
             view.invalidate()
         }

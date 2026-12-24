@@ -12,19 +12,19 @@ import org.junit.Test
 class RecordingViewTest {
     private fun view(
         state: RecState,
-        info: RecInfo = RecInfo(),
+        isLocating: Boolean = true,
         alerts: Set<RecAlert> = emptySet(),
-    ) = recordingView(state, 34.6f, alerts, info, listOf(section(24.0 to 121.0), section(24.1 to 121.0)), emptyList(), null)
+    ) = recordingView(state, isLocating, 34.6f, alerts, RecInfo(), listOf(section(24.0 to 121.0), section(24.1 to 121.0)), emptyList())
 
     @Test
     fun `nothing is shown when not recording`() = assertNull(view(RecState.IDLE))
 
     @Test
-    fun `the accuracy is shown until the first point of the section`() {
+    fun `the accuracy is shown while locating`() {
         val locating = view(RecState.RECORDING)!!
         assertTrue(locating.isLocating)
         assertEquals(35, locating.accuracyM)
-        val running = view(RecState.RECORDING, RecInfo(runningSince = 1))!!
+        val running = view(RecState.RECORDING, isLocating = false)!!
         assertFalse(running.isLocating)
         assertNull(running.accuracyM)
         assertEquals(2, running.pointCount)

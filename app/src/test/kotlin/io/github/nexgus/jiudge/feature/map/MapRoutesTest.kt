@@ -7,6 +7,7 @@ import io.github.nexgus.jiudge.core.overlay.PaintedPath
 import io.github.nexgus.jiudge.core.overlay.PathStyleKind
 import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.parts
 import io.github.nexgus.jiudge.core.paths.plan
 import io.github.nexgus.jiudge.core.paths.track
 import io.github.nexgus.jiudge.core.places.Place
@@ -77,7 +78,7 @@ internal class MapRoutesTest : MapScreenFixture() {
         state.onLongPress(10f, 10f)
         val file = open("a")
         assertEquals(MapUi(card = MapCard.RouteCard(idOf(file))), ui)
-        assertEquals(store.load(file).segments.flatMap { it.points }, map.framed)
+        assertEquals(store.load(file).parts().flatten(), map.framed)
         assertTrue(painted(file).isSelected)
         assertTrue(host.messages.isEmpty())
         assertTrue(state.hasPaths.value)
@@ -93,6 +94,19 @@ internal class MapRoutesTest : MapScreenFixture() {
         state.onCameraChanged(byUser = true)
         state.onLayout(layout.copy(card = MapLayout.CardBounds(top = 900, right = 1000)))
         assertEquals(1200.0, map.fitted!!.bottom, 0.0)
+    }
+
+    /** banner 出現或消失時地圖不移動, 畫面旋轉時重新框住 (PIS §5.14). */
+    @Test
+    fun framedPathMovesOnlyWithScreenSizeOnceSettled() {
+        settle()
+        open("a")
+        Thread.sleep(1_200)
+        val before = map.fitted
+        state.onLayout(layout.copy(bannersBottom = layout.bannersBottom + 100))
+        assertEquals(before, map.fitted)
+        state.onLayout(layout.copy(width = layout.height, height = layout.width, barTop = 900))
+        assertEquals(900.0, map.fitted!!.bottom, 0.0)
     }
 
     @Test

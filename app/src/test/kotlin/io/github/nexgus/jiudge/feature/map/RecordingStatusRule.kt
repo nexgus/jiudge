@@ -25,11 +25,12 @@ internal class RecordingStatusRule : ExternalResource() {
             mutableSourcePoints.value = 0
             mutableProvisional.value = null
             mutableAccuracyM.value = null
+            mutableIsLocating.value = false
             mutableInfo.value = RecInfo()
             mutablePhotos.value = emptyList()
-            mutableGuidance.value = null
             mutableAlerts.value = emptySet()
             mutableRecovered.value = null
+            mutableIsJournalBroken.value = false
             mutableOutcome.value = null
         }
 }

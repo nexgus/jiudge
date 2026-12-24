@@ -9,13 +9,13 @@ import io.github.nexgus.jiudge.service.recording.RecordingService
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import kotlinx.coroutines.flow.StateFlow
 
-/** 一條錄製軌跡中照片複本仍存在的照片. [recId] 為 null 時沒有照片. */
+/** 一條路線中照片複本仍存在的照片. [recId] 為 null 時沒有照片. */
 data class TrackPhotos(
     val recId: String?,
     val photos: List<PhotoMark>,
 )
 
-/** 已儲存的錄製軌跡的照片. */
+/** 已儲存的路線的照片. */
 interface SavedPhotos {
     /** 讀取檔案, 不可在主執行緒呼叫. 錯誤時拋出 JiudgeException. */
     fun load(file: String): TrackPhotos

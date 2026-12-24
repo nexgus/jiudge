@@ -1,7 +1,5 @@
 package io.github.nexgus.jiudge.feature.preflight
 
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.provider.Settings
@@ -50,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import io.github.nexgus.jiudge.app.LocationAccess
 import io.github.nexgus.jiudge.app.PermissionStatus
+import io.github.nexgus.jiudge.app.openSettings
 import io.github.nexgus.jiudge.core.location.GpsSource
 import io.github.nexgus.jiudge.core.storage.MapDataManifest
 import io.github.nexgus.jiudge.service.download.JobState
@@ -122,14 +121,6 @@ fun PreflightScreen(
         },
         onClose = onClose,
     )
-}
-
-private fun Context.openSettings(intent: Intent) {
-    try {
-        startActivity(intent)
-    } catch (_: ActivityNotFoundException) {
-        // 手機沒有該設定頁時不進行任何操作.
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

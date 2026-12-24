@@ -10,12 +10,9 @@ internal object OverlayColors {
     const val PLAN_LIGHT = 0xFFD9C3E6.toInt()
     const val MEASURE_LIGHT = 0xFFD0D0D0.toInt()
     const val START = 0xFF2E7D32.toInt()
-
-    /** `#00B8D4`, 不透明度 45%. */
-    const val GUIDANCE_BAND = 0x7300B8D4
 }
 
-/** 深淺相間的色帶. 深色段的中心位於 [periodDp] 的整數倍處, 因此與方向箭頭重合 (PIS §5.10). */
+/** 深淺相間的色帶. 深色段的中心位於 [periodDp] 的整數倍處, 因此與方向箭頭重合 (PIS §5.9). */
 internal class Banding(
     val lightColor: Int,
     val darkDp: Double,
@@ -28,7 +25,7 @@ private val MEASURE_BANDING = Banding(OverlayColors.MEASURE_LIGHT, darkDp = 8.0,
 internal val PathStyleKind.color: Int
     get() =
         when (this) {
-            PathStyleKind.RECORDING, PathStyleKind.GUIDANCE -> OverlayColors.RECORDING
+            PathStyleKind.RECORDING -> OverlayColors.RECORDING
             PathStyleKind.TRACK -> OverlayColors.TRACK
             PathStyleKind.PLAN, PathStyleKind.EDITING -> OverlayColors.PLAN
             PathStyleKind.MEASURE -> OverlayColors.BLACK
@@ -58,12 +55,8 @@ internal val PathStyleKind.level: Int
             PathStyleKind.MEASURE -> 1
             PathStyleKind.EDITING -> 2
             PathStyleKind.RECORDING -> 3
-            PathStyleKind.GUIDANCE -> 4
         }
 
-internal val PaintedPath.hasBand: Boolean
-    get() = isGuided || kind == PathStyleKind.GUIDANCE
-
-/** 錄製中的錄製軌跡與返回的路線沒有里程標記 (PES §7). */
+/** 錄製中的錄製軌跡沒有里程標記 (PES §7). */
 internal val PathStyleKind.hasDistanceMarkers: Boolean
     get() = isOpened || isBeingPlaced

@@ -43,10 +43,13 @@ class RouteCalculatorTest {
     )
 
     private class FakeRun(
-        override val points: List<LatLong>,
+        points: List<LatLong>,
         override val errorMessage: String? = null,
         val block: Boolean = false,
+        val takesMs: Long = 0,
+        tough: List<Boolean> = List((points.size - 1).coerceAtLeast(0)) { false },
     ) : RoutingRun {
+        override val line = if (points.isEmpty()) null else RoadLine(points, tough)
         val started = CountDownLatch(1)
         private val stop = CountDownLatch(1)
 
@@ -56,8 +59,13 @@ class RouteCalculatorTest {
         @Volatile
         var finished = false
 
+        var givenMs = 0L
+            private set
+
         override fun run(timeLimitMs: Long) {
+            givenMs = timeLimitMs
             started.countDown()
+            Thread.sleep(takesMs)
             if (block) check(stop.await(5, TimeUnit.SECONDS)) { "not terminated" }
             finished = true
         }
@@ -70,7 +78,6 @@ class RouteCalculatorTest {
 
     private val calls = mutableListOf<Call>()
     private var reply: (Call) -> FakeRun = { FakeRun(listOf(it.from, it.to)) }
-    private var tough: (LatLong) -> Boolean = { false }
 
     private fun calculator(timeLimitMs: Long = 60_000L) =
         RouteCalculator(
@@ -79,7 +86,6 @@ class RouteCalculatorTest {
                 calls += call
                 reply(call)
             },
-            { tough(it) },
             {},
             timeLimitMs,
         )
@@ -97,7 +103,7 @@ class RouteCalculatorTest {
                 sources = emptyList(),
             ),
         )
-        for (name in listOf("hiking-mountain.brf", "hiking-mountain-tough.brf")) {
+        for (name in listOf(AVOID, ALL)) {
             AppPaths.routingProfiles.put(name)
         }
     }
@@ -121,7 +127,7 @@ class RouteCalculatorTest {
             assertEquals(a.latitude, call.to.latitude, 0.0)
             assertTrue(call.to.longitude > a.longitude)
             assertEquals(1.0, GeoMath.distance(call.from, call.to), 0.01)
-            assertEquals("hiking-mountain.brf", call.profile)
+            assertEquals(ALL, call.profile)
             assertEquals(File(storage.app, "mapdata/routing-1/segments4"), call.segmentDir)
             assertEquals("lookups", File(AppPaths.routingProfiles, "lookups.dat").readText())
         }
@@ -155,32 +161,117 @@ class RouteCalculatorTest {
             assertEquals(listOf(a, a), success(calculator().route(a, a, null)).points)
         }
 
-    @Test
-    fun `the tough profile is used when either end is on a tough path`() =
-        runBlocking {
-            for (end in listOf(a, b)) {
-                calls.clear()
-                tough = { it == end }
-                calculator().route(a, b, null)
-                assertEquals(listOf("hiking-mountain-tough.brf"), calls.map { it.profile })
+    // 以下各測試的點由南到北為 a, p1, p2, p3, end, 彼此相距 1 km. 不經過艱難路線時向東繞行.
+    private val p1 = a.north(1_000.0)
+    private val p2 = a.north(2_000.0)
+    private val p3 = a.north(3_000.0)
+    private val end = a.north(4_000.0)
+    private val aside = LatLong(p2.latitude, p2.longitude + 0.01)
+    private val whole = listOf(a, p1, p2, p3, end)
+
+    /** [tough] 為 [whole] 相鄰兩點之間是否為艱難路線, [roadside] 為附近另有一般步道的端點, [around] 為繞行的計算. */
+    private fun network(
+        vararg tough: Boolean,
+        roadside: Set<LatLong> = emptySet(),
+        around: (Call) -> FakeRun = { FakeRun(listOf(it.from, aside, it.to)) },
+    ) {
+        reply = { call ->
+            when {
+                call.profile == ALL -> FakeRun(whole, tough = tough.toList())
+                GeoMath.distance(call.from, call.to) > 2.0 -> around(call)
+                else -> FakeRun(listOf(call.from.north(if (call.from in roadside) 3.0 else 100.0)))
             }
-            calls.clear()
-            tough = { false }
-            calculator().route(a, b, 1_000.0)
-            assertEquals(listOf("hiking-mountain.brf"), calls.map { it.profile })
+        }
+    }
+
+    private suspend fun routed() = success(calculator().route(a, end, null)).points
+
+    @Test
+    fun `a leg without tough parts is computed once`() =
+        runBlocking {
+            network(false, false, false, false)
+
+            assertEquals(whole, routed())
+            assertEquals(listOf(ALL), calls.map { it.profile })
         }
 
     @Test
-    fun `a new point that lands on a tough path is computed again with the tough profile`() =
+    fun `a tough path no point was placed on is avoided`() =
         runBlocking {
-            val landed = b.north(80.0)
-            tough = { it == landed }
-            reply = { FakeRun(listOf(a, landed)) }
+            network(false, true, true, false)
 
-            calculator().route(a, b, 100.0)
-
-            assertEquals(listOf("hiking-mountain.brf", "hiking-mountain-tough.brf"), calls.map { it.profile })
+            assertEquals(listOf(a, aside, end), routed())
+            assertEquals(listOf(ALL, AVOID), calls.map { it.profile })
         }
+
+    @Test
+    fun `the tough path connected to a point placed on it is kept`() =
+        runBlocking {
+            network(true, true, false, false)
+            assertEquals(whole, routed())
+            network(false, false, true, true)
+            assertEquals(whole, routed())
+            network(true, false, false, true)
+            assertEquals(whole, routed())
+            network(true, true, true, true)
+            assertEquals(whole, routed())
+        }
+
+    @Test
+    fun `another tough path beyond the one a point was placed on is avoided`() =
+        runBlocking {
+            network(true, false, true, false)
+            assertEquals(listOf(a, p1, aside, end), routed())
+            network(false, true, false, true)
+            assertEquals(listOf(a, aside, p3, end), routed())
+        }
+
+    @Test
+    fun `a point beside an ordinary way is not placed on the tough path`() =
+        runBlocking {
+            network(true, true, false, false, roadside = setOf(a))
+            assertEquals(listOf(a, aside, end), routed())
+            network(true, true, true, true, roadside = setOf(a, end))
+            assertEquals(listOf(a, aside, end), routed())
+            // 另一端加在同一段艱難路線上.
+            network(true, true, true, true, roadside = setOf(a))
+            assertEquals(whole, routed())
+        }
+
+    @Test
+    fun `a leg that needs a tough path fails instead of using it`() =
+        runBlocking {
+            val none =
+                listOf<(Call) -> FakeRun>(
+                    { FakeRun(emptyList(), "target island detected for section 0") },
+                    { FakeRun(emptyList(), "to-position not mapped in existing datafile") },
+                    // 附近沒有相通的路時, 端點移到遠處的路.
+                    { FakeRun(listOf(it.from, aside)) },
+                )
+            for (around in none) {
+                network(false, true, true, false, around = around)
+                assertEquals(ErrorCode.ROUTE_TOUGH_ONLY, failed(calculator().route(a, end, null)))
+            }
+        }
+
+    @Test
+    fun `a new point too far from any way is reported before the tough path`() =
+        runBlocking {
+            network(false, true, true, false, around = { FakeRun(emptyList()) })
+
+            assertEquals(ErrorCode.NO_ROAD_NEARBY, failed(calculator().route(a, end.north(50.0), 40.0)))
+        }
+
+    @Test
+    fun `tags of tough paths match the map theme`() {
+        val tough =
+            listOf("bad", "horrible", "no").map { "trail_visibility=$it" } +
+                listOf("demanding_alpine_hiking", "difficult_alpine_hiking").map { "sac_scale=$it" }
+        for (tag in tough) assertTrue(tag, isTough("highway=path $tag surface=ground"))
+        for (tags in listOf("", "highway=path", "highway=path trail_visibility=intermediate sac_scale=alpine_hiking")) {
+            assertEquals(tags, false, isTough(tags))
+        }
+    }
 
     @Test
     fun `cancelling the caller terminates the computation before returning`() =
@@ -224,10 +315,28 @@ class RouteCalculatorTest {
     @Test
     fun `an engine error at the time limit is a timeout`() =
         runBlocking {
-            reply = { FakeRun(emptyList(), "re-tracking timeout") }
+            reply = { FakeRun(emptyList(), "re-tracking timeout", takesMs = 60) }
 
-            assertEquals(ErrorCode.ROUTE_TIMEOUT, failed(calculator(timeLimitMs = 0).route(a, b, null)))
+            assertEquals(ErrorCode.ROUTE_TIMEOUT, failed(calculator(timeLimitMs = 50).route(a, b, null)))
             assertEquals(ErrorCode.ROUTE_NOT_FOUND, failed(calculator().route(a, b, null)))
+        }
+
+    @Test
+    fun `the computations of a leg share the time limit`() =
+        runBlocking {
+            val runs = mutableListOf<FakeRun>()
+            reply = { call ->
+                val points = if (call.profile == ALL) whole else listOf(call.from, aside, call.to)
+                FakeRun(points, tough = points.drop(1).map { call.profile == ALL && it == p2 }, takesMs = 100).also { runs += it }
+            }
+
+            success(calculator().route(a, end, null))
+            assertEquals(2, runs.size)
+            assertTrue(runs[1].givenMs <= runs[0].givenMs - 50)
+
+            runs.clear()
+            assertEquals(ErrorCode.ROUTE_TIMEOUT, failed(calculator(timeLimitMs = 90).route(a, end, null)))
+            assertEquals("沒有剩餘時間時不再計算", 1, runs.count { it.finished })
         }
 
     @Test
@@ -282,9 +391,14 @@ class RouteCalculatorTest {
     @Test
     fun `a missing profile is not recorded against the routing data`() =
         runBlocking {
-            File(AppPaths.routingProfiles, "hiking-mountain.brf").delete()
+            File(AppPaths.routingProfiles, ALL).delete()
 
             assertEquals(ErrorCode.ROUTING_UNREADABLE, failed(calculator().route(a, b, null)))
             assertTrue(MapDataHealth.unreadableItems().isEmpty())
         }
+
+    private companion object {
+        const val AVOID = "hiking-mountain.brf"
+        const val ALL = "hiking-mountain-tough.brf"
+    }
 }

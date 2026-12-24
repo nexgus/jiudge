@@ -109,7 +109,7 @@ internal class MapUpdateState(
     /** 最近一次檢查的結果, 供狀態檢查畫面顯示. */
     val version: StateFlow<MapVersionStatus> = _version.asStateFlow()
 
-    /** 更新或套用失敗的原因. 沒有須告知的失敗時為 null. */
+    /** 更新或套用失敗的說明. 沒有須告知的失敗時為 null. */
     val failure: StateFlow<String?> = _failure.asStateFlow()
 
     init {
@@ -123,7 +123,7 @@ internal class MapUpdateState(
                 // 進行中的進度不影響下列各項.
                 if (update !is JobState.Running) refresh()
                 if (update is JobState.Failed) {
-                    _failure.value = downloadFailureReason(update)
+                    _failure.value = Messages.MapUpdate.failedBody(downloadFailureReason(update))
                     source.consumeUpdate(update)
                 }
             }
@@ -187,7 +187,7 @@ internal class MapUpdateState(
                 source.consumeUpdate(JobState.ReadyToApply)
                 if (isApplied) showMessage(Messages.MapUpdate.APPLIED)
             } catch (e: JiudgeException) {
-                _failure.value = e.code.reason
+                _failure.value = Messages.MapUpdate.applyFailedBody(e.code.reason)
             } finally {
                 isApplying = false
             }

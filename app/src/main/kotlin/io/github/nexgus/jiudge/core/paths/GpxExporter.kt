@@ -29,16 +29,16 @@ object GpxExporter {
         writer.append("<gpx version=\"1.1\" creator=\"Jiudge\" xmlns=\"$NAMESPACE\">\n")
         writer.append("<metadata>$name<time>${Instant.ofEpochMilli(path.createdAt)}</time></metadata>\n")
         if (path.kind == PathKind.PLAN) {
-            for (part in path.parts()) {
+            for (section in path.sections) {
                 writer.append("<rte>$name\n")
-                for (p in part) writer.appendPoint("rtept", p.latitude, p.longitude, null, elevationAt)
+                for (p in section.points) writer.appendPoint("rtept", p, elevationAt)
                 writer.append("</rte>\n")
             }
         } else {
             writer.append("<trk>$name\n")
             for (section in path.sections) {
                 writer.append("<trkseg>\n")
-                for (p in section.points) writer.appendPoint("trkpt", p.lat, p.lon, p.timeMs, elevationAt)
+                for (p in section.points) writer.appendPoint("trkpt", p, elevationAt)
                 writer.append("</trkseg>\n")
             }
             writer.append("</trk>\n")
@@ -49,15 +49,13 @@ object GpxExporter {
 
     private fun Writer.appendPoint(
         element: String,
-        lat: Double,
-        lon: Double,
-        timeMs: Long?,
+        point: TrackPoint,
         elevationAt: (Double, Double) -> Elevation,
     ) {
-        append(String.format(Locale.ROOT, "<%s lat=\"%.7f\" lon=\"%.7f\">", element, lat, lon))
-        val elevation = elevationAt(lat, lon)
+        append(String.format(Locale.ROOT, "<%s lat=\"%.7f\" lon=\"%.7f\">", element, point.lat, point.lon))
+        val elevation = elevationAt(point.lat, point.lon)
         if (elevation is Elevation.Value) append(String.format(Locale.ROOT, "<ele>%.1f</ele>", elevation.meters))
-        if (timeMs != null) append("<time>${Instant.ofEpochMilli(timeMs)}</time>")
+        if (point.timeMs != null) append("<time>${Instant.ofEpochMilli(point.timeMs)}</time>")
         append("</$element>\n")
     }
 

@@ -36,7 +36,7 @@ internal class Sampling(
         private const val MIN_REACH_M = 15.0
         private const val GROUND_STEP_M = 5.0
 
-        /** 地圖上的畫法 (PIS §5.10). [worldDp] 為目前縮放下全世界的寬度. */
+        /** 地圖上的畫法 (PIS §5.9). [worldDp] 為目前縮放下全世界的寬度. */
         fun onScreen(
             worldDp: Double,
             metersPerDp: Double,
@@ -240,7 +240,7 @@ internal class PathShape private constructor(
         private const val CHUNK = 32
 
         /**
-         * [previous] 為同一條路線在相同縮放下先前的結果. 只重新計算改變之處與平滑的視窗所及的部分 (PIS §5.10).
+         * [previous] 為同一條路線在相同縮放下先前的結果. 只重新計算改變之處與平滑的視窗所及的部分 (PIS §5.9).
          */
         fun of(
             line: PathLine,

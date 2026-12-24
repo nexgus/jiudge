@@ -386,6 +386,8 @@ internal class MapScreenStateTest : MapScreenFixture() {
         state.dismissUnreadable()
         state.onUnreadable()
         assertFalse(state.isUnreadableShown.value)
+        state.identifyAtCrosshair()
+        assertTrue("使用者的操作每次皆告知", state.isUnreadableShown.value)
     }
 
     @Test

@@ -31,12 +31,25 @@ internal fun numberedNames(
 fun exportFileName(
     name: String,
     suffix: String,
+): String = exportFileName(name, "", suffix)
+
+/** 自動編號的匯出檔名, 編號自 2 起, 取第一個不為 [isTaken] 者. 編號寫成 `名稱 (2)`. */
+fun numberedExportFileName(
+    name: String,
+    suffix: String,
+    isTaken: (String) -> Boolean,
+): String = generateSequence(2) { it + 1 }.map { exportFileName(name, " ($it)", suffix) }.first { !isTaken(it) }
+
+private fun exportFileName(
+    name: String,
+    number: String,
+    suffix: String,
 ): String {
     var base = cleanEnd(name.map { if (it in FORBIDDEN || it.isISOControl()) '-' else it }.joinToString(""))
     // 以句點開頭的檔案為隱藏檔.
     if (base.startsWith('.')) base = "-" + base.drop(1)
-    while ((base + suffix).toByteArray().size > MAX_NAME_BYTES) base = cleanEnd(PathName.take(base, PathName.length(base) - 1))
-    return base.ifEmpty { "-" } + suffix
+    while ((base + number + suffix).toByteArray().size > MAX_NAME_BYTES) base = cleanEnd(PathName.take(base, PathName.length(base) - 1))
+    return base.ifEmpty { "-" } + number + suffix
 }
 
 private fun cleanEnd(name: String): String = name.trimEnd { it == '.' || it.isWhitespace() }

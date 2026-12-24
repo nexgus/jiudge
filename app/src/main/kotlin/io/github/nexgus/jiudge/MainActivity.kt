@@ -1,6 +1,5 @@
 package io.github.nexgus.jiudge
 
-import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -43,6 +42,7 @@ import io.github.nexgus.jiudge.app.Screen
 import io.github.nexgus.jiudge.app.ScreenNavigator
 import io.github.nexgus.jiudge.app.ServiceRecordingLauncher
 import io.github.nexgus.jiudge.app.StatsTarget
+import io.github.nexgus.jiudge.app.openSettings
 import io.github.nexgus.jiudge.core.elevation.DemElevation
 import io.github.nexgus.jiudge.core.location.GpsSource
 import io.github.nexgus.jiudge.core.paths.PathStore
@@ -175,12 +175,7 @@ class MainActivity : ComponentActivity() {
     private val store = PathStore()
     private val photoStore by lazy { PhotoStore(this) }
     private val opened by lazy {
-        OpenedPaths(
-            lifecycleScope,
-            store,
-            { permissions.status.value.files },
-            onLeft = { recordingControl.routeLeft(it) },
-        )
+        OpenedPaths(lifecycleScope, store, { permissions.status.value.files })
     }
     private val recordingControl: RecordingControl by lazy {
         RecordingControl(lifecycleScope, ServiceRecordingCommands(this), opened, RecordingScreens())
@@ -193,7 +188,9 @@ class MainActivity : ComponentActivity() {
             RecordingPhotos(this, photoStore),
         )
     }
-    private val files by lazy { FileManagerState(lifecycleScope, navigator, settings, store, opened, snackbars::show) }
+    private val files by lazy {
+        FileManagerState(lifecycleScope, navigator, settings, store, opened, snackbars::show) { old, new -> stats.renamed(old, new) }
+    }
     private val stats by lazy { StatsScreenState(lifecycleScope, settings, StatsFiles(), snackbars::show) }
     private val importer by lazy { ImportCoordinator(lifecycleScope, navigator, store, opened, GpxImportHost()) }
     private val exporter by lazy { ExportCoordinator(lifecycleScope, store, GpxExportHost()) }
@@ -310,6 +307,7 @@ class MainActivity : ComponentActivity() {
                 mapUpdate.failure,
                 files.dialog,
                 exporter.failure,
+                exporter.dialog,
                 stats.placeFailure,
                 recordingControl.dialog,
                 recordingControl.failure,
@@ -340,6 +338,7 @@ class MainActivity : ComponentActivity() {
                 mapUpdate.failure.value != null ||
                 files.dialog.value != null ||
                 exporter.failure.value != null ||
+                exporter.dialog.value != null ||
                 stats.placeFailure.value != null ||
                 recordingControl.dialog.value != null ||
                 recordingControl.failure.value != null ||
@@ -370,6 +369,7 @@ class MainActivity : ComponentActivity() {
         permissionPlatform.onResume()
         val status = permissions.status.value
         lifecycleScope.launch { launchCoordinator.onResume(status) }
+        lifecycleScope.launch { opened.dropMissing() }
     }
 
     override fun onPause() {
@@ -441,7 +441,7 @@ class MainActivity : ComponentActivity() {
         // 首次下載完成前沒有這些操作, 因此不建立它們的狀態持有者.
         if (Screen.Map in stack) {
             PlanDialogHost(mapScreen.plan)
-            RecordingDialogHost(mapScreen)
+            RecordingDialogHost(recordingControl)
             FileManagerDialogs(files)
             ExportDialogs(exporter)
             PlaceFailureDialog(stats)
@@ -561,19 +561,14 @@ class MainActivity : ComponentActivity() {
             photos: List<String>,
         ) = navigator.open(Screen.Photos(file, photos, photos.first()))
 
-        override fun openLocationSettings() = openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        override fun openLocationSettings() {
+            openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+        }
 
-        override fun openNotificationSettings() =
+        override fun openNotificationSettings() {
             openSettings(
                 Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
             )
-
-        private fun openSettings(intent: Intent) {
-            try {
-                startActivity(intent)
-            } catch (_: ActivityNotFoundException) {
-                // 手機沒有該設定頁時不進行任何操作.
-            }
         }
 
         override fun copy(text: String) {

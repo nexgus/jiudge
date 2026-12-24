@@ -4,12 +4,12 @@ import io.github.nexgus.jiudge.core.storage.PathKind
 import org.mapsforge.core.model.LatLong
 
 /**
- * 一個路線檔案的內容 (PIS §2.1, §4.2.11).
+ * 一個路線檔案的內容 (PIS §2.1, §4.2.11). 兩種路線的內容相同.
  *
+ * @property kind 由檔案所在的子資料夾決定, 不記於檔案內.
  * @property origin `jiudge` 或 `import`.
- * @property recId 錄製識別碼. 規劃路線與未接續錄製的匯入軌跡為 null.
- * @property waypoints 規劃時放下的點, 與 [segments] 只用於規劃路線.
- * @property sections 錄製區段, 與 [photos] 只用於錄製軌跡.
+ * @property recId 錄製識別碼. 未曾錄製者為 null.
+ * @property sections 各不相連的部分.
  * @property unknown 未知種類的紀錄的原文, 重新寫入時照原樣寫回.
  */
 data class SavedPath(
@@ -18,8 +18,6 @@ data class SavedPath(
     val createdAt: Long,
     val origin: String,
     val recId: String? = null,
-    val waypoints: List<LatLong> = emptyList(),
-    val segments: List<PlanSegment> = emptyList(),
     val sections: List<TrackSection> = emptyList(),
     val photos: List<PhotoMark> = emptyList(),
     val hidden: List<HiddenPlace> = emptyList(),
@@ -31,28 +29,37 @@ data class SavedPath(
     }
 }
 
-/** 兩點之間的一段路線. [gap] 為 true 時, 本段開始一個新的不相連的部分. */
-data class PlanSegment(
-    val points: List<LatLong>,
-    val imported: Boolean = false,
-    val gap: Boolean = false,
-)
-
-/** 一個錄製區段. [endedAt] 為暫停或結束的時刻, 檔案沒有記錄時為 null. */
+/**
+ * 一個不相連的部分, 錄製軌跡為一個錄製區段. [endedAt] 為暫停或結束的時刻, 檔案沒有記錄時為 null.
+ *
+ * 它由數個路段組成, 路段的分界為第一點, 帶 [TrackPoint.mark] 的點與最後一點.
+ */
 data class TrackSection(
     val points: List<TrackPoint>,
     val endedAt: Long? = null,
 )
 
-/** 錄製或匯入的一點. [network] 表示它來自網路定位. */
+/** 路段的終點的標記. 第一點的標記表示它本身能否移除. */
+enum class WaypointMark {
+    /** 規劃時放下的點, 可以與通往它的路段一併移除. */
+    PLAN,
+
+    /** 不能移除的路段的終點. 最後一點沒有標記時相同. */
+    FIXED,
+}
+
+/** 路線上的一點. [timeMs] 在沒有時刻時為 null, [network] 表示它來自網路定位. */
 data class TrackPoint(
     val lat: Double,
     val lon: Double,
-    val timeMs: Long,
+    val timeMs: Long?,
     val network: Boolean = false,
-)
+    val mark: WaypointMark? = null,
+) {
+    val at: LatLong get() = LatLong(lat, lon)
+}
 
-/** 錄製軌跡的一張照片. [at] 由拍攝時刻內插, 不存入檔案. [fromSource] 表示它來自接續錄製的原檔 (PIS §5.5). */
+/** 路線的一張照片. [at] 由拍攝時刻內插, 不存入檔案. [fromSource] 表示它來自接續錄製的原檔 (PIS §5.4). */
 data class PhotoMark(
     val file: String,
     val takenAt: Long,

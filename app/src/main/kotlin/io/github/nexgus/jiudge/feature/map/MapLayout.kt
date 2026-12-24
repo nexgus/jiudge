@@ -5,7 +5,7 @@ import org.mapsforge.core.model.Rectangle
 
 private const val NEAR_CENTER_DP = 32
 
-/** 距可見範圍的邊緣不足其寬度或高度的此比例時, 為邊緣附近 (PIS §5.15). */
+/** 距可見範圍的邊緣不足其寬度或高度的此比例時, 為邊緣附近 (PIS §5.14). */
 private const val EDGE_FRACTION = 0.15
 
 /** 兩側的按鍵與其邊距超出 48 dp 邊距的寬度. */
@@ -39,7 +39,7 @@ data class MapLayout(
     )
 
     /**
-     * 定位鍵與選擇地點時的目的位置 (PIS §5.15). 卡片蓋過檢視的中央或接近中央時, 改為未被遮住的部分的中央.
+     * 定位鍵與選擇地點時的目的位置 (PIS §5.14). 卡片蓋過檢視的中央或接近中央時, 改為未被遮住的部分的中央.
      */
     fun target(): Point {
         val centerX = width / 2.0
@@ -54,7 +54,7 @@ data class MapLayout(
     }
 
     /**
-     * 框住路線時可用的範圍, 扣除卡片, 按鍵列與 banner, 以及兩側的按鍵超出邊距的部分 (PIS §5.15).
+     * 框住路線時可用的範圍, 扣除卡片, 按鍵列與 banner, 以及兩側的按鍵超出邊距的部分 (PIS §5.14).
      * 橫式時右下角的按鍵由下到上佔滿畫面的高度, 因此分為數欄時一併扣除增加的欄.
      */
     fun visibleArea(): Rectangle {
@@ -71,7 +71,7 @@ data class MapLayout(
         )
     }
 
-    /** 現在位置是否看得到. 卡片不扣除, 開啟或收起卡片時結果不變 (PIS §5.15). */
+    /** 現在位置是否看得到. 卡片不扣除, 開啟或收起卡片時結果不變 (PIS §5.14). */
     fun shows(point: Point): Boolean = point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= barTop
 
     /** 現在位置是否在可見範圍的邊緣附近, 或在範圍之外. */

@@ -4,7 +4,7 @@ import io.github.nexgus.jiudge.core.geo.CoordinateFormat
 import org.mapsforge.core.model.BoundingBox
 import java.util.Locale
 
-/** 地點搜尋的比對, 排序與筆數上限 (PES §4.5, PIS §5.6). */
+/** 地點搜尋的比對, 排序與筆數上限 (PES §4.5, PIS §5.5). */
 object PlaceSearch {
     const val MAX_RESULTS = 50
 

@@ -7,11 +7,10 @@ import io.github.nexgus.jiudge.core.paths.PhotoMark
 import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.TrackSection
+import io.github.nexgus.jiudge.core.paths.planSections
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.put
 import io.github.nexgus.jiudge.feature.transfer.MapMode
-import io.github.nexgus.jiudge.service.recording.GuidanceState
-import io.github.nexgus.jiudge.service.recording.GuidanceTarget
 import io.github.nexgus.jiudge.service.recording.RecInfo
 import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
@@ -25,7 +24,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mapsforge.core.model.LatLong
 
-/** 地圖畫面上的錄製, 導引與照片 (PES 表 4-3, 表 11-3 至表 11-5). */
+/** 地圖畫面上的錄製與照片 (PES 表 4-3, 表 11-3 至表 11-5). */
 internal class MapRecordingTest : MapScreenFixture() {
     private val ui get() = state.ui.value
     private val north = LatLong(24.002, 121.0)
@@ -33,7 +32,7 @@ internal class MapRecordingTest : MapScreenFixture() {
     private fun openPlan(name: String) =
         open(
             name,
-            SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, segments = listOf(PlanSegment(listOf(here, north)))),
+            SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, sections = planSections(PlanSegment(listOf(here, north)))),
         )
 
     private fun openTrack(
@@ -71,8 +70,6 @@ internal class MapRecordingTest : MapScreenFixture() {
         RecordingStatus.mutableInfo.value = RecInfo(runningSince = 0)
         RecordingStatus.mutableState.value = RecState.RECORDING
     }
-
-    private fun kinds() = map.paths.map { it.kind }
 
     /** 使用者移動地圖後停下. */
     private fun drag(center: LatLong) {
@@ -239,57 +236,14 @@ internal class MapRecordingTest : MapScreenFixture() {
         assertEquals(0, movesAfterRebuild())
     }
 
-    // 導引.
+    // 路線卡.
 
     @Test
-    fun `the guided path is marked and the way back is a path of its own`() {
-        settle()
-        val path = openPlan("a")
-        record(24.0 to 121.0, 24.001 to 121.0)
-        guide(GuidanceTarget.Path(path.file, "a", path.parts, reversed = true), path.parts)
-        assertEquals(path.id, state.guided.value)
-        assertTrue(map.paths.single { it.kind == PathStyleKind.PLAN }.isGuided)
-        assertFalse(PathStyleKind.GUIDANCE in kinds())
-        guide(GuidanceTarget.Backtrack, listOf(listOf(north, here)))
-        assertNull(state.guided.value)
-        assertFalse(map.paths.single { it.kind == PathStyleKind.PLAN }.isGuided)
-        assertTrue(PathStyleKind.GUIDANCE in kinds())
-        RecordingStatus.mutableGuidance.value = null
-        assertFalse(PathStyleKind.GUIDANCE in kinds())
-    }
-
-    @Test
-    fun `the remaining distance does not repaint the map`() {
-        settle()
-        val path = openPlan("a")
-        val target = GuidanceTarget.Path(path.file, "a", path.parts, reversed = false)
-        guide(target, path.parts)
-        val updates = map.pathUpdates
-        guide(target, path.parts, remainingM = 50.0)
-        assertEquals(updates, map.pathUpdates)
-    }
-
-    @Test
-    fun `editing the guided path ends the guidance`() {
-        settle()
-        val path = openPlan("a")
-        record(24.0 to 121.0, 24.001 to 121.0)
-        guide(GuidanceTarget.Path(path.file, "a", path.parts, reversed = false), path.parts)
-        state.editRoute()
-        assertEquals(MapMode.EDITING, state.mode.value)
-        assertEquals(listOf("end OTHER"), commands.sent)
-    }
-
-    @Test
-    fun `the route card guides to its path and continues its track`() {
+    fun `the route card continues its track`() {
         settle()
         val path = openTrack("a")
         state.continueRoute()
         assertEquals(RecordingDialog.Continue(path.file, "a"), state.recording.dialog.value)
-        state.recording.closeDialog()
-        record(24.0 to 121.0, 24.001 to 121.0)
-        state.guideRoute()
-        assertEquals(path.file, (commands.target as GuidanceTarget.Path).file)
     }
 
     // 照片.
@@ -351,13 +305,5 @@ internal class MapRecordingTest : MapScreenFixture() {
 
     private companion object {
         const val REC_ID = "20261223-080000-abcd"
-    }
-
-    private fun guide(
-        target: GuidanceTarget,
-        route: List<List<LatLong>>,
-        remainingM: Double = 100.0,
-    ) {
-        RecordingStatus.mutableGuidance.value = GuidanceState(target, route, remainingM, false)
     }
 }

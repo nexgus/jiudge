@@ -34,13 +34,13 @@ internal interface StatsSource {
     /** 在背景執行緒呼叫. 失敗時拋出 [JiudgeException]. */
     suspend fun load(file: String): SavedPath
 
-    /** 以 [path] 取代 [file], 回傳新檔名. 在背景執行緒呼叫. 失敗時拋出 [JiudgeException]. */
+    /** 以 [path] 取代 [file], 回傳新的指稱. 在背景執行緒呼叫. 失敗時拋出 [JiudgeException]. */
     suspend fun replace(
         file: String,
         path: SavedPath,
     ): String
 
-    /** [file] 的內容已改變, 檔名現為 [saved]. 在負責畫面的執行緒呼叫. 不拋出例外, 因為檔案已經寫入. */
+    /** [file] 的內容已改變, 指稱現為 [saved]. 在負責畫面的執行緒呼叫. 不拋出例外, 因為檔案已經寫入. */
     suspend fun onReplaced(
         file: String,
         saved: String,
@@ -58,20 +58,21 @@ internal interface StatsSource {
  *
  * @property sections 各錄製區段的點, 接續錄製時先為原檔的部分.
  * @property ends 各錄製區段結束的時刻. 進行中的區段計算至開啟統計畫面的時刻.
- * @property source 接續錄製的原檔的檔名.
+ * @property source 接續錄製的原檔的指稱.
  */
 internal class RecordingSnapshot(
     private val sections: List<List<TrackPoint>>,
     private val ends: List<Long?>,
     val source: String?,
 ) {
-    /** 供統計使用的路線. [original] 為原檔的內容, 用於先前移除的地點. */
+    /** 供統計使用的路線. [original] 為原檔的內容, 用於來源與先前移除的地點. */
     fun toPath(original: SavedPath?): SavedPath =
         SavedPath(
             recId = null,
             name = Messages.Stats.RECORDING_TITLE,
             createdAt = 0,
-            origin = SavedPath.ORIGIN_JIUDGE,
+            // 接續匯入的軌跡時, 儲存後的來源仍為匯入.
+            origin = original?.origin ?: SavedPath.ORIGIN_JIUDGE,
             kind = PathKind.TRACK,
             sections = sections.mapIndexed { i, points -> TrackSection(points, ends.getOrNull(i)) },
             hidden = original?.hidden.orEmpty(),
@@ -111,11 +112,11 @@ internal class StoredStatsSource(
 
     // 每次建立新的 DemElevation, 因為已取消的計算可能仍在執行, 而它不可由多個執行緒同時使用.
     override fun compute(path: SavedPath): TraceStats {
-        val sections = path.sections.takeIf { path.kind == PathKind.TRACK }
+        val times = path.statsTimes()
         return TraceStatsCalculator.compute(
             parts = path.parts(),
-            times = sections?.map { section -> section.points.map { it.timeMs } },
-            sectionEnds = sections?.map { it.endedAt },
+            times = times,
+            sectionEnds = times?.let { path.sections.map { it.endedAt } },
             dem = DemElevation(),
         )
     }

@@ -69,6 +69,7 @@ class FileManagerState(
     private val opened: OpenedPaths,
     private val showMessage: (String) -> Unit,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val onRenamed: suspend (old: String, new: String) -> Unit = { _, _ -> },
 ) {
     private var listing: Listing? = null
     private var failure: String? = null
@@ -87,16 +88,22 @@ class FileManagerState(
 
     init {
         scope.launch {
+            var isOpen = false
             navigator.stack
                 .map { stack -> stack.takeIf { Screen.Files in it }?.let { it.last() == Screen.Files } }
                 .distinctUntilChanged()
                 .collect { isOnTop ->
                     when (isOnTop) {
-                        true -> scope.launch { rescan() }
+                        true -> {
+                            // 由統計畫面返回時不檢查, 因為移除地點後的改名可能尚未通知 [opened].
+                            if (!isOpen) scope.launch { opened.dropMissing() }
+                            scope.launch { rescan() }
+                        }
                         // 其上有統計畫面.
                         false -> Unit
                         null -> reset()
                     }
+                    isOpen = isOnTop != null
                 }
         }
     }
@@ -153,6 +160,7 @@ class FileManagerState(
                 val renamed = withContext(io) { store.rename(shown.file, name) }
                 _dialog.value = null
                 showMessage(Messages.Files.renamed(name))
+                onRenamed(shown.file, renamed)
                 opened.renamed(shown.file, renamed)
                 rescan()
             } catch (e: JiudgeException) {

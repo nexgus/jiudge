@@ -3,6 +3,7 @@ package io.github.nexgus.jiudge.core.overlay
 import io.github.nexgus.jiudge.core.elevation.SlopeProfile
 import io.github.nexgus.jiudge.core.elevation.SlopeSample
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -48,14 +49,30 @@ class PathSceneTest {
         val out = walk(0.0 to 0.0, 600.0 to 0.0)
         val there = sceneOf(track(out + out.reversed(), topPass = 1)).items.single()
         assertTrue(there.arrows.count { it.directionX > 0 } >= 8)
-        assertTrue(there.arrows.none { it.directionX < 0 && it.pass == 2 })
+        assertTrue(there.arrows.none { it.directionX < 0 })
         assertEquals(listOf(2, 1), there.runs.map { it.pass })
         for (top in listOf(0, 2, 5)) {
             val back = sceneOf(track(out + out.reversed(), topPass = top)).items.single()
             assertTrue(back.arrows.count { it.directionX < 0 } >= 7)
-            assertTrue(back.arrows.filter { it.pass == 1 }.all { back.eastOf(it) > 480 })
+            assertTrue(back.arrows.filter { it.directionX > 0 }.all { back.eastOf(it) > 592 })
             assertEquals(listOf(1, 2), back.runs.map { it.pass })
         }
+    }
+
+    @Test
+    fun `later passes are above earlier ones while recording`() {
+        val out = walk(0.0 to 0.0, 600.0 to 0.0)
+        val line = out + out.reversed() + out
+
+        fun passes(topPass: Int) =
+            sceneOf(track(line, topPass = topPass))
+                .items
+                .single()
+                .runs
+                .map { it.pass }
+        assertEquals(listOf(1, 2, 3), passes(0))
+        assertEquals(listOf(3, 2, 1), passes(1))
+        assertEquals(listOf(3, 1, 2), passes(2))
     }
 
     @Test
@@ -85,10 +102,10 @@ class PathSceneTest {
     fun `paths are stacked by kind and the selected one is on top`() {
         val line = listOf(walk(0.0 to 0.0, 100.0 to 0.0))
         val selected = track(line[0], selected = true)
-        val kinds = listOf(PathStyleKind.GUIDANCE, PathStyleKind.RECORDING, PathStyleKind.PLAN)
+        val kinds = listOf(PathStyleKind.RECORDING, PathStyleKind.PLAN)
         val paths = listOf(selected) + kinds.map { PaintedPath(it, line) } + track(line[0])
         val order = stacked(paths)
-        val expected = listOf(PathStyleKind.PLAN, PathStyleKind.TRACK, PathStyleKind.RECORDING, PathStyleKind.GUIDANCE, PathStyleKind.TRACK)
+        val expected = listOf(PathStyleKind.PLAN, PathStyleKind.TRACK, PathStyleKind.RECORDING, PathStyleKind.TRACK)
         assertEquals(expected, order.map { it.kind })
         assertSame(selected, order.last())
     }
@@ -98,15 +115,13 @@ class PathSceneTest {
         val line = listOf(walk(0.0 to 0.0, 100.0 to 0.0))
         val selected = PaintedPath(PathStyleKind.TRACK, line, isSelected = true)
         val opened = PaintedPath(PathStyleKind.PLAN, line)
-        val guided = PaintedPath(PathStyleKind.PLAN, line, isGuided = true)
         val recording = PaintedPath(PathStyleKind.RECORDING, line)
-        val back = PaintedPath(PathStyleKind.GUIDANCE, line)
         val editing = PaintedPath(PathStyleKind.EDITING, line)
 
         fun muted(vararg paths: PaintedPath) = paths.filter { isMuted(it, paths.toList()) }
-        assertEquals(emptyList<PaintedPath>(), muted(opened, guided, recording, back))
-        assertEquals(listOf(opened), muted(selected, opened, guided, recording, back))
-        assertEquals(listOf(opened, guided, recording, back), muted(opened, guided, recording, back, editing))
+        assertEquals(emptyList<PaintedPath>(), muted(opened, recording))
+        assertEquals(listOf(opened), muted(selected, opened, recording))
+        assertEquals(listOf(opened, recording), muted(opened, recording, editing))
     }
 
     @Test
@@ -172,6 +187,47 @@ class PathSceneTest {
         builder.forgetSlopes()
         builder.withSlopes(source)
         assertEquals(listOf(81 to null, 41 to null), calls)
+    }
+
+    @Test
+    fun `only a path not shown before is new`() {
+        val builder = SceneBuilder()
+        val shown = walk(0.0 to 0.0, 400.0 to 0.0)
+        val other = walk(0.0 to 200.0, 400.0 to 200.0)
+
+        fun isNew(
+            vararg paths: PaintedPath,
+            metersPerDp: Double = 1.0,
+        ): Boolean {
+            builder.update(paths.toList(), samplingOf(viewOf(metersPerDp), 1f))
+            return builder.hasNewPath
+        }
+        assertTrue(isNew(track(shown.take(40))))
+        assertFalse(isNew(track(shown.take(40), selected = true)))
+        assertFalse(isNew(track(shown)))
+        assertFalse(isNew(track(shown), metersPerDp = 2.0))
+        assertTrue(isNew(track(shown), track(other), metersPerDp = 2.0))
+        assertFalse(isNew(track(other), metersPerDp = 2.0))
+    }
+
+    @Test
+    fun `a shown path keeps its slope colours while a new one is added`() {
+        val source = SlopeSource { part, _ -> SlopeProfile(List(part.size) { SlopeSample(it * 5.0, 100f + it, 11f) }) }
+        val builder = SceneBuilder()
+        val shown = track(walk(0.0 to 0.0, 400.0 to 0.0))
+        val added = track(walk(0.0 to 200.0, 400.0 to 200.0))
+        val sampling = samplingOf(viewOf(1.0), 1f)
+        builder.update(listOf(shown), sampling)
+        val before =
+            builder
+                .withSlopes(source)
+                .items
+                .single()
+                .slopes
+        assertTrue(before.isNotEmpty())
+        val drawn = builder.update(listOf(shown, added), sampling).items.associate { it.path to it.slopes }
+        assertEquals(before, drawn[shown])
+        assertEquals(emptyList<SlopeRun>(), drawn[added])
     }
 
     @Test

@@ -15,7 +15,7 @@ import kotlin.math.PI
 import kotlin.math.cos
 
 /**
- * 座標的鄰近地名 (PIS §5.6). 直接讀取底圖而不經地點索引, 因為地點索引建立期間仍可輸入座標.
+ * 座標的鄰近地名 (PIS §5.5). 直接讀取底圖而不經地點索引, 因為地點索引建立期間仍可輸入座標.
  */
 object NearestSettlement {
     /** 超過此距離時沒有鄰近地名, 例如海上. */

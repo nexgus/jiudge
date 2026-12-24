@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.core.elevation.SlopeClass
 import io.github.nexgus.jiudge.core.elevation.SlopeScale
-import io.github.nexgus.jiudge.core.elevation.TraceStats
 import io.github.nexgus.jiudge.core.profile.Axis
 import io.github.nexgus.jiudge.ui.IconSize
 import io.github.nexgus.jiudge.ui.Jiudge
@@ -89,7 +88,7 @@ internal fun StatsHeader(
                         for (item in summary) Figure(item, Jiudge.textStyles.cardTitle.tabular())
                     }
                 }
-                if (ui.isTrack) AxisSwitch(ui, onAxis, Modifier.align(Alignment.CenterVertically))
+                if (ui.hasTime) AxisSwitch(ui, onAxis, Modifier.align(Alignment.CenterVertically))
             }
         }
         if (!isWide) {
@@ -134,16 +133,16 @@ private fun AxisSwitch(
     }
 }
 
-/** 統計數據的各組. [stats] 計算完成之前為 null, 不顯示. */
+/** 統計數據的各組. 計算完成之前不顯示. 關於時間的說明位於時間與速度兩組之前, 即不顯示兩組時它們原本的位置. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun StatsBody(
-    stats: TraceStats?,
+    ui: StatsUi,
     modifier: Modifier = Modifier,
 ) {
-    val groups = remember(stats) { stats?.let { statGroups(it) }.orEmpty() }
+    val groups = remember(ui.stats) { ui.stats?.let { statGroups(it) }.orEmpty() }
     Column(modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), Arrangement.spacedBy(12.dp)) {
-        for (group in groups) {
+        groups.forEachIndexed { i, group ->
             OutlinedCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), Arrangement.spacedBy(12.dp)) {
                     Text(group.title, style = Jiudge.textStyles.cardTitle, modifier = Modifier.semantics { heading() })
@@ -162,6 +161,10 @@ internal fun StatsBody(
                         }
                     }
                 }
+            }
+            val notice = ui.timeNotice
+            if (i == 0 && notice != null) {
+                Text(notice, style = Jiudge.textStyles.secondary, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

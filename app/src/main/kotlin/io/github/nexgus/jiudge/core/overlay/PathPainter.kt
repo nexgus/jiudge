@@ -14,7 +14,7 @@ import org.mapsforge.core.model.Rectangle
 import kotlin.math.ceil
 import kotlin.math.floor
 
-// 路線的斷面與兩端延長的長度 (PIS §5.10), dp.
+// 路線的斷面與兩端延長的長度 (PIS §5.9), dp.
 private const val FRAME_WIDTH = 20.0
 private const val FRAME_TIP = 3.5
 private const val OUTLINE_WIDTH = 16.0
@@ -25,7 +25,6 @@ private const val EDGE_TIP = 2.0
 private const val SEPARATOR_WIDTH = 13.5
 private const val SEPARATOR_TIP = 0.75
 private const val CORE_WIDTH = 12.0
-private const val BAND_WIDTH = OUTLINE_WIDTH + 10
 
 /** 相接的兩段重疊的長度, dp. 平頭的線端經反鋸齒後會在相接處露出下層的顏色. */
 private const val JOINT = 0.5
@@ -45,11 +44,11 @@ private const val DOT_OUTLINE = 1.5
 /** 不透明度 40%. */
 internal const val MUTED_ALPHA = 102
 
-/** 路線畫出的範圍超出中心線的距離, 取最寬的光帶. */
-private const val REACH = BAND_WIDTH / 2 + 1
+/** 路線畫出的範圍超出中心線的距離, 取選擇框的半寬加其兩端延長的長度. */
+private const val REACH = FRAME_WIDTH / 2 + FRAME_TIP
 
 /**
- * 路線與標記的畫法 (UX 第 5 章, PIS §5.10). 地圖檢視與存成的圖片共用. 只在一個執行緒使用.
+ * 路線與標記的畫法 (UX 第 5 章, PIS §5.9). 地圖檢視與存成的圖片共用. 只在一個執行緒使用.
  *
  * @param density 每 dp 的像素數.
  * @param textSizePx 里程標記與照片張數的字級.
@@ -96,7 +95,6 @@ class PathPainter(
         val drawing = Drawing(canvas, frame, screen, options)
         val marks = markers.layout(scene, projection, options)
 
-        drawing.byOpacity(visible.filter { it.item.path.hasBand }) { drawing.drawBand(it) }
         drawing.drawLines(visible, drawMarkings)
         options.provisional?.let { drawing.drawProvisional(projection.toScreen(it.from), projection.toScreen(it.to)) }
         drawing.drawArrows(scene.items, marks)
@@ -122,7 +120,7 @@ class PathPainter(
         private fun units(dp: Double) = dp / zoomed
 
         /** 連續的同一種不透明度的路線一起合成, 變淡的路線因此不互相透出. */
-        fun byOpacity(
+        private fun byOpacity(
             items: List<VisibleItem>,
             draw: (VisibleItem) -> Unit,
         ) {
@@ -182,12 +180,6 @@ class PathPainter(
             stroke.strokeWidth = px(widthDp)
             stroke.strokeCap = cap
             canvas.drawPath(path, stroke)
-        }
-
-        fun drawBand(visible: VisibleItem) {
-            path.rewind()
-            for (span in visible.line.spans) path.addLine(visible.item.shape, span.part, span.from, span.to)
-            stroke(path, OverlayColors.GUIDANCE_BAND, BAND_WIDTH, Paint.Cap.ROUND)
         }
 
         /** 標示層只疊在路線的範圍內, 因此先把路線畫在離屏的圖層. */
@@ -372,6 +364,8 @@ class PathPainter(
             }
             drawArrows(path)
             if (darkPath.isEmpty) return
+            // 取代它的函數須 Android 16 以上.
+            @Suppress("DEPRECATION")
             darkPath.computeBounds(extent, false)
             val area = Rectangle(extent.left.toDouble(), extent.top.toDouble(), extent.right.toDouble(), extent.bottom.toDouble())
             muted(onScreen(area.envelope(reach))) { drawArrows(darkPath) }

@@ -10,6 +10,7 @@ import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.TrackPoint
 import io.github.nexgus.jiudge.core.paths.TrackSection
 import io.github.nexgus.jiudge.core.paths.parts
+import io.github.nexgus.jiudge.core.paths.planSections
 import io.github.nexgus.jiudge.core.places.Place
 import io.github.nexgus.jiudge.core.places.PlaceIndexState
 import io.github.nexgus.jiudge.core.profile.Axis
@@ -25,6 +26,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -85,7 +87,7 @@ class StatsScreenStateTest {
 
         override fun compute(path: SavedPath): TraceStats {
             computed++
-            val times = path.sections.map { section -> section.points.map { it.timeMs } }.takeIf { path.kind == PathKind.TRACK }
+            val times = path.statsTimes()
             return TraceStatsCalculator.compute(path.parts(), times, times?.map { null }) { _, _ -> elevation }
         }
 
@@ -120,7 +122,7 @@ class StatsScreenStateTest {
         sections = listOf(TrackSection(line.mapIndexed { i, p -> TrackPoint(p.latitude, p.longitude, 1_000 + i * stepMs) })),
     )
 
-    private fun plan(name: String) = SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, segments = listOf(PlanSegment(line)))
+    private fun plan(name: String) = SavedPath(name, PathKind.PLAN, 1, SavedPath.ORIGIN_JIUDGE, sections = planSections(PlanSegment(line)))
 
     private fun open(path: SavedPath = track()) {
         source.files["a.jsonl"] = path
@@ -143,7 +145,78 @@ class StatsScreenStateTest {
     fun `a saved track shows its name and can be edited`() {
         open(track("大屯山"))
         assertEquals("大屯山", ui.title)
-        assertTrue(ui.isTrack && ui.canRemovePlaces && ui.hasElevation)
+        assertTrue(ui.hasTime && ui.canRemovePlaces && ui.hasElevation)
+    }
+
+    @Test
+    fun `time and speed depend on the content, not on the kind`() {
+        val timed = track()
+        val untimed = timed.sections.map { s -> s.copy(points = s.points.map { it.copy(timeMs = null) }) }
+        for (kind in PathKind.entries) {
+            open(timed.copy(kind = kind))
+            assertTrue(ui.hasTime && ui.canSelectTime)
+            assertEquals(listOf("距離與高程", "時間", "速度"), statGroups(ui.stats!!).map { it.title })
+            assertNull(ui.timeNotice)
+            assertTrue(
+                ui.stats!!
+                    .profile.samples
+                    .all { it.timeMs != null && it.elapsedMs != null },
+            )
+            open(timed.copy(kind = kind, sections = untimed))
+            assertFalse(ui.hasTime || ui.canSelectTime)
+            assertEquals(listOf("距離與高程"), statGroups(ui.stats!!).map { it.title })
+            assertNull(ui.timeNotice)
+            assertTrue(
+                ui.stats!!
+                    .profile.samples
+                    .all { it.timeMs == null && it.elapsedMs == null },
+            )
+        }
+    }
+
+    @Test
+    fun `a path with some times is told to be counted in part`() {
+        val section = track().sections.single()
+        val points = section.points.mapIndexed { i, point -> if (i in 5..20) point else point.copy(timeMs = null) }
+        open(track().copy(sections = listOf(section.copy(points = points.toList()))))
+        assertTrue(ui.hasTime && ui.canSelectTime)
+        assertEquals("時間與速度只包含有記錄時間的部分。", ui.timeNotice)
+        assertEquals(15 * 60_000L, ui.stats!!.time!!.totalMs)
+        val samples = ui.stats!!.profile.samples
+        assertNull(samples.first().timeMs)
+        assertNull(samples.last().timeMs)
+    }
+
+    @Test
+    fun `an imported path whose times go back shows neither time nor speed`() {
+        val section = track().sections.single()
+        val points = section.points.toMutableList()
+        points[7] = points[7].copy(timeMs = points[3].timeMs)
+        val reversed = track().copy(sections = listOf(section.copy(points = points.toList())))
+        open(reversed.copy(origin = SavedPath.ORIGIN_IMPORT))
+        assertFalse(ui.hasTime)
+        assertEquals("時間的先後順序不正確，因此不顯示時間與速度。", ui.timeNotice)
+        assertNull(ui.stats!!.time)
+        // 沒有時刻的點不影響先後順序的判定.
+        points[5] = points[5].copy(timeMs = null)
+        open(reversed.copy(origin = SavedPath.ORIGIN_IMPORT, sections = listOf(section.copy(points = points.toList()))))
+        assertFalse(ui.hasTime)
+        // 部分之間的順序同樣須正確.
+        open(track().copy(origin = SavedPath.ORIGIN_IMPORT, sections = listOf(section, section)))
+        assertFalse(ui.hasTime)
+        // Jiudge 錄製的軌跡不受影響.
+        open(reversed)
+        assertTrue(ui.hasTime)
+        assertNull(ui.timeNotice)
+    }
+
+    @Test
+    fun `a recording that continues an imported track is counted like the saved one`() {
+        val section = track().sections.single()
+        source.files["a.jsonl"] = track().copy(origin = SavedPath.ORIGIN_IMPORT)
+        source.recorded = RecordingSnapshot(listOf(section.points, section.points), listOf(null, null), "a.jsonl")
+        state.show(StatsTarget.Recording)
+        assertEquals(TimeRecord.REVERSED, ui.timeRecord)
     }
 
     @Test
@@ -153,7 +226,7 @@ class StatsScreenStateTest {
         source.edited = plan("原名").copy(hidden = listOf(hidden))
         state.show(StatsTarget.Editing)
         assertEquals("原名", ui.title)
-        assertFalse(ui.isTrack || ui.canRemovePlaces)
+        assertFalse(ui.hasTime || ui.canRemovePlaces)
         assertEquals(setOf("水源"), names())
 
         source.edited = plan("")
@@ -170,10 +243,10 @@ class StatsScreenStateTest {
                 .sections
                 .single()
                 .points
-        source.recorded = RecordingSnapshot(listOf(points), listOf(points.last().timeMs + 5_000), "a.jsonl")
+        source.recorded = RecordingSnapshot(listOf(points), listOf(points.last().timeMs!! + 5_000), "a.jsonl")
         state.show(StatsTarget.Recording)
         assertEquals("本次錄製", ui.title)
-        assertTrue(ui.isTrack)
+        assertTrue(ui.hasTime)
         assertFalse(ui.canRemovePlaces)
         assertEquals(setOf("水源"), names())
 
@@ -353,6 +426,19 @@ class StatsScreenStateTest {
         assertEquals(listOf("大屯山", "水源"), saved("b.jsonl").hidden.map { it.name })
         undo()
         assertEquals(listOf("大屯山"), saved("b.jsonl").hidden.map { it.name })
+        assertNull(state.placeFailure.value)
+    }
+
+    @Test
+    fun `undoing after renaming uses the new file name`() {
+        source.index = listOf(summit)
+        open()
+        remove("大屯山")
+        state.show(null)
+        source.files["b.jsonl"] = source.files.remove("a.jsonl")!!
+        runBlocking { state.renamed("a.jsonl", "b.jsonl") }
+        undo()
+        assertEquals(emptyList<Any>(), saved("b.jsonl").hidden)
         assertNull(state.placeFailure.value)
     }
 

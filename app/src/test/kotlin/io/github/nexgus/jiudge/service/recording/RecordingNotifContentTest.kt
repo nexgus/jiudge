@@ -10,16 +10,13 @@ private const val NOW = 10_000_000L
 class RecordingNotifContentTest {
     private val info = RecInfo(distanceM = 3_456.0, finishedMs = 3_600_000, runningSince = NOW - 65_000)
 
-    private fun guidance(remainingM: Double) = GuidanceState(GuidanceTarget.Backtrack, emptyList(), remainingM, arrived = false)
-
     private fun notif(
         isPaused: Boolean = false,
         alerts: Set<RecAlert> = emptySet(),
-        guidance: GuidanceState? = null,
         now: Long = NOW,
         canResume: Boolean = true,
         info: RecInfo = this.info,
-    ) = recordingNotif(isPaused, info, alerts, guidance, now, canResume)
+    ) = recordingNotif(isPaused, info, alerts, now, canResume)
 
     @Test
     fun `recording shows the running time and the distance without any key`() {
@@ -32,17 +29,9 @@ class RecordingNotifContentTest {
     }
 
     @Test
-    fun `the remaining distance is shown only while recording`() {
-        assertEquals("1:01:05・3.46 km・剩餘 820 m", notif(guidance = guidance(820.0)).text)
-        assertEquals("1:01:05・3.46 km・已抵達", notif(guidance = guidance(20.0).copy(arrived = true)).text)
-        val paused = info.copy(finishedMs = 3_665_000, runningSince = null)
-        assertEquals("1:01:05・3.46 km", notif(isPaused = true, guidance = guidance(820.0), info = paused).text)
-    }
-
-    @Test
     fun `an alert replaces the text while recording and location off comes first`() {
         assertEquals("定位功能已關閉", notif(alerts = setOf(RecAlert.LocationOff)).text)
-        assertEquals("7 分鐘收不到定位訊號", notif(alerts = setOf(RecAlert.NoFix(7)), guidance = guidance(820.0)).text)
+        assertEquals("7 分鐘收不到定位訊號", notif(alerts = setOf(RecAlert.NoFix(7))).text)
         val both = notif(alerts = linkedSetOf(RecAlert.NoFix(7), RecAlert.LocationOff))
         assertEquals("定位功能已關閉", both.text)
         assertEquals("錄製中", both.title)

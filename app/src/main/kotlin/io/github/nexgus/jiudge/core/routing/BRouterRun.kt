@@ -1,6 +1,7 @@
 package io.github.nexgus.jiudge.core.routing
 
 import btools.router.OsmNodeNamed
+import btools.router.OsmTrack
 import btools.router.RoutingContext
 import btools.router.RoutingEngine
 import io.github.nexgus.jiudge.core.storage.ErrorCode
@@ -17,9 +18,20 @@ internal interface RoutingRun {
     val terminated: Boolean
     val errorMessage: String?
 
-    /** 路網上的路線, 失敗時為空清單. */
-    val points: List<LatLong>
+    /** 路網上的路線, 失敗時為 null. */
+    val line: RoadLine?
 }
+
+/**
+ * 路網上的路線.
+ *
+ * @property points 至少一點.
+ * @property tough 相鄰兩點之間是否為艱難路線, 比 [points] 少一個.
+ */
+internal class RoadLine(
+    val points: List<LatLong>,
+    val tough: List<Boolean>,
+)
 
 internal fun interface RoutingRunFactory {
     /** 解析 [profile] 與同一資料夾中的 lookups.dat, 失敗時拋出. */
@@ -34,6 +46,20 @@ internal fun interface RoutingRunFactory {
 private const val SCALE = 1_000_000.0
 private const val LON_OFFSET = 180.0
 private const val LAT_OFFSET = 90.0
+
+// OsmTrack.aggregateMessages 的欄位, 即該路段最後一點的經度與緯度 (百萬分之一度), 以及路的標籤.
+private const val MESSAGE_LON = 0
+private const val MESSAGE_LAT = 1
+private const val MESSAGE_TAGS = 9
+
+private val TOUGH_TAGS =
+    setOf(
+        "trail_visibility=bad",
+        "trail_visibility=horrible",
+        "trail_visibility=no",
+        "sac_scale=demanding_alpine_hiking",
+        "sac_scale=difficult_alpine_hiking",
+    )
 
 internal class BRouterRun(
     from: LatLong,
@@ -57,12 +83,31 @@ internal class BRouterRun(
     override val terminated: Boolean get() = engine.isTerminated
     override val errorMessage: String? get() = engine.errorMessage
 
-    override val points: List<LatLong>
-        get() =
-            engine.foundTrack
-                ?.nodes
-                .orEmpty()
-                .map { LatLong(it.iLat / SCALE - LAT_OFFSET, it.iLon / SCALE - LON_OFFSET) }
+    override val line: RoadLine?
+        get() {
+            val track = engine.foundTrack?.takeIf { it.nodes.isNotEmpty() } ?: return null
+            return RoadLine(
+                track.nodes.map { LatLong(it.iLat / SCALE - LAT_OFFSET, it.iLon / SCALE - LON_OFFSET) },
+                toughParts(track),
+            )
+        }
+
+    /** BRouter 以標籤相同的連續路段為單位提供標籤, 每個路段以其最後一點的座標表示. */
+    private fun toughParts(track: OsmTrack): List<Boolean> {
+        val nodes = track.nodes
+        val tough = mutableListOf<Boolean>()
+        for (message in track.aggregateMessages()) {
+            val fields = message.split('\t')
+            val lon = fields[MESSAGE_LON].toInt() + (LON_OFFSET * SCALE).toInt()
+            val lat = fields[MESSAGE_LAT].toInt() + (LAT_OFFSET * SCALE).toInt()
+            val end = (tough.size..nodes.lastIndex).firstOrNull { nodes[it].iLon == lon && nodes[it].iLat == lat } ?: break
+            val isTough = isTough(fields[MESSAGE_TAGS])
+            while (tough.size < end) tough += isTough
+        }
+        // 無從得知的部分視為艱難路線, 使路線不致在不告知的情形下經過它.
+        while (tough.size < nodes.lastIndex) tough += true
+        return tough
+    }
 
     private fun waypoint(
         name: String,
@@ -73,6 +118,9 @@ internal class BRouterRun(
         it.ilat = ((at.latitude + LAT_OFFSET) * SCALE + 0.5).toInt()
     }
 }
+
+/** [tags] 為以空白分隔的標籤. 判定的標籤須與 hiking-mountain.brf 的 `is_tough` 及地圖樣式的艱難路線一致 (PIS §5.3). */
+internal fun isTough(tags: String): Boolean = tags.split(' ').any { it in TOUGH_TAGS }
 
 // BRouter 1.7.9 的失敗只以文字表示. 以下為路網資料檔無法讀取時的文字, 出自 btools.mapaccess 的
 // NodesCache, PhysicalFile 與 OsmFile. "checkum" 為原文的拼法.

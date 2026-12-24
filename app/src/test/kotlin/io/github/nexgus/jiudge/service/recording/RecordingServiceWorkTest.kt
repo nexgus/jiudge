@@ -26,6 +26,13 @@ import java.io.RandomAccessFile
 import io.github.nexgus.jiudge.service.recording.RecordingServiceCommand as Command
 
 private const val CAMERA = "camera"
+private const val M_PER_DEG_LAT = 110_765.0
+
+/** 自北緯 24 度往北 [northM] m 處的衛星定位. */
+private fun fix(
+    northM: Int,
+    timeMs: Long,
+) = LocationFix(24 + northM / M_PER_DEG_LAT, 121.0, timeMs, true, 5f, null, null, null, null)
 
 class RecordingServiceWorkTest {
     @get:Rule
@@ -103,7 +110,6 @@ class RecordingServiceWorkTest {
     private val album = Album()
     private val host = Host()
     private val every = MutableSharedFlow<LocationFix>(extraBufferCapacity = 64)
-    private val current = MutableStateFlow<LocationFix?>(null)
     private val serviceEnabled = MutableStateFlow(true)
     private val startup = CompletableDeferred<Unit>(Unit)
     private val store = PathStore()
@@ -130,7 +136,6 @@ class RecordingServiceWorkTest {
     private fun reset() {
         RecordingSessionHarness.resetStatus()
         RecordingStatus.mutableRecoveryChecked.value = false
-        RecordingStatus.mutableGuidance.value = null
         RecordingStatus.mutableAlerts.value = emptySet()
     }
 
@@ -139,7 +144,7 @@ class RecordingServiceWorkTest {
         return RecordingServiceWork(
             scope = scope,
             host = host,
-            fixes = RecordingServiceFixes(every, current, serviceEnabled),
+            fixes = RecordingServiceFixes(every, serviceEnabled),
             newSession = { onWriteFailed ->
                 RecordingSession(
                     store = store,
@@ -171,13 +176,10 @@ class RecordingServiceWorkTest {
     private fun walk(
         seconds: Int,
         stepM: Int = 6,
-        eastM: Double = 0.0,
     ) = repeat(seconds) {
         time.runFor(1_000)
         northM += stepM
-        val here = fix(eastM, northM.toDouble(), T0 + time.now)
-        current.value = here
-        every.tryEmit(here)
+        every.tryEmit(fix(northM, T0 + time.now))
         time.runFor(0)
     }
 
@@ -192,8 +194,6 @@ class RecordingServiceWorkTest {
         walk(seconds)
         assertEquals(RecState.RECORDING, state)
     }
-
-    private fun route() = GuidanceTarget.Path("route.jsonl", "route", listOf(line(0 to 0, 0 to 5_000)), reversed = false)
 
     @Test
     fun `the very first fix after starting is recorded`() {
@@ -226,16 +226,12 @@ class RecordingServiceWorkTest {
                 Command.Resume,
                 Command.Save("a"),
                 Command.Discard,
-                Command.SetGuidance(route()),
-                Command.ReverseGuidance,
-                Command.EndGuidance(GuidanceEndReason.OTHER),
                 Command.PhotoRemoved("1.jpg"),
                 Command.CheckPhotos,
             )
         for (command in commands) assertTrue("$command", send(command).isCompleted)
         assertTrue(work.isIdle)
         assertNull(outcome)
-        assertNull(RecordingStatus.guidance.value)
         assertEquals(0, host.entered)
         assertEquals(emptyList<Throwable>(), host.errors)
     }
@@ -426,15 +422,12 @@ class RecordingServiceWorkTest {
     }
 
     @Test
-    fun `ending the recording clears alerts and guidance and tells both in one outcome`() {
+    fun `ending the recording clears the alerts`() {
         startRecording()
-        send(Command.SetGuidance(route()))
-        assertNotNull(RecordingStatus.guidance.value)
         serviceEnabled.value = false
         time.runFor(0)
         send(Command.Save("a"))
-        assertTrue((outcome as RecOutcome.Saved).guidanceEnded)
-        assertNull(RecordingStatus.guidance.value)
+        assertTrue(outcome is RecOutcome.Saved)
         assertEquals(emptySet<RecAlert>(), RecordingStatus.alerts.value)
         assertEquals(emptyMap<RecordingNotif, String>(), host.shown)
     }
@@ -486,53 +479,6 @@ class RecordingServiceWorkTest {
         assertTrue(RecordingStatus.recoveryChecked.value)
         assertEquals(1, host.errors.size)
         assertTrue(work.isIdle)
-    }
-
-    @Test
-    fun `the remaining distance keeps updating while paused`() {
-        startRecording()
-        send(Command.SetGuidance(route()))
-        // 離開起點 50 m 以上, 使位置不再取路線的起點.
-        walk(20)
-        send(Command.Pause)
-        val points = pointCount
-        val before = RecordingStatus.guidance.value!!.remainingM
-        walk(10)
-        assertEquals(before - 60, RecordingStatus.guidance.value!!.remainingM, 1.0)
-        assertEquals(points, pointCount)
-    }
-
-    @Test
-    fun `leaving the guided route notifies nothing`() {
-        startRecording()
-        send(Command.SetGuidance(route()))
-        walk(120, eastM = 100.0)
-        walk(60)
-        assertEquals(emptyMap<RecordingNotif, String>(), host.shown)
-    }
-
-    @Test
-    fun `guidance that cannot start keeps the previous one`() {
-        send(Command.StartNew)
-        send(Command.SetGuidance(route()))
-        send(Command.SetGuidance(GuidanceTarget.Backtrack))
-        assertEquals(route(), RecordingStatus.guidance.value?.target)
-        send(Command.ReverseGuidance)
-        assertEquals(route().copy(reversed = true), RecordingStatus.guidance.value?.target)
-    }
-
-    @Test
-    fun `only an end for another reason is reported`() {
-        startRecording()
-        send(Command.SetGuidance(route()))
-        send(Command.EndGuidance(GuidanceEndReason.USER))
-        assertNull(RecordingStatus.guidance.value)
-        assertNull(outcome)
-        send(Command.EndGuidance(GuidanceEndReason.OTHER))
-        assertNull(outcome)
-        send(Command.SetGuidance(route()))
-        send(Command.EndGuidance(GuidanceEndReason.OTHER))
-        assertEquals(RecOutcome.GuidanceEnded, outcome)
     }
 
     @Test

@@ -3,7 +3,7 @@ package io.github.nexgus.jiudge.core.places
 import org.mapsforge.core.model.LatLong
 
 /**
- * PES 表 4-6 的地點類別, 依表列順序. 一個地物符合數個類別時取順序在前者 (PIS §5.6).
+ * PES 表 4-6 的地點類別, 依表列順序. 一個地物符合數個類別時取順序在前者 (PIS §5.5).
  *
  * @property code 地點索引中的類別代碼 (PIS §2.6).
  * @property labelMinZoom 底圖與地圖樣式顯示此類地點名稱的最小縮放.

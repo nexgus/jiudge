@@ -110,7 +110,7 @@ private fun ScrollingColumn(
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = arrangement) { content() }
 }
 
-/** 標題與說明. 說明含下載總量, 因此尚未查得時只有標題. */
+/** 標題與說明. 尚未查得下載總量時, 說明不含它. */
 @Composable
 private fun Introduction(
     totalBytes: Long?,
@@ -123,13 +123,11 @@ private fun Introduction(
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
-        if (totalBytes != null) {
-            Text(
-                Messages.Download.description(DownloadSpace.format(totalBytes)),
-                style = Jiudge.textStyles.body,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            Messages.Download.description(totalBytes?.let(DownloadSpace::format)),
+            style = Jiudge.textStyles.body,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

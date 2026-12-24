@@ -11,7 +11,7 @@ import org.mapsforge.map.reader.MapFile
 import java.io.File
 import kotlin.math.roundToInt
 
-/** 掃描底圖的點狀地物建立地點索引的內容 (PIS §5.6). */
+/** 掃描底圖的點狀地物建立地點索引的內容 (PIS §5.5). */
 object PlaceIndexBuilder {
     // 瀑布, 登山口, 景點, 觀景點與遺址在縮放 15 才完整.
     private const val SCAN_ZOOM: Byte = 15

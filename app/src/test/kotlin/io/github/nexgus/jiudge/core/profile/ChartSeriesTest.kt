@@ -143,6 +143,43 @@ class ChartSeriesTest {
     }
 
     @Test
+    fun `only the range with times is drawn by time`() {
+        // 時刻由 40 m 處開始, 於 100 m 處結束, 兩者皆在取樣點之間. 第二部分沒有時刻.
+        val stats =
+            track(
+                listOf(
+                    listOf(0 to null, 40 to 0, 100 to 60, 180 to null),
+                    listOf(180 to null, 240 to null),
+                    listOf(240 to 500, 300 to 560),
+                ),
+                listOf(900, null, null),
+            )
+        val series = ChartSeries(stats.profile, Axis.TIME, stats.time!!.totalMs.toDouble())
+        val points = series.runs.flatMap { it.points }
+
+        assertEquals(listOf(60_000.0), series.junctions)
+        assertEquals(0.0 to 120_000.0, points.first().x to points.last().x)
+        assertEquals(points.map { it.x }.sorted(), points.map { it.x })
+        assertEquals(sampledAt(40), points.first().elevationM, 0.05)
+        assertEquals(sampledAt(100), points.first { it.x == 60_000.0 }.elevationM, 0.05)
+        val timed =
+            stats.profile.samples
+                .withIndex()
+                .filter { it.value.elapsedMs != null }
+        assertEquals(timed.first().index, series.nearestSample(-1.0))
+        assertEquals(timed.last().index, series.nearestSample(1e9))
+        assertEquals(null, series.xOf(0))
+    }
+
+    @Test
+    fun `without samples on the axis there is nothing to select`() {
+        val series = ChartSeries(profile(sample(0, 5), sample(30, 5)), Axis.TIME, 0.0)
+
+        assertEquals(null, series.nearestSample(0.0))
+        assertEquals(emptyList<CurveRun>(), series.runs)
+    }
+
+    @Test
     fun `cursor snaps to the nearest sample`() {
         val series =
             ChartSeries(
@@ -191,13 +228,13 @@ class ChartSeriesTest {
 
         /** 各區段的點以 (距離, 秒) 表示, 路線筆直向北. */
         fun track(
-            sections: List<List<Pair<Int, Int>>>,
+            sections: List<List<Pair<Int, Int?>>>,
             endSeconds: List<Int?>,
         ): TraceStats {
             val metersPerDegree = GeoMath.distance(LatLong(24.0, 121.0), LatLong(25.0, 121.0))
             return TraceStatsCalculator.compute(
                 sections.map { section -> section.map { (meters, _) -> LatLong(24 + meters / metersPerDegree, 121.0) } },
-                sections.map { section -> section.map { (_, seconds) -> seconds * 1000L } },
+                sections.map { section -> section.map { (_, seconds) -> seconds?.times(1000L) } },
                 endSeconds.map { it?.times(1000L) },
             ) { lat, _ -> Elevation.Value(terrainAt((lat - 24) * metersPerDegree).toFloat()) }
         }

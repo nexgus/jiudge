@@ -15,7 +15,7 @@ internal object LegacyRecording {
     private val lock = Any()
 
     /**
-     * 把路線子資料夾中修改時刻最新的有效錄製暫存檔轉為 [journal], 回傳是否轉換.
+     * 把先前版本的 `paths/` 中修改時刻最新的有效錄製暫存檔轉為 [journal], 回傳是否轉換.
      *
      * [journal] 已存在時不轉換, 舊檔留在原處. 但 [journal] 是由其中一個舊檔轉換而來時, 表示上次在刪除舊檔之前
      * 被結束, 這時補做刪除. 全部的檔頭皆無效時同樣不轉換, 也不刪除.

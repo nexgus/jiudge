@@ -5,13 +5,13 @@ import io.github.nexgus.jiudge.core.elevation.TraceStats
 
 /** 剖面圖的橫軸 (PES §8.3). */
 enum class Axis(
-    /** 可見範圍的最小寬度, 單位依橫軸 (PIS §5.11). */
+    /** 可見範圍的最小寬度, 單位依橫軸 (PIS §5.10). */
     internal val minSpan: Double,
 ) {
     /** 沿路線的距離, m. */
     DISTANCE(300.0),
 
-    /** 經過時間, ms. 只用於錄製軌跡. */
+    /** 經過時間, ms. 只用於有時刻的路線. */
     TIME(5 * 60_000.0),
     ;
 

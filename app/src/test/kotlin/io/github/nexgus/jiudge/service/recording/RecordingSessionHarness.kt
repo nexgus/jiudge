@@ -82,16 +82,20 @@ internal class RecordingSessionHarness {
     }
 
     /** 本次錄製各區段的點的秒數. */
-    fun seconds(): List<List<Int>> = RecordingStatus.parts.value.map { part -> part.map { ((it.timeMs - T0) / 1000).toInt() } }
+    fun seconds(): List<List<Int>> = RecordingStatus.parts.value.map { part -> part.map { ((it.timeMs!! - T0) / 1000).toInt() } }
 
     fun journal(): List<String> = AppPaths.journal.readLines()
 
+    /** 路線的各子資料夾中全部的檔案, 以相對於 Jiudge 資料夾的路徑表示. */
     fun files(): List<String> =
-        JiudgeDirs
-            .paths()
-            .list()
-            .orEmpty()
-            .sorted()
+        listOf(JiudgeDirs.plans(), JiudgeDirs.tracks(), JiudgeDirs.paths())
+            .flatMap { dir ->
+                dir
+                    .list()
+                    .orEmpty()
+                    .sorted()
+                    .map { "${dir.name}/$it" }
+            }
 
     companion object {
         fun fixAt(second: Int) = LocationFix(24 + second * 2e-5, 121.0, T0 + second * 1000L, true, 5f, 2f, null, null, null)
@@ -106,6 +110,8 @@ internal class RecordingSessionHarness {
             RecordingStatus.mutableSourcePoints.value = 0
             RecordingStatus.mutableProvisional.value = null
             RecordingStatus.mutableAccuracyM.value = null
+            RecordingStatus.mutableIsLocating.value = false
+            RecordingStatus.mutableIsJournalBroken.value = false
             RecordingStatus.mutableInfo.value = RecInfo()
             RecordingStatus.mutablePhotos.value = emptyList()
             RecordingStatus.mutableRecovered.value = null

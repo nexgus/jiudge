@@ -4,6 +4,7 @@ import io.github.nexgus.jiudge.app.Screen
 import io.github.nexgus.jiudge.app.ScreenNavigator
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.SavedPath
+import io.github.nexgus.jiudge.core.paths.TimeProblem
 import io.github.nexgus.jiudge.core.paths.plan
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.PathKind
@@ -483,12 +484,83 @@ class ImportCoordinatorTest {
         assertEquals(NOW, path.activityAt)
     }
 
+    /** 各點的時間為 [seconds], null 為沒有時間. */
+    private fun timed(vararg seconds: Int?): Source {
+        val points =
+            seconds.map { s ->
+                """<trkpt lat="24.0" lon="121.0">${s?.let { "<time>2025-12-19T00:00:0${it}Z</time>" }.orEmpty()}</trkpt>"""
+            }
+        return Source("<gpx><trk><name>a</name><trkseg>${points.joinToString("")}</trkseg></trk></gpx>")
+    }
+
     @Test
-    fun `untimed parts of one point each are refused before asking for a name`() {
+    fun `parts of one point each are imported`() {
         val app = App()
         val point = """<trkseg><trkpt lat="24.0" lon="121.0"/></trkseg>"""
         app.importer.receive(Source("<gpx><trk>$point$point</trk></gpx>"))
-        app.assertFailed("檔案裡的點少於 2 個。")
+        app.importer.confirm("a")
+        assertEquals(listOf(1, 1), store.load(saved().single().file).sections.map { it.points.size })
+    }
+
+    @Test
+    fun `a file with times is a track unless a plan is selected, with the same content`() {
+        val app = App()
+        app.importer.receive(timed(1, 1, 3))
+        assertEquals(ImportDialog.Name("a", PathKind.TRACK, null), app.dialog)
+        app.importer.confirm("a")
+        app.importer.receive(timed(1, 1, 3))
+        app.importer.select(PathKind.PLAN)
+        assertEquals(ImportDialog.Name("a", PathKind.PLAN, null), app.dialog)
+        app.importer.select(PathKind.TRACK)
+        app.importer.select(PathKind.PLAN)
+        app.importer.confirm("b")
+        val (track, plan) = saved().sortedBy { it.name }.map { store.load(it.file) }
+        assertEquals(listOf(PathKind.TRACK, PathKind.PLAN), listOf(track.kind, plan.kind))
+        assertEquals(track, plan.copy(name = "a", kind = PathKind.TRACK))
+        assertEquals(
+            3,
+            plan.sections
+                .single()
+                .points
+                .count { it.timeMs != null },
+        )
+        assertEquals(setOf("tracks", "plans"), saved().map { it.file.substringBefore("/") }.toSet())
+    }
+
+    @Test
+    fun `a file whose times cannot make a track is a plan and tells why`() {
+        val cases =
+            listOf(
+                timed(null, null) to TimeProblem.NONE,
+                timed(1, null, 3) to TimeProblem.PARTIAL,
+                timed(1, 3, 2) to TimeProblem.REVERSED,
+            )
+        for ((source, problem) in cases) {
+            val app = App()
+            app.importer.receive(source)
+            assertEquals(ImportDialog.Name("a", PathKind.PLAN, problem), app.dialog)
+            app.importer.select(PathKind.TRACK)
+            assertEquals(PathKind.PLAN, (app.dialog as ImportDialog.Name).kind)
+            app.importer.confirm("a")
+            val summary = saved().single()
+            assertEquals(PathKind.PLAN, summary.kind)
+            store.delete(summary.file)
+        }
+    }
+
+    @Test
+    fun `the selected kind survives a duplicate name`() {
+        store.saveNew(plan(), "a")
+        val app = App()
+        app.importer.receive(timed(1, 2))
+        app.importer.select(PathKind.PLAN)
+        app.importer.confirm("a")
+        assertEquals(ImportDialog.Name("a", PathKind.PLAN, isError = true), app.dialog)
+        app.importer.select(PathKind.TRACK)
+        app.importer.select(PathKind.PLAN)
+        assertTrue((app.dialog as ImportDialog.Name).isError)
+        app.importer.confirm("b")
+        assertEquals(PathKind.PLAN, saved().single { it.name == "b" }.kind)
     }
 
     @Test
@@ -528,8 +600,10 @@ class ImportCoordinatorTest {
         app.importer.receive(Source(gpx("a")))
         app.change(MapStatus())
         // 以檔案佔用路線子資料夾的名稱, 使寫入失敗.
-        File(dirs.jiudge, "paths").deleteRecursively()
-        dirs.jiudge.put("paths")
+        for (dir in listOf("plans", "tracks")) {
+            File(dirs.jiudge, dir).deleteRecursively()
+            dirs.jiudge.put(dir)
+        }
         app.importer.confirm("a")
         val failed = app.dialog as ImportDialog.Failed
         assertEquals("無法匯入", failed.title)

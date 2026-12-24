@@ -174,7 +174,7 @@ class MapUpdateStateTest {
         finishUpdate()
         source.applyError = ErrorCode.IO_ERROR
         state.apply()
-        assertEquals(ErrorCode.IO_ERROR.reason, state.failure.value)
+        assertEquals(Messages.MapUpdate.applyFailedBody(ErrorCode.IO_ERROR.reason), state.failure.value)
         assertTrue(state.isReady.value)
         assertTrue(messages.isEmpty())
         source.applyError = null
@@ -185,7 +185,7 @@ class MapUpdateStateTest {
     @Test
     fun failedDownloadIsReportedOnce() {
         source.update.value = JobState.Failed("dem", ErrorCode.NET_INTERRUPTED, null)
-        assertEquals(Messages.Download.REASON_INTERRUPTED, state.failure.value)
+        assertEquals(Messages.MapUpdate.failedBody(Messages.Download.REASON_INTERRUPTED), state.failure.value)
         assertEquals(JobState.Idle, source.update.value)
         state.dismissFailure()
         assertNull(state.failure.value)

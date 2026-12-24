@@ -1,52 +1,50 @@
 package io.github.nexgus.jiudge.core.paths
 
-import io.github.nexgus.jiudge.core.geo.simplifyPolyline
-import io.github.nexgus.jiudge.core.storage.ErrorCode
-import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.PathKind
-import org.mapsforge.core.model.LatLong
 
-private const val SIMPLIFY_TOLERANCE_M = 3.0
+/** 不能匯入為錄製軌跡的原因. */
+enum class TimeProblem {
+    /** 沒有任何時間. */
+    NONE,
+
+    /** 有些點沒有時間. */
+    PARTIAL,
+
+    /** 時間依檔案的順序有減少. */
+    REVERSED,
+}
+
+/** 能匯入為錄製軌跡時為 null. 缺少時間與順序顛倒同時存在時為缺少時間. */
+fun GpxContent.timeProblem(): TimeProblem? {
+    val times = parts.flatten().map { it.timeMs }
+    return when {
+        times.all { it == null } -> TimeProblem.NONE
+        null in times -> TimeProblem.PARTIAL
+        times.filterNotNull().isReversed() -> TimeProblem.REVERSED
+        else -> null
+    }
+}
+
+/** 是否有時刻早於前一個時刻. */
+internal fun List<Long>.isReversed(): Boolean = zipWithNext().any { (a, b) -> a > b }
 
 /**
- * 匯入的內容轉換為路線 (PIS §4.4). 每一點皆有時間且不減時為錄製軌跡, 其餘為規劃路線.
+ * 匯入的內容轉換為路線 (PIS §4.4). 保留全部的點與時間, 兩種 [kind] 的內容相同.
  *
  * @param createdAt 匯入的時刻.
- * @throws JiudgeException GPX_TOO_FEW_POINTS, 規劃路線沒有任何至少 2 點的部分.
  */
 fun GpxContent.toSavedPath(
     name: String,
     createdAt: Long,
-): SavedPath {
-    if (isTrack()) {
-        return SavedPath(
-            name = name,
-            kind = PathKind.TRACK,
-            createdAt = createdAt,
-            origin = SavedPath.ORIGIN_IMPORT,
-            sections = parts.map { part -> TrackSection(part.map { TrackPoint(it.lat, it.lon, it.timeMs!!) }) },
-        )
-    }
-    val segments =
-        parts.filter { it.size >= 2 }.mapIndexed { n, part ->
-            val line = simplifyPolyline(part.map { LatLong(it.lat, it.lon) }, SIMPLIFY_TOLERANCE_M)
-            PlanSegment(line, imported = true, gap = n > 0)
-        }
-    if (segments.isEmpty()) throw JiudgeException(ErrorCode.GPX_TOO_FEW_POINTS)
-    return SavedPath(
+    kind: PathKind,
+): SavedPath =
+    SavedPath(
         name = name,
-        kind = PathKind.PLAN,
+        kind = kind,
         createdAt = createdAt,
         origin = SavedPath.ORIGIN_IMPORT,
-        waypoints = waypointsOf(segments),
-        segments = segments,
+        sections = parts.map { part -> TrackSection(part.map { TrackPoint(it.lat, it.lon, it.timeMs) }) },
     )
-}
-
-private fun GpxContent.isTrack(): Boolean {
-    val times = parts.flatten().map { it.timeMs ?: return false }
-    return times.zipWithNext().all { (a, b) -> a <= b }
-}
 
 /** "匯入 GPX" 對話框預填的名稱. [displayName] 為來源的顯示名稱, 只在檔案內沒有名稱時使用. */
 fun GpxContent.suggestedName(displayName: String?): String {

@@ -10,7 +10,7 @@ import java.nio.ByteBuffer
 import java.util.stream.IntStream
 
 /**
- * 以多個處理器核心計算地形陰影, 結果與 [SimpleShadingAlgorithm] 逐位元組相同 (PIS §5.10).
+ * 以多個處理器核心計算地形陰影, 結果與 [SimpleShadingAlgorithm] 逐位元組相同 (PIS §5.9).
  * mapsforge 的實作以一個執行緒處理整個高程檔, 開啟地圖時全部的圖磚都在等待它.
  */
 internal class ParallelShading : SimpleShadingAlgorithm() {
