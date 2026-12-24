@@ -107,9 +107,9 @@ table#t-s5 > * > tr > :nth-child(3){width:28%}
 table#t-s5 > thead > tr > :nth-child(3){white-space:nowrap}
 /* t-dev */
 table#t-dev > * > tr > :nth-child(1){white-space:nowrap}
-table#t-dev > * > tr > :nth-child(2){width:62%}
+table#t-dev > * > tr > :nth-child(2){width:56%}
 table#t-dev > thead > tr > :nth-child(2){white-space:nowrap}
-table#t-dev > * > tr > :nth-child(3){width:38%}
+table#t-dev > * > tr > :nth-child(3){width:44%}
 table#t-dev > thead > tr > :nth-child(3){white-space:nowrap}
 /* t-alt */
 table#t-alt > * > tr > :nth-child(1){white-space:nowrap}
@@ -122,7 +122,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
 <body>
 
 <h1>Jiudge App 重寫計劃書</h1>
-<p class="meta">最後更新: 2026-12-23. 依據: MRS v0.5, PES v0.19, UX 規格書 v0.18, ARCH v0.16, PIS v0.16.</p>
+<p class="meta">最後更新: 2026-12-24. 依據: MRS v0.6, PES v0.23, UX 規格書 v0.22, ARCH v0.20, PIS v0.22.</p>
 <details open class="toc-block"><summary>目錄</summary><nav><ul class="toc-list">
   <li id="toc-1" class="toc-d1"><a href="#sec-1">1. 目的</a></li>
   <li id="toc-2" class="toc-d1"><a href="#sec-2">2. 定義</a></li>
@@ -159,7 +159,6 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <thead><tr><th>用詞</th><th>定義</th></tr></thead>
   <tbody>
   <tr><td><b>規格</b></td><td><code>docs/<wbr>specs/</code> 的五份文件, 即市場需求規格 (MRS), 產品外部規格 (PES), UX 規格書, 系統架構分析 (ARCH) 與產品內部規格 (PIS). 本計劃書以 "PIS §5.1" 的形式指稱其章節.</td></tr>
-  <tr><td><b>空殼</b></td><td><code>docs/<wbr>specs/<wbr>ux-mockup/</code> 的 App, 呈現各畫面的排列與操作流程, 沒有後端.</td></tr>
   <tr><td><b>封存目錄</b></td><td><code>temp/<wbr>archive/<wbr>0.<wbr>11.<wbr>0/</code>, 存放舊程式. <code>temp/</code> 已列於 <code>.<wbr>gitignore</code>.</td></tr>
   <tr><td><b>移植</b></td><td>自封存目錄複製一個檔案到新的位置, 依 PIS 修改後使用.</td></tr>
   </tbody>
@@ -171,8 +170,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
 
 <h3 id="sec-3-1">3.1 依據的順序</h3>
 <ol>
-  <li>使用者看到的行為以 PES 為準. 外觀以 UX 規格書為準. 模組, 格式, 數值與訊息的文字以 PIS 為準.</li>
-  <li>畫面的排列以空殼為準. 空殼的程式碼不複製到新版, 只取用圖示的向量檔.</li>
+  <li>使用者看到的行為以 PES 為準. 外觀以 UX 規格書為準. 模組, 格式, 數值, 畫面的排列與訊息的文字以 PIS 為準.</li>
   <li>封存目錄的程式與 PIS 不同時, 以 PIS 為準.</li>
   <li>規格彼此矛盾, 或依規格實作後無法達到 PES 的結果時, 該項工作停止, 提出證據與做法, 由使用者決定. 決定後先修改規格, 再修改程式.</li>
   <li>PIS 沒有規定的尺寸與排列, 於實作時決定, 並在同一階段寫入 PIS.</li>
@@ -184,7 +182,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <li>該階段的模組全部完成, 模組的位置與 PIS 第 11 章相同.</li>
   <li><code>./gradlew test ktlintCheck</code> 全部通過.</li>
   <li><code>./build.sh</code> 建置成功.</li>
-  <li>手機測試時, 每個新畫面在淺色與深色下各截圖一次, 與空殼比對. 字級放到最大時, 文字不重疊也不被截斷.</li>
+  <li>手機測試時, 每個新畫面在淺色與深色下各截圖一次, 與 UX 規格書及 PIS §6.7 比對. 字級放到最大時, 文字不重疊也不被截斷.</li>
   <li>該階段的手機測試 (第 6 章) 全部通過. 階段 1 不安裝到手機, 不適用第 4 項與本項.</li>
   <li>實作中決定的數值已寫入 PIS.</li>
 </ol>
@@ -210,7 +208,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tr><td><code>app/</code></td><td>整個移到封存目錄, 包括建置產物.</td></tr>
   <tr><td><code>settings.<wbr>gradle.<wbr>kts</code>, <code>build.<wbr>gradle.<wbr>kts</code>, <code>gradle.<wbr>properties</code>, <code>gradle/</code>, <code>local.<wbr>properties</code></td><td>複製一份到封存目錄, 原處保留供新版使用.</td></tr>
   <tr><td><code>build.<wbr>sh</code>, <code>install.<wbr>sh</code>, <code>scripts/</code></td><td>留在原處. 新版的 <code>app/</code> 位於相同的路徑, 這些腳本維持不變.</td></tr>
-  <tr><td><code>gradlew</code>, <code>gradlew.<wbr>bat</code></td><td>留在原處. 空殼與封存目錄以 <code>-p</code> 參數共用它.</td></tr>
+  <tr><td><code>gradlew</code>, <code>gradlew.<wbr>bat</code></td><td>留在原處. 封存目錄以 <code>-p</code> 參數共用它.</td></tr>
   <tr><td><code>docs/</code>, <code>mapdata/</code>, <code>temp/</code> 的其他內容</td><td>留在原處.</td></tr>
   </tbody>
 </table>
@@ -224,7 +222,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <li>符號的中文名稱對照 <code>app/src/main/assets/symbols.json</code>.</li>
   <li>App 圖示 <code>app/src/main/res/mipmap-*/</code> 與其原稿 <code>app/src/main/svg/</code>.</li>
 </ul>
-<p>介面圖示取自空殼的 <code>app/src/main/res/drawable/</code>, 包括 <code>ms_*.xml</code> 與 <code>ic_slope.xml</code>, 只複製新版用到的檔案.</p>
+<p>介面圖示位於新版的 <code>app/src/main/res/drawable/</code>. 需要增加圖示時, 自 git 提交 <code>0cf806b</code> 的 <code>docs/specs/ux-mockup/app/src/main/res/drawable/</code> 取回.</p>
 <p class="back-to-toc"><a href="#toc-4-2">回到目錄</a></p>
 
 <h3 id="sec-4-3">4.3 移植的程式</h3>
@@ -243,7 +241,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tr><td><code>core/<wbr>routing/</code></td><td><code>RouteCalculator</code>, <code>ToughPathDetector</code></td><td>加入第一點的移入, 附近沒有路的判定與 60 秒時限 (PIS §5.3).</td></tr>
   <tr><td><code>data/<wbr>route/<wbr>Trace.<wbr>kt</code>, <code>PathStore.<wbr>kt</code></td><td><code>TraceCodec</code>, <code>PathStore</code></td><td>格式版本由 2 改為 3, 並讀取版本 1 與 2 (PIS §2.1). 加入鎖定, 照片與兩步驟的儲存 (PIS §4.2.7).</td></tr>
   <tr><td><code>data/<wbr>route/<wbr>GpxImporter.<wbr>kt</code>, <code>GpxExporter.<wbr>kt</code></td><td><code>GpxImporter</code>, <code>GpxExporter</code></td><td>保留不相連的部分與錄製區段 (PIS §4.4, §4.5).</td></tr>
-  <tr><td><code>feature/<wbr>stats/<wbr>ChartViewport.<wbr>kt</code>, <code>ElevationProfileChart.<wbr>kt</code></td><td><code>ProfileChartPainter</code>, <code>ElevationProfileChart</code></td><td>畫法移到 <code>ProfileChartPainter</code>, 供畫面與圖片共用. 加入地點與時間橫軸 (PIS §5.11).</td></tr>
+  <tr><td><code>feature/<wbr>stats/<wbr>ChartViewport.<wbr>kt</code>, <code>ElevationProfileChart.<wbr>kt</code></td><td><code>ProfileChartPainter</code>, <code>ElevationProfileChart</code></td><td>畫法移到 <code>ProfileChartPainter</code>, 供畫面與圖片共用. 加上地點的標示與時間橫軸 (PIS §5.11).</td></tr>
   <tr><td><code>feature/<wbr>recording/<wbr>FixGate.<wbr>kt</code></td><td><code>FixGate</code></td><td>門檻與 PIS 表 5-1 相同, 維持不變. 介面改用 <code>LocationFix</code>.</td></tr>
   </tbody>
 </table>
@@ -278,7 +276,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <li>確認 <code>git status</code> 沒有未提交的變更. 有變更時先請使用者提交.</li>
   <li>建立封存目錄, 依 4.1 節移動與複製.</li>
   <li><code>temp/pis-work/exp-float/android/app/build.gradle.kts</code> 以絕對路徑引用舊程式, 把路徑改為封存目錄.</li>
-  <li>執行 <code>./gradlew -p temp/archive/0.11.0 assembleDebug</code> 與 <code>./gradlew -p docs/specs/ux-mockup assembleRelease</code>, 確認兩者皆可建置.</li>
+  <li>執行 <code>./gradlew -p temp/archive/0.11.0 assembleDebug</code>, 確認可以建置.</li>
   <li>建立新的 <code>app/</code>, 依 4.2 節取回資源. <code>app/build.gradle.kts</code> 沿用舊版的識別碼, SDK 版本, 簽署方式, git 資訊與 ktlint 的設定.</li>
   <li>自 <code>gradle/libs.versions.toml</code> 與 <code>app/build.gradle.kts</code> 移除 <code>androidx.documentfile</code> 與 <code>material-icons-extended</code> (PIS §10.1).</li>
   <li>依下表撰寫模組.</li>
@@ -306,7 +304,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tr><td>地圖畫面</td><td><code>feature/<wbr>map/</code> 的 <code>MapScreenState</code>, 地圖的操作, 現在位置標記, 座標卡, 搜尋, 符號說明, 地圖更新與關於對話框</td><td>前四組完成後</td></tr>
   </tbody>
 </table>
-<p>錄製, 規劃, 檔案管理與 "量測到此" 的入口在這個階段停用, 於階段 3 與階段 4 啟用.</p>
+<p>錄製, 規劃與檔案管理的入口在這個階段停用, 於階段 3 與階段 4 啟用.</p>
 <p class="back-to-toc"><a href="#toc-5-2">回到目錄</a></p>
 
 <h3 id="sec-5-3">5.3 階段 3, 路線</h3>
@@ -359,7 +357,7 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <li>TWD67 的換算, 以 <code>temp/pis-work/exp-twd67/data</code> 的控制點核對.</li>
   <li>路線檔案版本 1 與 2 的讀取, 寫入中斷的最後一行, 未知種類的紀錄.</li>
   <li>錄製暫存檔在每一個儲存步驟中斷後的恢復 (PIS §2.2).</li>
-  <li>導引的剩餘距離, 偏離, 抵達與原路返回起點, 包括原路來回的路線.</li>
+  <li>導引的剩餘距離, 抵達與原路返回起點, 包括原路來回的路線.</li>
   <li>照片的判定, 包括存入的 App, 資料夾, 相機資訊, 以及不足一秒的拍攝時刻.</li>
   <li>影片的分段與視角的計算.</li>
 </ul>
@@ -396,8 +394,8 @@ table#t-alt > thead > tr > :nth-child(3){white-space:nowrap}
   <tbody>
   <tr><td>2</td><td>地圖更新的檢查, 中斷下載後續傳, 地圖旋轉與縮放, 五種座標格式, 地點搜尋, 符號說明, 狀態檢查</td><td>戶外的現在位置與方向</td></tr>
   <tr><td>3</td><td>規劃, 編輯與量測; 開啟, 改名與刪除測試用的路線; 統計與剖面圖; GPX 檔的匯入與匯出; 強制結束後恢復規劃草稿</td><td>分享 GPX 檔給其他 App; 從電腦的檔案管理程式查看 Jiudge 資料夾</td></tr>
-  <tr><td>4</td><td>開始, 暫停, 繼續與儲存; 強制結束後恢復錄製; 關閉定位功能的異常通知</td><td>實際走一段路, 包括螢幕關閉, 導引, 刻意偏離, 拍照與原路返回</td></tr>
-  <tr><td>5</td><td>存成圖片; 三種影片長度的製作時間; 取消製作; 製作中強制結束</td><td>檢視圖片與影片; 分享影片</td></tr>
+  <tr><td>4</td><td>開始, 暫停, 繼續與儲存; 強制結束後恢復錄製; 關閉定位功能的異常通知</td><td>實際走一段路, 包括螢幕關閉, 導引, 拍照與原路返回</td></tr>
+  <tr><td>5</td><td>存成圖片; 三種影片長度的製作時間; 取消製作; 製作中強制結束</td><td>檢視圖片與影片; 開啟圖片與影片所在的資料夾</td></tr>
   </tbody>
 </table>
 <p>錄製與照片在使用者可提供的每一支手機上各測試一次, 因為各廠牌存放照片與限制背景工作的方式不同.</p>

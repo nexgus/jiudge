@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.lifecycleScope
+import io.github.nexgus.jiudge.app.ACTION_RESUME_RECORDING
 import io.github.nexgus.jiudge.app.AndroidPermissionPlatform
 import io.github.nexgus.jiudge.app.AskedPermissions
 import io.github.nexgus.jiudge.app.LaunchCoordinator
@@ -40,14 +41,18 @@ import io.github.nexgus.jiudge.app.PermissionCoordinator
 import io.github.nexgus.jiudge.app.PermissionDialogHost
 import io.github.nexgus.jiudge.app.Screen
 import io.github.nexgus.jiudge.app.ScreenNavigator
+import io.github.nexgus.jiudge.app.ServiceRecordingLauncher
 import io.github.nexgus.jiudge.app.StatsTarget
 import io.github.nexgus.jiudge.core.elevation.DemElevation
 import io.github.nexgus.jiudge.core.location.GpsSource
 import io.github.nexgus.jiudge.core.paths.PathStore
+import io.github.nexgus.jiudge.core.paths.PhotoStore
 import io.github.nexgus.jiudge.core.places.PlaceIndex
 import io.github.nexgus.jiudge.core.storage.AppSettings
+import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.ProcessStartup
 import io.github.nexgus.jiudge.core.storage.ScreenOrientation
+import io.github.nexgus.jiudge.core.storage.openFolder
 import io.github.nexgus.jiudge.feature.download.DownloadScreen
 import io.github.nexgus.jiudge.feature.download.DownloadScreenState
 import io.github.nexgus.jiudge.feature.download.ServiceDownloadCommands
@@ -64,7 +69,15 @@ import io.github.nexgus.jiudge.feature.map.MapUpdateState
 import io.github.nexgus.jiudge.feature.map.OpenedPaths
 import io.github.nexgus.jiudge.feature.map.PhoneMapDevice
 import io.github.nexgus.jiudge.feature.map.PlaceSearchState
+import io.github.nexgus.jiudge.feature.map.RecordingControl
+import io.github.nexgus.jiudge.feature.map.RecordingDialogHost
+import io.github.nexgus.jiudge.feature.map.RecordingHost
+import io.github.nexgus.jiudge.feature.map.ServiceRecordingCommands
 import io.github.nexgus.jiudge.feature.map.outsideMapControls
+import io.github.nexgus.jiudge.feature.photo.PhotoViewerScreen
+import io.github.nexgus.jiudge.feature.photo.PhotoViewerState
+import io.github.nexgus.jiudge.feature.photo.RecordingPhotos
+import io.github.nexgus.jiudge.feature.photo.StoredPhotos
 import io.github.nexgus.jiudge.feature.planning.InstalledPlanRouting
 import io.github.nexgus.jiudge.feature.planning.PlanDialogHost
 import io.github.nexgus.jiudge.feature.planning.PlanEditor
@@ -88,17 +101,27 @@ import io.github.nexgus.jiudge.feature.transfer.MapStatus
 import io.github.nexgus.jiudge.feature.transfer.UriGpxSource
 import io.github.nexgus.jiudge.feature.transfer.gpxUriOf
 import io.github.nexgus.jiudge.feature.transfer.shareGpxFile
+import io.github.nexgus.jiudge.service.recording.RecState
+import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeSnackbarHost
 import io.github.nexgus.jiudge.ui.JiudgeTheme
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.SnackbarAction
 import io.github.nexgus.jiudge.ui.SnackbarQueue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+
+/** 等待地圖顯示的時限. 部分圖磚無法繪出時, 仍須建立地點索引. */
+private const val MAP_DRAWN_TIMEOUT_MS = 10_000L
 
 /** 唯一的 Activity. 建立並持有各畫面的狀態持有者, 依 [ScreenNavigator] 顯示目前的畫面. */
 class MainActivity : ComponentActivity() {
@@ -110,7 +133,11 @@ class MainActivity : ComponentActivity() {
     private lateinit var launchCoordinator: LaunchCoordinator
     private lateinit var mapUpdate: MapUpdateState
     private var isStarted = false
+    private var isResumed = false
     private var isMapConnected = false
+
+    /** 有任何對話框, 或正在要求權限. */
+    private val hasDialog = MutableStateFlow(false)
 
     private val downloadScreen by lazy {
         DownloadScreenState(
@@ -136,15 +163,36 @@ class MainActivity : ComponentActivity() {
                 mapQueries,
                 opened,
                 ::createPlanEditor,
+                recordingControl,
                 MapHost(),
                 resources.displayMetrics.xdpi,
+                thumbnail = photoStore::thumbnail,
             )
         }
     private val mapScreen by mapScreenHolder
 
     // 路線檔案的各個模組, 共用同一個 PathStore 與 OpenedPaths.
     private val store = PathStore()
-    private val opened by lazy { OpenedPaths(lifecycleScope, settings, store, { permissions.status.value.files }) }
+    private val photoStore by lazy { PhotoStore(this) }
+    private val opened by lazy {
+        OpenedPaths(
+            lifecycleScope,
+            store,
+            { permissions.status.value.files },
+            onLeft = { recordingControl.routeLeft(it) },
+        )
+    }
+    private val recordingControl: RecordingControl by lazy {
+        RecordingControl(lifecycleScope, ServiceRecordingCommands(this), opened, RecordingScreens())
+    }
+    private val photoViewer by lazy {
+        PhotoViewerState(
+            lifecycleScope,
+            navigator,
+            StoredPhotos(store, opened),
+            RecordingPhotos(this, photoStore),
+        )
+    }
     private val files by lazy { FileManagerState(lifecycleScope, navigator, settings, store, opened, snackbars::show) }
     private val stats by lazy { StatsScreenState(lifecycleScope, settings, StatsFiles(), snackbars::show) }
     private val importer by lazy { ImportCoordinator(lifecycleScope, navigator, store, opened, GpxImportHost()) }
@@ -163,6 +211,12 @@ class MainActivity : ComponentActivity() {
             LaunchCoordinator(
                 navigator = navigator,
                 settings = settings,
+                recording = ServiceRecordingLauncher(this),
+                offerRecovered = {
+                    combine(hasDialog, navigator.stack) { hasDialog, stack -> !hasDialog && stack.lastOrNull() == Screen.Map }.first { it }
+                    recordingControl.offerRecovered()
+                },
+                tellPhotoFailures = ::tellPhotoFailures,
                 convertLegacyRecording = { ProcessStartup.convertLegacyRecording(this) },
                 restorePaths = { opened.restore() },
                 offerDraft = { mapScreen.plan.offerDraft() },
@@ -194,22 +248,47 @@ class MainActivity : ComponentActivity() {
                 .filter { it }
                 .collect {
                     connectMap()
+                    awaitMapDrawn()
                     PlaceIndex.ensureUpToDate()
                 }
         }
         lifecycleScope.launch { launchCoordinator.followMap() }
+        lifecycleScope.launch { launchCoordinator.followRecovered() }
+        lifecycleScope.launch { launchCoordinator.holdRecording() }
+        lifecycleScope.launch { RecordingStatus.state.collect { updateKeepScreenOn() } }
         lifecycleScope.launch { navigator.stack.collect { updateMapVisibility() } }
         // 重建時 intent 與先前相同, 其中的檔案已處理過.
-        if (savedInstanceState == null) receiveGpx(intent)
+        if (savedInstanceState == null) receive(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        receiveGpx(intent)
+        receive(intent)
     }
 
-    private fun receiveGpx(intent: Intent) {
+    private fun receive(intent: Intent) {
+        // 由最近使用的 App 再次開啟時, intent 為先前已處理的那一個.
+        val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent.action == ACTION_RESUME_RECORDING && !isFromHistory) resumeRecording()
         gpxUriOf(intent)?.let { importer.receive(UriGpxSource(contentResolver, it)) }
+    }
+
+    private fun resumeRecording() {
+        lifecycleScope.launch {
+            RecordingStatus.recoveryChecked.first { it }
+            navigator.closeToMap()
+            recordingControl.resume()
+        }
+    }
+
+    /**
+     * 等待地圖顯示. 建立地點索引佔用處理器, 與地圖同時進行時地圖較晚出現 (PIS §7.1).
+     * 地圖被其他畫面蓋住或無法繪出時不繼續等待, 其他畫面亦使用地點索引.
+     */
+    private suspend fun awaitMapDrawn() {
+        withTimeoutOrNull(MAP_DRAWN_TIMEOUT_MS) {
+            combine(mapScreen.isDrawn, navigator.stack) { isDrawn, stack -> isDrawn || stack.last() != Screen.Map }.first { it }
+        }
     }
 
     /** 建立地圖畫面與由它開啟的各畫面的狀態持有者, 並使它們互相得知改變. 地圖資料再次下載後不重複進行. */
@@ -217,6 +296,7 @@ class MainActivity : ComponentActivity() {
         if (isMapConnected) return
         isMapConnected = true
         val plan = mapScreen.plan
+        recordingControl.setStarted(isStarted)
         lifecycleScope.launch {
             merge<Any?>(
                 mapScreen.ui,
@@ -231,7 +311,15 @@ class MainActivity : ComponentActivity() {
                 files.dialog,
                 exporter.failure,
                 stats.placeFailure,
-            ).collect { importer.setMapStatus(mapStatus()) }
+                recordingControl.dialog,
+                recordingControl.failure,
+                recordingControl.isRequesting,
+                photoViewer.ui,
+            ).collect {
+                val status = mapStatus()
+                hasDialog.value = status.hasDialog
+                importer.setMapStatus(status)
+            }
         }
         lifecycleScope.launch {
             navigator.stack
@@ -252,7 +340,11 @@ class MainActivity : ComponentActivity() {
                 mapUpdate.failure.value != null ||
                 files.dialog.value != null ||
                 exporter.failure.value != null ||
-                stats.placeFailure.value != null
+                stats.placeFailure.value != null ||
+                recordingControl.dialog.value != null ||
+                recordingControl.failure.value != null ||
+                recordingControl.isRequesting.value ||
+                photoViewer.ui.value.let { it.confirming != null || it.failure != null }
         return MapStatus(mapScreen.mode.value, hasDialog, plan.isStarting.value || plan.state.value?.isComputing == true)
     }
 
@@ -265,22 +357,47 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         isStarted = true
         updateMapVisibility()
+        if (isMapConnected) recordingControl.setStarted(true)
+        launchCoordinator.onStart()
     }
 
     override fun onResume() {
         super.onResume()
+        isResumed = true
+        updateKeepScreenOn()
         permissions.refresh()
         GpsSource.refreshPermissionState(this)
         permissionPlatform.onResume()
-        val filesGranted = permissions.status.value.files
-        lifecycleScope.launch { launchCoordinator.onResume(filesGranted) }
+        val status = permissions.status.value
+        lifecycleScope.launch { launchCoordinator.onResume(status) }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        isResumed = false
+        updateKeepScreenOn()
     }
 
     override fun onStop() {
         super.onStop()
         isStarted = false
+        if (isMapConnected) recordingControl.setStarted(false)
         updateMapVisibility()
         if (mapScreenHolder.isInitialized()) mapScreen.savePosition()
+    }
+
+    /** 錄製中且主 Activity 在前景時, 依設定使螢幕保持開啟 (PIS §6.6). */
+    private fun updateKeepScreenOn() {
+        if (isResumed && settings.keepScreenOn && RecordingStatus.state.value == RecState.RECORDING) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    private fun tellPhotoFailures() {
+        val (count, reason) = settings.takePhotoFailures()
+        if (count > 0) snackbars.show(Messages.Photos.notAdded(count, reason?.reason ?: ErrorCode.DEFAULT_REASON))
     }
 
     /** 只在看得到地圖畫面時取得定位. 地圖在其他畫面之下時不算 (PES §4.2). */
@@ -295,7 +412,7 @@ class MainActivity : ComponentActivity() {
         val current = stack.lastOrNull()
         // Android 11 以下的系統預設行為是結束 Activity, 因此一律在此處理.
         BackHandler { if (!goBack()) moveTaskToBack(true) }
-        SystemBars(isOverMap = current == Screen.Map)
+        SystemBars(current)
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Box(Modifier.fillMaxSize()) {
                 // 開啟其他畫面時地圖留在下層, 回來時位置, 角度與卡片不變, 也不必重新載入地圖.
@@ -311,10 +428,12 @@ class MainActivity : ComponentActivity() {
                             importer,
                             exporter,
                             onImport = { gpxPicker.launch(arrayOf("*/*")) },
+                            onContinue = { recordingControl.askContinue(it.file, it.name) },
                             onClose = { navigator.close() },
                         )
                     is Screen.Stats -> StatsScreen(stats, onClose = { navigator.close() })
-                    else -> Unit
+                    is Screen.Photos -> PhotoViewerScreen(photoViewer, onClose = { navigator.close() })
+                    Screen.Map, null -> Unit
                 }
                 JiudgeSnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).then(snackbarPadding(current == Screen.Map)))
             }
@@ -322,6 +441,7 @@ class MainActivity : ComponentActivity() {
         // 首次下載完成前沒有這些操作, 因此不建立它們的狀態持有者.
         if (Screen.Map in stack) {
             PlanDialogHost(mapScreen.plan)
+            RecordingDialogHost(mapScreen)
             FileManagerDialogs(files)
             ExportDialogs(exporter)
             PlaceFailureDialog(stats)
@@ -345,6 +465,7 @@ class MainActivity : ComponentActivity() {
             placeIndex = PlaceIndex.state,
             settings = settings,
             onScreenOrientation = ::applyScreenOrientation,
+            onKeepScreenOn = ::updateKeepScreenOn,
             onOpenPreflight = { navigator.open(Screen.Preflight) },
         )
     }
@@ -383,15 +504,15 @@ class MainActivity : ComponentActivity() {
     /**
      * 深淺色在執行中改變時 Activity 不重建, 因此狀態列與導覽列的圖示顏色在此隨之更新.
      *
-     * 地圖不隨深色模式改變, 其上的圖示一律為深色 (PES §11.2).
+     * 地圖不隨深色模式改變, 其上的圖示一律為深色 (PES §11.2). 照片檢視畫面一律為黑底.
      */
     @Composable
-    private fun SystemBars(isOverMap: Boolean) {
-        val isDark = Jiudge.isDarkTheme
-        val ui = if (isOverMap) mapScreen.ui.collectAsState().value else null
+    private fun SystemBars(screen: Screen?) {
+        val isDark = Jiudge.isDarkTheme || screen is Screen.Photos
+        val ui = if (screen == Screen.Map) mapScreen.ui.collectAsState().value else null
         val isMapShown = ui != null && !ui.isSearchOpen
         // 導覽列在側邊, 或按鍵列隱藏時, 其下為地圖.
-        val isNavigationOverMap = isMapShown && (ui?.isHidden == true || WindowInsets.navigationBars.getBottom(LocalDensity.current) == 0)
+        val isNavigationOverMap = isMapShown && (ui.isHidden || WindowInsets.navigationBars.getBottom(LocalDensity.current) == 0)
         val statusBar = systemBarStyle(isDark && !isMapShown)
         val navigationBar = systemBarStyle(isDark && !isNavigationOverMap)
         LaunchedEffect(isDark, isMapShown, isNavigationOverMap) {
@@ -435,9 +556,21 @@ class MainActivity : ComponentActivity() {
 
         override fun openStats(target: StatsTarget) = navigator.open(Screen.Stats(target))
 
-        override fun openLocationSettings() {
+        override fun openPhotos(
+            file: String?,
+            photos: List<String>,
+        ) = navigator.open(Screen.Photos(file, photos, photos.first()))
+
+        override fun openLocationSettings() = openSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+
+        override fun openNotificationSettings() =
+            openSettings(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName),
+            )
+
+        private fun openSettings(intent: Intent) {
             try {
-                startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                startActivity(intent)
             } catch (_: ActivityNotFoundException) {
                 // 手機沒有該設定頁時不進行任何操作.
             }
@@ -448,6 +581,22 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun showMessage(text: String) = snackbars.show(text)
+    }
+
+    private inner class RecordingScreens : RecordingHost {
+        override suspend fun requestForRecording(): Boolean = permissions.requestForRecording().also { refreshLocation() }
+
+        override suspend fun requestForResuming(): Boolean = permissions.requestForResuming().also { refreshLocation() }
+
+        override suspend fun requireFiles(): Boolean = permissions.requireFiles()
+
+        override fun closeToMap() = navigator.closeToMap()
+
+        override fun filesChanged() = files.filesChanged()
+
+        override fun showMessage(text: String) = snackbars.show(text)
+
+        private fun refreshLocation() = GpsSource.refreshPermissionState(this@MainActivity)
     }
 
     private inner class GpxImportHost : ImportHost {
@@ -468,10 +617,15 @@ class MainActivity : ComponentActivity() {
 
         override fun shareGpx(file: File) = shareGpxFile(this@MainActivity, file)
 
-        override fun showMessage(text: String) = snackbars.show(text)
+        override fun openFolder(dir: File): Boolean = openFolder(this@MainActivity, dir)
+
+        override fun showMessage(
+            text: String,
+            action: SnackbarAction?,
+        ) = snackbars.show(text, action)
     }
 
-    /** 增減地點可能於統計畫面關閉後才寫入完成, 因此另行通知檔案管理畫面. */
+    /** 移除地點可能於統計畫面關閉後才寫入完成, 因此另行通知檔案管理畫面. */
     private inner class StatsFiles(
         private val source: StoredStatsSource = StoredStatsSource(store, opened) { checkNotNull(mapScreen.plan.current()) },
     ) : StatsSource by source {

@@ -7,7 +7,8 @@ import org.junit.Test
 class IconsTest {
     @Test
     fun everyVariantHasDifferentFilesForLightAndDark() {
-        JiudgeIcons.entries.filter { it != JiudgeIcons.SLOPE }.forEach { icon ->
+        val drawnByUs = setOf(JiudgeIcons.SLOPE, JiudgeIcons.TRAILS_ON_TOP)
+        JiudgeIcons.entries.filter { it !in drawnByUs }.forEach { icon ->
             for ((variant, file) in icon.files) {
                 assertNotEquals("${icon.name} $variant", file, icon.resId(variant.copy(dark = !variant.dark)))
             }
@@ -25,7 +26,14 @@ class IconsTest {
     @Test
     fun variantsOnMapScreenAreRegistered() {
         val filled =
-            listOf(JiudgeIcons.HELP, JiudgeIcons.NAVIGATION, JiudgeIcons.FIBER_MANUAL_RECORD, JiudgeIcons.LINEAR_SCALE, JiudgeIcons.SLOPE)
+            listOf(
+                JiudgeIcons.HELP,
+                JiudgeIcons.NAVIGATION,
+                JiudgeIcons.FIBER_MANUAL_RECORD,
+                JiudgeIcons.LINEAR_SCALE,
+                JiudgeIcons.SLOPE,
+                JiudgeIcons.TRAILS_ON_TOP,
+            )
         val small =
             listOf(
                 JiudgeIcons.STRAIGHTEN,

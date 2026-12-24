@@ -74,6 +74,16 @@ class PhotoTest {
     }
 
     @Test
+    fun `removing the last photo removes the folder`() {
+        dirs.jiudge.put("photos/$REC_ID/a.jpg")
+        dirs.jiudge.put("photos/$REC_ID/b.jpg")
+        PhotoFiles.remove(REC_ID, "a.jpg")
+        assertTrue(dirs.jiudge.has("photos/$REC_ID/b.jpg"))
+        PhotoFiles.remove(REC_ID, "b.jpg")
+        assertFalse(dirs.jiudge.has("photos/$REC_ID"))
+    }
+
+    @Test
     fun `an id that is not a recording id never reaches the file system`() {
         dirs.jiudge.put("paths/a.jsonl")
         for (id in listOf("", ".", "../paths")) {

@@ -90,7 +90,7 @@ class PathOverlayLayer(
     }
 
     private fun prepareMarkings() {
-        view.markingsEnabled = paths.isNotEmpty() && !options.slope
+        view.markingsEnabled = options.drawsMarkings(paths.isNotEmpty())
     }
 
     override fun draw(

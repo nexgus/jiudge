@@ -88,7 +88,7 @@ class PathStore {
     ): String =
         synchronized(LOCK) {
             moveLegacyFiles()
-            // 名稱沒有改變時不檢查重複, 使同名的兩個檔案仍可增減地點.
+            // 名稱沒有改變時不檢查重複, 使同名的兩個檔案仍可移除地點.
             val current = headerOf(existing(file))?.name
             if (current == null || !PathName.isSame(current, name)) checkAvailable(name, file)
             rewrite(file, path, name)

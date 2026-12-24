@@ -1,8 +1,6 @@
 package io.github.nexgus.jiudge.feature.planning
 
 import io.github.nexgus.jiudge.core.geo.GeoMath
-import io.github.nexgus.jiudge.core.overlay.CrosshairTarget
-import io.github.nexgus.jiudge.core.paths.AddedPlace
 import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.PlanDraft
@@ -30,7 +28,7 @@ import kotlinx.coroutines.withContext
 import org.mapsforge.core.model.LatLong
 import kotlin.coroutines.coroutineContext
 
-/** 新的點與相鄰的點至少須相距此距離 (PIS §5.3). */
+/** 新的點與最後一點至少須相距此距離 (PIS §5.3). */
 private const val MIN_SPACING_M = 5.0
 
 /** 規劃與量測需要地圖畫面與主 Activity 進行的操作. */
@@ -38,14 +36,14 @@ internal interface PlanHost {
     /** 準心目前所在之處. 地圖檢視尚未建立時為 null, 這時放點的操作不進行. */
     fun crosshair(): Crosshair?
 
-    /** 把 [at] 移到準心. */
-    fun centerOn(at: LatLong)
-
     /** 框住整條路線. */
     fun frame(points: List<LatLong>)
 
     /** 開啟編輯中的規劃路線的統計畫面. */
     fun openStats()
+
+    /** [file] 進入編輯, 編輯期間不視為已開啟的路線. */
+    fun onEditStarted(file: String)
 
     /** 檢查檔案存取權. 未授予時顯示訊息並回傳 false. */
     suspend fun requireFiles(): Boolean
@@ -79,12 +77,11 @@ internal class PlanEditor(
         val createdAt: Long? = null,
         val origin: String = SavedPath.ORIGIN_JIUDGE,
         val original: PlanDoc = PlanDoc.EMPTY,
-        val added: List<AddedPlace> = emptyList(),
         val hidden: List<HiddenPlace> = emptyList(),
         val unknown: List<String> = emptyList(),
     )
 
-    /** 操作不生效. [error] 為 null 時表示太接近相鄰的點. */
+    /** 操作不生效. [error] 為 null 時表示太接近最後一點. */
     private class Rejected(
         val error: ErrorCode?,
     ) : Exception()
@@ -97,7 +94,7 @@ internal class PlanEditor(
     val state: StateFlow<PlanState?> = _state.asStateFlow()
     val dialog: StateFlow<PlanDialog?> = _dialog.asStateFlow()
 
-    /** 正在讀取檔案, 或檢查 "量測到此" 的兩處. 完成後才進入編輯或量測. */
+    /** 正在讀取檔案或檢查路網資料. 完成後才進入編輯或量測. */
     val isStarting: StateFlow<Boolean> = _isStarting.asStateFlow()
 
     private val drafts = DraftFile(scope, io)
@@ -132,38 +129,13 @@ internal class PlanEditor(
             enter(
                 PlanMode.EDITING,
                 doc,
-                Subject(file, path.name, path.createdAt, path.origin, doc, path.added, path.hidden, path.unknown),
+                Subject(file, path.name, path.createdAt, path.origin, doc, path.hidden, path.unknown),
             )
             host.frame(doc.parts.flatten())
         }
 
-    /** 按 "量測". [here] 為現在位置, 沒有定位或位置過舊時為 null. */
-    fun startMeasure(here: LatLong?) =
-        start {
-            enter(PlanMode.MEASURE, PlanDoc.EMPTY, Subject())
-            val snapM = host.crosshair()?.snapM
-            if (here == null || snapM == null) return@start
-            compute(key = null, noRoad = Messages.Planning.NO_ROAD_AT_START) {
-                PlanDoc.EMPTY.appended(snapped(here, snapM), emptyList())
-            }
-        }
-
-    /** 按 "量測到此". 任一處附近沒有路時不進入量測 (PES §5.3). */
-    fun measureTo(
-        here: LatLong,
-        place: LatLong,
-    ) = start {
-        val snapM = host.crosshair()?.snapM ?: return@start
-        val first = snappedOrNull(here, snapM, Messages.Planning.NO_ROAD_AT_LOCATION) ?: return@start
-        snappedOrNull(place, snapM, Messages.Planning.NO_ROAD_AT_PLACE) ?: return@start
-        val doc = PlanDoc.EMPTY.appended(first, emptyList())
-        enter(PlanMode.MEASURE, doc, Subject())
-        compute(key = null) {
-            val route = routed(first, place, snapM, newPoint = place)
-            requireSpacing(route.last(), listOf(first))
-            doc.appended(route.last(), route)
-        }
-    }
+    /** 按 "量測". */
+    fun startMeasure() = start { enter(PlanMode.MEASURE, PlanDoc.EMPTY, Subject()) }
 
     /** 結束量測, 不在量測中時沒有作用. 量測中收到 GPX 檔時亦由此結束. */
     fun endMeasure() {
@@ -225,7 +197,6 @@ internal class PlanEditor(
                     source?.createdAt,
                     draft.origin,
                     original,
-                    draft.added,
                     draft.hidden,
                     draft.unknown,
                 ),
@@ -273,9 +244,9 @@ internal class PlanEditor(
                 doc = doc,
                 editedFile = subject.file,
                 isChanged = mode == PlanMode.EDITING && doc != subject.original,
-                target = targetIn(doc),
             )
         updateTotals(doc)
+        subject.file?.let(host::onEditStarted)
     }
 
     private fun leave() {
@@ -290,14 +261,8 @@ internal class PlanEditor(
 
     // 地圖畫面的事件.
 
-    /** 準心的位置或地圖的縮放改變. 不在編輯或量測中時沒有作用. */
-    fun onCrosshairMoved() {
-        val current = _state.value ?: return
-        if (current.moving == null) _state.value = current.copy(target = targetIn(current.doc))
-    }
-
     /**
-     * 按返回鍵 (PES 表 11-5). 依序為停止計算, 取消移動, 取消編輯或結束量測. 不在編輯或量測中時為 false.
+     * 按返回鍵 (PES 表 11-5). 依序為停止計算, 放棄編輯或結束量測. 不在編輯或量測中時為 false.
      */
     fun back(): Boolean {
         if (_isStarting.value) {
@@ -307,7 +272,6 @@ internal class PlanEditor(
         val current = _state.value ?: return false
         when {
             current.isComputing -> stopComputing()
-            current.moving != null -> cancelMove()
             current.mode == PlanMode.EDITING -> cancelEditing()
             else -> leave()
         }
@@ -321,15 +285,7 @@ internal class PlanEditor(
         val doc = current.doc
         when (key) {
             PlanKey.ADD -> add(doc)
-            PlanKey.MOVE_POINT -> (current.target as? CrosshairTarget.OnPoint)?.let { move(doc, it.index) }
-            PlanKey.REMOVE_POINT -> (current.target as? CrosshairTarget.OnPoint)?.let { remove(doc, it.index) }
-            PlanKey.INSERT_POINT ->
-                (current.target as? CrosshairTarget.OnSegment)?.let {
-                    move(doc.split(it.index, it.at), doc.insertedPoint(it.index))
-                }
-            PlanKey.CONFIRM_MOVE -> current.moving?.let(::confirmMove)
-            PlanKey.CANCEL_MOVE -> cancelMove()
-            PlanKey.REMOVE_LAST -> commit(doc.removed(doc.waypoints.lastIndex))
+            PlanKey.REMOVE_LAST -> commit(doc.withoutLast())
             PlanKey.STATS -> host.openStats()
             PlanKey.SAVE -> askName()
             PlanKey.CANCEL -> cancelEditing()
@@ -341,73 +297,21 @@ internal class PlanEditor(
 
     private fun add(doc: PlanDoc) {
         val crosshair = host.crosshair() ?: return
-        compute(PlanKey.ADD) {
+        compute {
             val last = doc.waypoints.lastOrNull()
             if (last == null) {
                 doc.appended(snapped(crosshair.at, crosshair.snapM), emptyList())
             } else {
-                val route = routed(last, crosshair.at, crosshair.snapM, newPoint = crosshair.at)
-                requireSpacing(route.last(), listOf(last))
+                val route = routed(last, crosshair.at, crosshair.snapM)
+                if (GeoMath.distance(last, route.last()) <= MIN_SPACING_M) throw Rejected(null)
                 doc.appended(route.last(), route)
             }
         }
     }
 
-    private fun remove(
-        doc: PlanDoc,
-        point: Int,
-    ) {
-        if (!doc.needsRouteToRemove(point)) {
-            commit(doc.removed(point))
-            return
-        }
-        val snapM = host.crosshair()?.snapM ?: return
-        compute(PlanKey.REMOVE_POINT) {
-            doc.removed(point, routed(doc.waypoints[point - 1], doc.waypoints[point + 1], snapM))
-        }
-    }
-
-    private fun move(
-        doc: PlanDoc,
-        point: Int,
-    ) {
-        _state.value = _state.value?.copy(moving = MovingPoint(doc, point), target = null)
-        host.centerOn(doc.waypoints[point])
-    }
-
-    /** 失敗或停止計算時留在移動的步驟, 使用者可以改移到他處. */
-    private fun confirmMove(moving: MovingPoint) {
-        val crosshair = host.crosshair() ?: return
-        val (doc, point) = moving
-        val previous = doc.previous(point)
-        val next = doc.next(point)
-        compute(PlanKey.CONFIRM_MOVE) {
-            val (at, snapM) = crosshair.at to crosshair.snapM
-            val before = previous?.let { routed(it, at, snapM, newPoint = at) }
-            // 第二段由第一段的終點出發, 使兩段在同一處相接.
-            val after = next?.let { routed(before?.last() ?: at, it, snapM, newPoint = at.takeIf { before == null }) }
-            val to = before?.last() ?: after?.first() ?: snapped(at, snapM)
-            requireSpacing(to, listOfNotNull(previous, next))
-            doc.moved(point, to, before, after)
-        }
-    }
-
-    private fun cancelMove() {
-        val current = _state.value ?: return
-        _state.value = current.copy(moving = null, target = targetIn(current.doc))
-    }
-
-    /**
-     * 進行一次路線計算, 成功時以 [result] 的結果取代內容, 失敗時顯示原因而內容不變.
-     *
-     * @param noRoad 附近沒有路時的訊息.
-     */
-    private fun compute(
-        key: PlanKey?,
-        noRoad: String = Messages.Planning.NO_ROAD_NEARBY,
-        result: suspend () -> PlanDoc,
-    ) {
-        val operation = PlanOperation(key, _state.value?.target)
+    /** 進行一次路線計算, 成功時以 [result] 的結果取代內容, 失敗時顯示原因而內容不變. */
+    private fun compute(result: suspend () -> PlanDoc) {
+        val operation = PlanOperation()
         _state.value = _state.value?.copy(operation = operation)
         computing =
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -417,7 +321,7 @@ internal class PlanEditor(
                     commit(doc)
                 } catch (e: Rejected) {
                     coroutineContext.ensureActive()
-                    reject(e.error, noRoad)
+                    reject(e.error)
                 } finally {
                     endOperation(operation)
                 }
@@ -437,17 +341,13 @@ internal class PlanEditor(
     private fun commit(doc: PlanDoc) {
         val current = _state.value ?: return
         val isChanged = current.mode == PlanMode.EDITING && doc != subject.original
-        _state.value =
-            current.copy(doc = doc, isChanged = isChanged, moving = null, operation = null, target = targetIn(doc))
+        _state.value = current.copy(doc = doc, isChanged = isChanged, operation = null)
         updateTotals(doc)
         // 與原本的內容相同, 或沒有任何點時, 沒有可以恢復的變更.
         if (current.mode == PlanMode.EDITING) drafts.put(if (isChanged && !doc.isEmpty) draftOf(doc) else null)
     }
 
-    private fun reject(
-        error: ErrorCode?,
-        noRoad: String,
-    ) {
+    private fun reject(error: ErrorCode?) {
         if (error == ErrorCode.ROUTING_UNREADABLE) {
             // 沒有任何點時不能進行任何操作, 因此離開. 已有內容時留下, 使規劃仍可儲存.
             if (_state.value?.doc?.isEmpty == true) leave()
@@ -457,7 +357,7 @@ internal class PlanEditor(
         host.showMessage(
             when (error) {
                 null -> Messages.Planning.TOO_CLOSE
-                ErrorCode.NO_ROAD_NEARBY -> noRoad
+                ErrorCode.NO_ROAD_NEARBY -> Messages.Planning.NO_ROAD_NEARBY
                 ErrorCode.ROUTE_TIMEOUT -> Messages.Planning.ROUTE_TIMEOUT
                 else -> Messages.Planning.ROUTE_NOT_FOUND
             },
@@ -478,47 +378,25 @@ internal class PlanEditor(
             is RouteResult.Failed -> throw Rejected(result.error)
         }
 
-    /** 失敗時顯示原因並回傳 null. */
-    private suspend fun snappedOrNull(
-        p: LatLong,
-        maxSnapM: Double,
-        noRoad: String,
-    ): LatLong? =
-        try {
-            snapped(p, maxSnapM)
-        } catch (e: Rejected) {
-            reject(e.error, noRoad)
-            null
-        }
-
     /**
-     * [from] 到 [to] 的路線, 兩端即為路段兩端的點. [newPoint] 為兩者之中由使用者放置的一端, 其位置取移入路網後的位置.
+     * 已確定的點 [from] 到新的點 [to] 的路線. 終點為 [to] 移入路網後的位置.
      *
-     * 其餘的一端為已確定的點, 先移到最近的路再計算, 兩者之間以直線連接. 匯入的路段的端點可能不在路網上.
+     * [from] 先移到最近的路再計算, 兩者之間以直線連接. 匯入的路段的端點可能不在路網上.
      */
     private suspend fun routed(
         from: LatLong,
         to: LatLong,
         maxSnapM: Double,
-        newPoint: LatLong? = null,
-    ): List<LatLong> {
-        val start = if (from === newPoint) from else roadNear(from)
-        val end = if (to === newPoint) to else roadNear(to)
-        return when (val result = routing.route(start, end, maxSnapM)) {
-            is RouteResult.Success ->
-                joined(
-                    if (from === newPoint) result.points.first() else from,
-                    result.points,
-                    if (to === newPoint) result.points.last() else to,
-                )
+    ): List<LatLong> =
+        when (val result = routing.route(roadNear(from), to, maxSnapM)) {
+            is RouteResult.Success -> joined(from, result.points, result.points.last())
             is RouteResult.Failed -> {
                 if (result.error != ErrorCode.NO_ROAD_NEARBY) throw Rejected(result.error)
                 // 新的點附近有路時, 是該處的路與另一端不相通, BRouter 因此把端點移到遠處.
-                if (newPoint != null) snapped(newPoint, maxSnapM)
+                snapped(to, maxSnapM)
                 throw Rejected(ErrorCode.ROUTE_NOT_FOUND)
             }
         }
-    }
 
     private suspend fun roadNear(point: LatLong): LatLong =
         when (val result = routing.snap(point, Double.POSITIVE_INFINITY)) {
@@ -526,15 +404,6 @@ internal class PlanEditor(
             is RouteResult.Failed ->
                 throw Rejected(if (result.error == ErrorCode.NO_ROAD_NEARBY) ErrorCode.ROUTE_NOT_FOUND else result.error)
         }
-
-    private fun requireSpacing(
-        at: LatLong,
-        neighbours: List<LatLong>,
-    ) {
-        if (neighbours.any { GeoMath.distance(it, at) <= MIN_SPACING_M }) throw Rejected(null)
-    }
-
-    private fun targetIn(doc: PlanDoc): CrosshairTarget? = host.crosshair()?.let(doc::target)
 
     /** 計算完成之前維持先前的數值, 使距離與爬升同時更新. */
     private fun updateTotals(doc: PlanDoc) {
@@ -567,7 +436,6 @@ internal class PlanEditor(
             origin = subject.origin,
             waypoints = doc.waypoints,
             segments = doc.segments,
-            added = subject.added,
             hidden = subject.hidden,
             unknown = subject.unknown,
         )
@@ -580,7 +448,6 @@ internal class PlanEditor(
             origin = subject.origin,
             waypoints = doc.waypoints,
             segments = doc.segments,
-            added = subject.added,
             hidden = subject.hidden,
             unknown = subject.unknown,
         )

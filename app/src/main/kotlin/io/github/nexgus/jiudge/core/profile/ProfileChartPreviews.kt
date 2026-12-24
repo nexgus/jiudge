@@ -29,7 +29,6 @@ private val LIGHT =
         grid = 0xFFC1C9BE.toInt(),
         label = 0xFF414941.toInt(),
         cursor = 0xFF181D18.toInt(),
-        place = 0xFF326941.toInt(),
         halo = 0xFFF6FBF2.toInt(),
         junction = 0xFF717970.toInt(),
         dark = false,
@@ -39,7 +38,6 @@ private val DARK =
         grid = 0xFF414941.toInt(),
         label = 0xFFC1C9BE.toInt(),
         cursor = 0xFFDFE4DC.toInt(),
-        place = 0xFF99D4A2.toInt(),
         halo = 0xFF101510.toInt(),
         junction = 0xFF8B9389.toInt(),
         dark = true,
@@ -67,18 +65,16 @@ private val STATS: TraceStats by lazy {
 private fun mark(
     name: String,
     at: Double,
-    kind: PlaceKind? = PlaceKind.SUMMIT,
+    kind: PlaceKind = PlaceKind.SUMMIT,
 ): ProfileMark {
     val sample = (STATS.profile.samples.size * at).toInt()
-    val place = kind?.let { Place(name, it.code, null, LatLong(25.17, 121.52), null) }
-    return ProfileMark(name, sample, addedId = if (kind == null) "0a1b2c3d" else null, place = place)
+    return ProfileMark(sample, Place(name, kind.code, null, LatLong(25.17, 121.52), null))
 }
 
 private val MARKS: List<ProfileMark> by lazy {
     listOf(
         mark("冷水坑登山口", 0.0, PlaceKind.TRAILHEAD),
         mark("觀瀑平台", 0.2, PlaceKind.VIEWPOINT),
-        mark("午餐的大石頭", 0.33, kind = null),
         mark("七星山東峰", 0.47),
         mark("七星山", 0.52),
         mark("七星山主峰觀景平台", 0.55, PlaceKind.VIEWPOINT),

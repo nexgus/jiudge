@@ -17,10 +17,6 @@ internal object ChartDp {
     const val CURSOR_RADIUS = 5f
     const val CURSOR_RING = 2f
     const val DOT_RADIUS = 3f
-    const val PIN_HEIGHT = 20f
-
-    /** 圖釘的寬度, 依圖示的比例. */
-    const val PIN_WIDTH = 16.6f
 
     /** 標記的外圈與名稱的描邊. */
     const val HALO = 1.5f
@@ -33,7 +29,7 @@ internal object ChartDp {
     /** 座標軸的文字與繪圖區的間隔. */
     const val AXIS_GAP = 6f
 
-    /** 繪圖區之上的空間, 容納位於最高處的圖釘. */
+    /** 繪圖區之上的空間, 容納最高的縱軸文字的上半部. */
     const val TOP = 22f
     const val RIGHT = 12f
 
@@ -310,7 +306,7 @@ internal class ChartLayout(
 
     private fun place(marks: List<ProfileMark>): List<PlacedMark> {
         val visible =
-            marks.sortedWith(PRIORITY).mapNotNull { mark -> cursorPoint(mark.sample)?.let { Triple(mark, it, boundsOf(mark, it)) } }
+            marks.sortedWith(PRIORITY).mapNotNull { mark -> cursorPoint(mark.sample)?.let { Triple(mark, it, boundsOf(it)) } }
         val taken = mutableListOf<Rect>()
         return visible.mapIndexed { i, (mark, point, bounds) ->
             val others = visible.filterIndexed { k, _ -> k != i }.map { it.third }
@@ -321,14 +317,7 @@ internal class ChartLayout(
     }
 
     /** 標記的範圍, 含外圈. */
-    private fun boundsOf(
-        mark: ProfileMark,
-        point: Offset,
-    ): Rect {
-        if (mark.addedId == null) return Rect(point, dp(ChartDp.DOT_RADIUS + ChartDp.HALO))
-        val half = dp(ChartDp.PIN_WIDTH / 2)
-        return Rect(point.x - half, point.y - dp(ChartDp.PIN_HEIGHT), point.x + half, point.y).inflate(dp(ChartDp.HALO))
-    }
+    private fun boundsOf(point: Offset): Rect = Rect(point, dp(ChartDp.DOT_RADIUS + ChartDp.HALO))
 
     /** 依上, 下, 右, 左的順序, 取第一個在繪圖區內且不與 [taken] 重疊的位置. */
     private fun placeName(
@@ -366,15 +355,10 @@ internal class ChartLayout(
         private const val WIDEST_ELEVATION = "0000 m"
         private const val TINY = 1e-9
 
-        /** 自行加入的地點, 山頭 (海拔高者在前), 其他類別; 相同時沿路線在前者優先 (PES §8.4). */
+        /** 山頭 (海拔高者在前), 其他類別; 相同時沿路線在前者優先 (PES §8.4). */
         private val PRIORITY: Comparator<ProfileMark> =
-            compareBy<ProfileMark> {
-                when {
-                    it.addedId != null -> 0
-                    it.place?.kind == PlaceKind.SUMMIT.code -> 1
-                    else -> 2
-                }
-            }.thenByDescending { if (it.place?.kind == PlaceKind.SUMMIT.code) it.place.elevationM ?: Int.MIN_VALUE else 0 }
+            compareByDescending<ProfileMark> { it.place.kind == PlaceKind.SUMMIT.code }
+                .thenByDescending { if (it.place.kind == PlaceKind.SUMMIT.code) it.place.elevationM ?: Int.MIN_VALUE else 0 }
                 .thenBy { it.sample }
 
         /** 超過 8 個字的名稱只留前 8 個字. */

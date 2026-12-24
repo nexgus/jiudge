@@ -17,7 +17,10 @@ class PathSceneTest {
         topPass: Int = 1,
     ) = PaintedPath(PathStyleKind.TRACK, parts.toList(), isSelected = selected, topPass = topPass)
 
-    private fun distances(item: SceneItem) = item.arrows.map { Math.round(it.distanceM).toInt() }
+    /** [arrow] 在路線起點以東的距離, dp. 投影為每 dp 1 m. */
+    private fun SceneItem.eastOf(arrow: ArrowSpot) = arrow.x - shape.x.first()
+
+    private fun distances(item: SceneItem) = item.arrows.map { Math.round(item.eastOf(it)).toInt() }
 
     @Test
     fun `arrows are placed every 64 dp from 32 dp and stay clear of the end`() {
@@ -30,7 +33,10 @@ class PathSceneTest {
     fun `arrows start again on every part and point forward`() {
         val scene = sceneOf(track(walk(0.0 to 0.0, 100.0 to 0.0), walk(0.0 to 300.0, 0.0 to 200.0)))
         val arrows = scene.items.single().arrows
-        assertEquals(listOf(32, 132), distances(scene.items.single()))
+        val shape = scene.items.single().shape
+        assertEquals(2, arrows.size)
+        assertEquals(32.0, arrows[0].x - shape.x[shape.starts[0]], 0.5)
+        assertEquals(32.0, arrows[1].y - shape.y[shape.starts[1]], 0.5)
         assertEquals(1.0, arrows[0].directionX, 1e-3)
         assertEquals(0.0, arrows[0].directionY, 1e-3)
         // 平面座標的 y 向南遞增.
@@ -47,7 +53,7 @@ class PathSceneTest {
         for (top in listOf(0, 2, 5)) {
             val back = sceneOf(track(out + out.reversed(), topPass = top)).items.single()
             assertTrue(back.arrows.count { it.directionX < 0 } >= 7)
-            assertTrue(back.arrows.filter { it.pass == 1 }.all { it.distanceM > 480 })
+            assertTrue(back.arrows.filter { it.pass == 1 }.all { back.eastOf(it) > 480 })
             assertEquals(listOf(1, 2), back.runs.map { it.pass })
         }
     }
@@ -56,7 +62,7 @@ class PathSceneTest {
     fun `arrows under another path are left out`() {
         val under = track(walk(-300.0 to 0.0, 300.0 to 0.0))
         val alone = sceneOf(under).items.single()
-        val at = alone.arrows[4].distanceM - 300
+        val at = alone.eastOf(alone.arrows[4]) - 300
         val over = PaintedPath(PathStyleKind.PLAN, listOf(walk(at + 7 to -20.0, at + 7 to 20.0)))
         val scene = sceneOf(under, over)
         assertEquals(alone.arrows.size - 1, scene.items[0].arrows.size)

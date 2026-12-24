@@ -49,6 +49,9 @@ sealed interface MapCard {
 
     /** 路線清單. */
     data object RouteList : MapCard
+
+    /** 錄製面板. */
+    data object RecordingPanel : MapCard
 }
 
 /** 只屬於地圖畫面的對話框. */
@@ -121,6 +124,11 @@ data class MapUi(
     ): MapUi = copy(card = MapCard.RouteCard(id, isFromList), isHidden = false, isSearchOpen = false, choices = emptyList())
 
     fun routesKeyPressed(): MapUi = copy(card = if (card == MapCard.RouteList) null else MapCard.RouteList)
+
+    fun recordingBarPressed(): MapUi = copy(card = if (card == MapCard.RecordingPanel) null else MapCard.RecordingPanel)
+
+    /** 錄製結束, 錄製面板隨之收起. */
+    fun recordingEnded(): MapUi = if (card == MapCard.RecordingPanel) copy(card = null) else this
 
     /** 已開啟的路線改變為 [ids]. 路線卡所說明的路線已關閉時收起, 由清單開啟者回到清單, 清單沒有路線時一併收起. */
     fun routesChanged(ids: Set<Long>): MapUi {

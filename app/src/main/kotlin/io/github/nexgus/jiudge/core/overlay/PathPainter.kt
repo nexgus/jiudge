@@ -78,7 +78,7 @@ class PathPainter(
     /**
      * 依 UX §5.7 的順序畫出 [scene]. [scene] 的縮放與 [projection] 不同時, 以縮放的比例放大或縮小, 線寬不變.
      *
-     * @param drawMarkings 把標示層畫到同一個 canvas. 至多呼叫一次, 坡度開關開啟時不呼叫.
+     * @param drawMarkings 把標示層畫到同一個 canvas. 至多呼叫一次, [PaintOptions.drawsMarkings] 為 false 時不呼叫.
      * @param drawLabels 畫地名與圖示. 一律呼叫一次.
      */
     fun draw(
@@ -93,7 +93,7 @@ class PathPainter(
         val area = frame.visibleArea(px(REACH).toDouble())
         val visible = scene.items.map { VisibleItem(it, it.shape.visibleIn(area)) }.filter { it.line.spans.isNotEmpty() }
         val screen = Rectangle(0.0, 0.0, projection.width.toDouble(), projection.height.toDouble())
-        val drawing = Drawing(canvas, frame, screen, options.slope)
+        val drawing = Drawing(canvas, frame, screen, options)
         val marks = markers.layout(scene, projection, options)
 
         drawing.byOpacity(visible.filter { it.item.path.hasBand }) { drawing.drawBand(it) }
@@ -114,7 +114,7 @@ class PathPainter(
         private val canvas: Canvas,
         private val frame: ScreenFrame,
         private val screen: Rectangle,
-        private val hasSlope: Boolean,
+        private val options: PaintOptions,
     ) {
         /** 平面座標的一個單位為多少 dp. 縮放的手勢進行中不為 1. */
         private val zoomed = frame.scale / density
@@ -190,13 +190,13 @@ class PathPainter(
             stroke(path, OverlayColors.GUIDANCE_BAND, BAND_WIDTH, Paint.Cap.ROUND)
         }
 
-        /** 坡度開關關閉時, 標示層只疊在路線的範圍內. */
+        /** 標示層只疊在路線的範圍內, 因此先把路線畫在離屏的圖層. */
         fun drawLines(
             items: List<VisibleItem>,
             drawMarkings: (Canvas) -> Unit,
         ) {
             val bounds = boundsOf(items) ?: return
-            if (hasSlope) {
+            if (!options.drawsMarkings(items.isNotEmpty())) {
                 byOpacity(items, ::drawLine)
                 return
             }
@@ -211,29 +211,7 @@ class PathPainter(
         private fun drawLine(visible: VisibleItem) {
             val item = visible.item
             if (item.path.isSelected) drawFrame(visible)
-            val total = item.shape.length.last()
-            val pending = item.path.pendingM?.let { pendingOf(item, it) }
-            for (run in item.runs) {
-                if (pending == null) {
-                    drawRun(visible, run, run.from, run.to)
-                } else {
-                    drawRun(visible, run, 0.0, pending.start)
-                    drawRun(visible, run, pending.endInclusive, total)
-                    muted(boundsOf(listOf(visible))) { drawRun(visible, run, pending.start, pending.endInclusive) }
-                }
-            }
-        }
-
-        /** 尚未確定的路段在畫出的線上的範圍. */
-        private fun pendingOf(
-            item: SceneItem,
-            pendingM: ClosedFloatingPointRange<Double>,
-        ): ClosedFloatingPointRange<Double> {
-            val shape = item.shape
-            val parts = 0 until shape.partCount
-            val first = parts.first { shape.meters[shape.starts[it + 1] - 1] >= pendingM.start || it == parts.last }
-            val last = parts.last { shape.meters[shape.starts[it]] <= pendingM.endInclusive || it == 0 }
-            return shape.lengthAt(first, pendingM.start)..shape.lengthAt(last, pendingM.endInclusive)
+            for (run in item.runs) drawRun(visible, run)
         }
 
         private fun drawFrame(visible: VisibleItem) {
@@ -260,22 +238,20 @@ class PathPainter(
             return if (isTip) at + units(tipDp) else at
         }
 
-        /** [run] 之中位於畫面內, 且沿線 [from] 至 [to] 的部分. */
+        /** [run] 之中位於畫面內的部分. */
         private fun drawRun(
             visible: VisibleItem,
             run: PassRun,
-            from: Double,
-            to: Double,
         ) {
             val shape = visible.item.shape
             val ranges =
                 visible.line.spans.filter { it.part == run.part }.mapNotNull { span ->
-                    val low = maxOf(span.from, run.from, from)
-                    val high = minOf(span.to, run.to, to)
+                    val low = maxOf(span.from, run.from)
+                    val high = minOf(span.to, run.to)
                     if (low < high) low to minOf(high + units(JOINT), shape.endOf(run.part)) else null
                 }
             if (ranges.isEmpty()) return
-            if (hasSlope) {
+            if (options.slope) {
                 drawKind(visible.item, run.part, ranges, EDGE_WIDTH, EDGE_TIP)
                 drawSlope(visible.item, run.part, ranges)
             } else {
@@ -391,8 +367,7 @@ class PathPainter(
                     if (x < -reach || y < -reach || x > screen.right + reach || y > screen.bottom + reach) continue
                     val box = Rectangle(x - reach, y - reach, x + reach, y + reach)
                     if (occupied.any(box::intersects)) continue
-                    val isMuted = item.isMuted || item.path.pendingM?.contains(spot.distanceM) == true
-                    (if (isMuted) darkPath else path).addArrow(spot, x, y)
+                    (if (item.isMuted) darkPath else path).addArrow(spot, x, y)
                 }
             }
             drawArrows(path)

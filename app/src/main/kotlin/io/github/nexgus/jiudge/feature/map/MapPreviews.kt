@@ -12,7 +12,6 @@ import io.github.nexgus.jiudge.core.geo.CoordFormat
 import io.github.nexgus.jiudge.core.geo.CoordinateReading
 import io.github.nexgus.jiudge.core.location.SignalRating
 import io.github.nexgus.jiudge.core.map.SymbolCandidate
-import io.github.nexgus.jiudge.core.overlay.CrosshairTarget
 import io.github.nexgus.jiudge.core.paths.PhotoMark
 import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
@@ -20,7 +19,6 @@ import io.github.nexgus.jiudge.core.places.Place
 import io.github.nexgus.jiudge.core.storage.MapOrientation
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.ScreenOrientation
-import io.github.nexgus.jiudge.feature.planning.MovingPoint
 import io.github.nexgus.jiudge.feature.planning.PlanDoc
 import io.github.nexgus.jiudge.feature.planning.PlanKey
 import io.github.nexgus.jiudge.feature.planning.PlanMode
@@ -38,7 +36,7 @@ import org.mapsforge.core.model.LatLong
 @Preview(name = "橫式, 深色", widthDp = 800, heightDp = 360, uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Preview(name = "字級最大", widthDp = 360, heightDp = 720, fontScale = 2f)
 @Preview(name = "橫式, 字級最大", widthDp = 720, heightDp = 360, fontScale = 2f)
-private annotation class ShapePreviews
+internal annotation class ShapePreviews
 
 private val SUMMIT = LatLong(25.17669, 121.52166)
 private val SUMMIT_PLACE = PickedPlace.Named(Place("大屯山", "summit", 1092, SUMMIT, "臺北市北投區"))
@@ -60,10 +58,13 @@ private fun MapPreview(
     banners: List<MapBanner> = emptyList(),
     orientation: MapOrientation = MapOrientation.NORTH_UP,
     card: CardDetails = CardDetails(),
-) = MapPreview(MapScreenModel(ui, ui.mode(null), banners, orientation, LocationKeyIcon.READY, card = card, isLocated = true))
+) = MapPreview(MapScreenModel(ui, ui.mode(null), banners, orientation, LocationKeyIcon.READY, card = card))
 
 @Composable
-private fun MapPreview(model: MapScreenModel) {
+internal fun MapPreview(
+    model: MapScreenModel,
+    recording: RecordingView? = null,
+) {
     JiudgeTheme {
         MapScreenContent(
             model = model,
@@ -71,6 +72,7 @@ private fun MapPreview(model: MapScreenModel) {
             markerOnScreen = { null },
             actions = NoActions,
             onLayout = {},
+            recording = { recording },
         ) { Box(Modifier.fillMaxSize().background(Color(0xFFE6EBD8))) }
     }
 }
@@ -87,11 +89,7 @@ private fun HiddenPreview() = MapPreview(MapUi(isHidden = true), listOf(UPDATE_B
 @LightDarkPreview
 @ShapePreviews
 @Composable
-private fun PlaceCardPreview() =
-    MapPreview(
-        MapUi(card = MapCard.PlaceCard(SUMMIT_PLACE)),
-        card = CardDetails(distance = Messages.Search.distance("3.42 km", "東北")),
-    )
+private fun PlaceCardPreview() = MapPreview(MapUi(card = MapCard.PlaceCard(SUMMIT_PLACE)))
 
 @LightDarkPreview
 @ShapePreviews
@@ -190,9 +188,9 @@ private fun MapUpdateReadyPreview() {
     JiudgeTheme { MapUpdateDialog(model, {}, {}, {}, {}, {}) }
 }
 
-private val TRACK_ROUTE =
+internal val TRACK_ROUTE =
     previewRoute(1, PathKind.TRACK, "大屯山主峰, 南峰與西峰連走, 由清天宮上山, 經面天坪與向天池下山, 一月三日.", 12_340.0, passCount = 2)
-private val PLAN_ROUTE = previewRoute(2, PathKind.PLAN, "燦光寮古道至不厭亭", 5_620.0, passCount = 2)
+internal val PLAN_ROUTE = previewRoute(2, PathKind.PLAN, "燦光寮古道至不厭亭", 5_620.0, passCount = 2)
 
 /** 路線的內容只用於顯示, 不繪於預覽的底圖. */
 private fun previewRoute(
@@ -227,7 +225,7 @@ private fun RoutesPreview(
         emptyList(),
         MapOrientation.NORTH_UP,
         LocationKeyIcon.READY,
-        switches = MapSwitches(isMileageOn = true, isSlopeOn = false),
+        switches = MapSwitches(isMileageOn = true, isSlopeOn = false, isTrailsOnTop = false),
         routes = routes,
         card = CardDetails(ascentM = 1_234.0),
     ),
@@ -267,9 +265,7 @@ private fun ChooseRoutePreview() = JiudgeTheme { ChooseRouteDialog(listOf(TRACK_
 @Composable
 private fun PlanningPreview(
     mode: PlanMode,
-    target: CrosshairTarget? = null,
-    isMoving: Boolean = false,
-    busyKey: PlanKey? = null,
+    isComputing: Boolean = false,
 ) {
     val points = listOf(SUMMIT, LatLong(25.18, 121.53), LatLong(25.19, 121.54))
     val doc = PlanDoc.of(points, points.zipWithNext { from, to -> PlanSegment(listOf(from, to)) })
@@ -277,9 +273,7 @@ private fun PlanningPreview(
         PlanState(
             mode,
             doc,
-            moving = if (isMoving) MovingPoint(doc, 1) else null,
-            target = target,
-            operation = busyKey?.let { PlanOperation(it, target) },
+            operation = if (isComputing) PlanOperation() else null,
             totals = PlanTotals(12_340.0, 1_234.0, 1_198.0),
         )
     MapPreview(
@@ -289,8 +283,8 @@ private fun PlanningPreview(
             emptyList(),
             MapOrientation.NORTH_UP,
             LocationKeyIcon.READY,
-            switches = MapSwitches(isMileageOn = true, isSlopeOn = false),
-            plan = PlanView(mode, state.keys, state.totals, isMoving, state.isComputing),
+            switches = MapSwitches(isMileageOn = true, isSlopeOn = false, isTrailsOnTop = false),
+            plan = PlanView(mode, state.keys, state.totals, state.isComputing),
         ),
     )
 }
@@ -298,17 +292,12 @@ private fun PlanningPreview(
 @LightDarkPreview
 @ShapePreviews
 @Composable
-private fun EditingPreview() = PlanningPreview(PlanMode.EDITING, CrosshairTarget.OnPoint(1))
+private fun EditingPreview() = PlanningPreview(PlanMode.EDITING)
 
 @LightDarkPreview
 @ShapePreviews
 @Composable
-private fun EditingBusyPreview() = PlanningPreview(PlanMode.EDITING, busyKey = PlanKey.ADD)
-
-@LightDarkPreview
-@ShapePreviews
-@Composable
-private fun EditingMovePreview() = PlanningPreview(PlanMode.EDITING, isMoving = true)
+private fun EditingBusyPreview() = PlanningPreview(PlanMode.EDITING, isComputing = true)
 
 @LightDarkPreview
 @ShapePreviews
@@ -316,6 +305,26 @@ private fun EditingMovePreview() = PlanningPreview(PlanMode.EDITING, isMoving = 
 private fun MeasurePreview() = PlanningPreview(PlanMode.MEASURE)
 
 private object NoActions : MapActions {
+    override fun onPhotosKey() = Unit
+
+    override fun startRecording() = Unit
+
+    override fun onRecordingBar() = Unit
+
+    override fun pauseRecording() = Unit
+
+    override fun resumeRecording() = Unit
+
+    override fun endRecording() = Unit
+
+    override fun openGuidance() = Unit
+
+    override fun openRecordingStats() = Unit
+
+    override fun continueRoute() = Unit
+
+    override fun guideRoute() = Unit
+
     override fun openMenu() = Unit
 
     override fun closeMenu() = Unit
@@ -333,6 +342,8 @@ private object NoActions : MapActions {
     override fun onMileageKey() = Unit
 
     override fun onSlopeKey() = Unit
+
+    override fun onTrailsKey() = Unit
 
     override fun onDirectionKey() = Unit
 
@@ -357,8 +368,6 @@ private object NoActions : MapActions {
     override fun closeCard() = Unit
 
     override fun backToResults() = Unit
-
-    override fun measureToCard() = Unit
 
     override fun openRouteStats() = Unit
 

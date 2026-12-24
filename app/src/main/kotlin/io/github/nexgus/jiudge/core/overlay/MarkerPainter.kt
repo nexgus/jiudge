@@ -108,15 +108,6 @@ internal class MarkerPainter(
         for ((item, own) in items) {
             for (photo in own.photos) drawing.drawPhoto(item, photo)
         }
-        val moving = scene.items.find { item -> item.path.points.any { it.isMoving } } ?: return
-        drawRing(
-            canvas,
-            projection.width / 2f,
-            projection.height / 2f,
-            MarkerSize.MOVING_POINT_RADIUS,
-            moving.path.kind.color,
-            OverlayColors.OUTLINE,
-        )
     }
 
     private fun drawRing(
@@ -205,13 +196,12 @@ internal class MarkerPainter(
             val x = (mark.x + shift.x).toFloat()
             val y = (mark.y + shift.y).toFloat()
             val color = item.path.kind.color
-            val inner = if (mark.isFilled) color else OverlayColors.OUTLINE
             show(item, box(x, y, mark.radiusDp + MarkerSize.POINT_RING)) {
                 if (mark.isSquare) {
                     drawSquare(x, y, mark.radiusDp + MarkerSize.POINT_RING, 0.0, color)
-                    drawSquare(x, y, mark.radiusDp, 0.0, inner)
+                    drawSquare(x, y, mark.radiusDp, 0.0, OverlayColors.OUTLINE)
                 } else {
-                    drawRing(canvas, x, y, mark.radiusDp, inner, color)
+                    drawRing(canvas, x, y, mark.radiusDp, OverlayColors.OUTLINE, color)
                 }
             }
         }

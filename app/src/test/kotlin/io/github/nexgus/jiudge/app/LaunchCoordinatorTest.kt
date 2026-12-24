@@ -6,6 +6,10 @@ import io.github.nexgus.jiudge.core.storage.FakePreferences
 import io.github.nexgus.jiudge.core.storage.ManifestFile
 import io.github.nexgus.jiudge.core.storage.ManifestItem
 import io.github.nexgus.jiudge.core.storage.MapDataManifest
+import io.github.nexgus.jiudge.feature.map.RecordingStatusRule
+import io.github.nexgus.jiudge.service.recording.RecState
+import io.github.nexgus.jiudge.service.recording.RecordingStatus
+import io.github.nexgus.jiudge.service.recording.RecoveryInfo
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,14 +35,42 @@ class LaunchCoordinatorTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val events = mutableListOf<String>()
     private var draftAnswer: CompletableDeferred<Unit>? = null
+    private var recoveryAnswer: CompletableDeferred<Unit>? = null
+    private var hasLegacy = true
+    private var location = LocationAccess.PRECISE
+    private val bound = mutableListOf<Boolean>()
+
+    private val launcher =
+        object : RecordingLauncher {
+            override fun recover() {
+                events += "recover"
+            }
+
+            override fun checkPhotos() {
+                events += "check photos"
+            }
+
+            override fun setBound(bound: Boolean) {
+                this@LaunchCoordinatorTest.bound += bound
+            }
+        }
+
+    @get:Rule
+    internal val status = RecordingStatusRule()
 
     private val launch =
         LaunchCoordinator(
             navigator = navigator,
             settings = settings,
+            recording = launcher,
+            offerRecovered = {
+                events += "recovered"
+                recoveryAnswer?.await()
+            },
+            tellPhotoFailures = { events += "photos" },
             convertLegacyRecording = {
                 events += "convert"
-                true
+                hasLegacy
             },
             restorePaths = { events += "restore" },
             offerDraft = {
@@ -50,12 +82,16 @@ class LaunchCoordinatorTest {
             io = Dispatchers.Unconfined,
         )
 
+    private suspend fun resume(filesGranted: Boolean) =
+        launch.onResume(PermissionStatus(filesGranted, location, background = false, notifications = true, batteryUnrestricted = true))
+
     @After
     fun tearDown() = scope.cancel()
 
     @Before
     fun setUp() {
         AppPaths.setRoot(folder.root)
+        RecordingStatus.mutableRecoveryChecked.value = true
     }
 
     @Test
@@ -108,11 +144,110 @@ class LaunchCoordinatorTest {
     @Test
     fun `conversion and restoration wait for file access`() =
         runBlocking {
-            launch.onResume(filesGranted = false)
+            resume(filesGranted = false)
             assertTrue(events.isEmpty())
-            launch.onResume(filesGranted = true)
-            assertEquals(listOf("convert", "restore"), events)
+            resume(filesGranted = true)
+            assertEquals(listOf("convert", "recover", "restore"), events)
         }
+
+    @Test
+    fun `an old recording is converted only when nothing is being recorded`() =
+        runBlocking {
+            hasLegacy = false
+            resume(filesGranted = true)
+            assertEquals("nothing to recover", listOf("convert", "restore"), events)
+            events.clear()
+            RecordingStatus.mutableState.value = RecState.RECORDING
+            RecordingStatus.mutableForeground.value = true
+            resume(filesGranted = true)
+            assertEquals(listOf("restore"), events)
+        }
+
+    @Test
+    fun `the notification is posted again only when a permission changed`() =
+        runBlocking {
+            resume(filesGranted = false)
+            RecordingStatus.mutableState.value = RecState.PAUSED
+            RecordingStatus.mutableForeground.value = true
+            resume(filesGranted = false)
+            assertTrue(events.isEmpty())
+            location = LocationAccess.APPROXIMATE
+            resume(filesGranted = false)
+            assertEquals(listOf("recover"), events)
+        }
+
+    @Test
+    fun `a recovered recording outside the foreground is tried again once location is granted`() =
+        runBlocking {
+            RecordingStatus.mutableState.value = RecState.PAUSED
+            location = LocationAccess.DENIED
+            resume(filesGranted = false)
+            assertTrue(events.isEmpty())
+            location = LocationAccess.APPROXIMATE
+            resume(filesGranted = false)
+            assertEquals(listOf("recover"), events)
+        }
+
+    @Test
+    fun `the recovery is requested again until it was checked`() {
+        RecordingStatus.mutableRecoveryChecked.value = false
+        navigator.reset(Screen.Map)
+        scope.launch { launch.followMap() }
+        location = LocationAccess.DENIED
+        scope.launch { resume(filesGranted = false) }
+        scope.launch { resume(filesGranted = true) }
+        assertEquals(listOf("recover", "recover"), events)
+        events.clear()
+        hasLegacy = false
+        RecordingStatus.mutableRecoveryChecked.value = true
+        assertEquals(setOf("recovered", "draft", "import", "photos", "convert", "restore"), events.toSet())
+        events.clear()
+        runBlocking { resume(filesGranted = false) }
+        assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `the service is held only until it is in the foreground`() {
+        scope.launch { launch.holdRecording() }
+        RecordingStatus.mutableState.value = RecState.PAUSED
+        RecordingStatus.mutableForeground.value = true
+        assertEquals(listOf(false, true, false), bound)
+    }
+
+    @Test
+    fun `failed photos are told on start after the first entry`() {
+        launch.onStart()
+        assertTrue(events.isEmpty())
+        navigator.reset(Screen.Map)
+        scope.launch { launch.followMap() }
+        events.clear()
+        RecordingStatus.mutableState.value = RecState.RECORDING
+        launch.onStart()
+        assertEquals(listOf("check photos", "photos"), events)
+    }
+
+    @Test
+    fun `a recording recovered later is asked after returning to the map`() {
+        navigator.reset(Screen.Map)
+        scope.launch { launch.followRecovered() }
+        scope.launch { launch.followMap() }
+        navigator.open(Screen.Preflight)
+        events.clear()
+        RecordingStatus.mutableRecovered.value = RecoveryInfo(1, 1.0)
+        assertTrue(events.isEmpty())
+        navigator.close()
+        assertEquals(listOf("recovered"), events)
+    }
+
+    @Test
+    fun `the unsaved recording is handled first`() {
+        recoveryAnswer = CompletableDeferred()
+        navigator.reset(Screen.Map)
+        scope.launch { launch.followMap() }
+        assertEquals(listOf("recovered"), events)
+        recoveryAnswer!!.complete(Unit)
+        assertEquals(listOf("recovered", "draft", "import", "photos"), events)
+    }
 
     @Test
     fun `the draft is offered on the map before the pending import`() {
@@ -122,12 +257,12 @@ class LaunchCoordinatorTest {
         scope.launch { launch.followMap() }
         assertTrue(events.isEmpty())
         navigator.close()
-        assertEquals(listOf("draft"), events)
+        assertEquals(listOf("recovered", "draft"), events)
         draftAnswer!!.complete(Unit)
-        assertEquals(listOf("draft", "import"), events)
+        assertEquals(listOf("recovered", "draft", "import", "photos"), events)
         navigator.open(Screen.Files)
         navigator.close()
-        assertEquals("only once", listOf("draft", "import"), events)
+        assertEquals("only once", listOf("recovered", "draft", "import", "photos"), events)
     }
 
     @Test
@@ -136,9 +271,9 @@ class LaunchCoordinatorTest {
         scope.launch { launch.followMap() }
         navigator.open(Screen.Files)
         MapDataManifest.commitItem(install(MapDataManifest.ITEMS.first(), 1))
-        assertEquals(listOf("draft", "import"), events)
+        events.clear()
         navigator.close()
-        assertEquals(listOf("draft", "import", "draft"), events)
+        assertEquals(listOf("draft"), events)
     }
 
     private fun install(

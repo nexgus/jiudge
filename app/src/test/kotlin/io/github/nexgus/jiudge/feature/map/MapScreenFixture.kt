@@ -38,7 +38,16 @@ internal abstract class MapScreenFixture {
     protected val here = LatLong(24.0, 121.0)
     protected val far = LatLong(23.0, 120.5)
     protected val layout =
-        MapLayout(width = 1000, height = 2000, bannersBottom = 100, barTop = 1800, card = null, isLandscape = false, density = 2f)
+        MapLayout(
+            width = 1000,
+            height = 2000,
+            bannersBottom = 100,
+            barTop = 1800,
+            card = null,
+            rightKeysWidth = 104,
+            isLandscape = false,
+            density = 2f,
+        )
 
     /** 動畫立即完成的地圖. */
     protected inner class FakeMap : MapHandle {
@@ -151,6 +160,19 @@ internal abstract class MapScreenFixture {
         var filesGranted = true
         var filesOpened = 0
         val stats = mutableListOf<StatsTarget>()
+        val photos = mutableListOf<Pair<String?, List<String>>>()
+        var notificationSettingsOpened = 0
+
+        override fun openPhotos(
+            file: String?,
+            photos: List<String>,
+        ) {
+            this.photos += file to photos
+        }
+
+        override fun openNotificationSettings() {
+            notificationSettingsOpened++
+        }
 
         override suspend fun requireFiles() = filesGranted
 
@@ -232,6 +254,9 @@ internal abstract class MapScreenFixture {
     @get:Rule
     val dirs = StorageRule()
 
+    @get:Rule
+    val recordingStatus = RecordingStatusRule()
+
     protected val scope = CoroutineScope(Dispatchers.Unconfined)
     protected val settings = AppSettings(FakePreferences())
     protected val device = FakeDevice()
@@ -239,7 +264,8 @@ internal abstract class MapScreenFixture {
     protected val queries = FakeQueries()
     protected val roads = FakeRoads()
     protected val store = PathStore()
-    protected var opened = OpenedPaths(scope, settings, store, { true }, Dispatchers.Unconfined)
+    protected var opened = OpenedPaths(scope, store, { true }, Dispatchers.Unconfined)
+    protected val commands = FakeRecordingCommands()
     protected var noticeClaimed = false
     private var stateScope: CoroutineScope? = null
     protected var state = newState()
@@ -249,9 +275,19 @@ internal abstract class MapScreenFixture {
     protected fun newState(): MapScreenState {
         stateScope?.cancel()
         val own = CoroutineScope(Dispatchers.Unconfined).also { stateScope = it }
-        return MapScreenState(own, settings, device, queries, opened, { editor(own, it) }, host, xdpi = 400f) {
-            !noticeClaimed.also { noticeClaimed = true }
-        }
+        val recording = RecordingControl(own, commands, opened, FakeRecordingHost())
+        return MapScreenState(
+            own,
+            settings,
+            device,
+            queries,
+            opened,
+            { editor(own, it) },
+            recording,
+            host,
+            xdpi = 400f,
+            thumbnail = { _, _, _ -> null },
+        ) { !noticeClaimed.also { noticeClaimed = true } }
     }
 
     private fun editor(
@@ -267,7 +303,7 @@ internal abstract class MapScreenFixture {
         io = Dispatchers.Unconfined,
     )
 
-    /** 已顯示過地圖, 且啟動時的置中已完成或取消. */
+    /** 已顯示過地圖, 縮放為 [zoom]. */
     protected fun settle(zoom: Double = 14.0) {
         settings.mapLat = here.latitude
         settings.mapLon = here.longitude

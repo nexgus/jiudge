@@ -3,7 +3,6 @@ package io.github.nexgus.jiudge.core.places
 import io.github.nexgus.jiudge.core.elevation.Profile
 import io.github.nexgus.jiudge.core.geo.GeoMath
 import io.github.nexgus.jiudge.core.geo.LineProjection
-import io.github.nexgus.jiudge.core.paths.AddedPlace
 import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import org.mapsforge.core.model.LatLong
 import kotlin.math.abs
@@ -23,26 +22,20 @@ object ProfilePlaces {
      * 路線經過的地點, 沿路線排列.
      *
      * @param parts 各不相連的部分, 與計算 [profile] 時相同.
-     * @param places 地點索引的全部地點. 為 null 時只標示自行加入的地點.
+     * @param places 地點索引的全部地點.
+     * @param hidden 使用者已移除的地點, 不標示.
      */
     fun mark(
         parts: List<List<LatLong>>,
         profile: Profile,
-        places: List<Place>?,
-        added: List<AddedPlace>,
+        places: List<Place>,
         hidden: List<HiddenPlace>,
     ): List<ProfileMark> {
         val route = Route(parts.filter { it.isNotEmpty() }, profile)
-        val passed =
-            places
-                .orEmpty()
-                .filter { place -> route.isNear(place.at) && hidden.none { it.matches(place) } }
-                .flatMap { place -> route.passes(place.at).map { ProfileMark(place.name, it, addedId = null, place = place) } }
-        val own =
-            added.mapNotNull { place ->
-                route.closestTo(place.at, place.distanceM)?.let { ProfileMark(place.name, it, addedId = place.id, place = null) }
-            }
-        return (own + passed).sortedBy { it.sample }
+        return places
+            .filter { place -> route.isNear(place.at) && hidden.none { it.matches(place) } }
+            .flatMap { place -> route.passes(place.at).map { ProfileMark(it, place) } }
+            .sortedBy { it.sample }
     }
 
     private fun HiddenPlace.matches(place: Place): Boolean =
@@ -101,27 +94,6 @@ object ProfilePlaces {
             }
             finishPass()
             return result
-        }
-
-        /** 與 [p] 相距 [PASS_M] 以內的位置之中, 沿線距離最接近 [distanceM] 者的取樣點. */
-        fun closestTo(
-            p: LatLong,
-            distanceM: Double,
-        ): Int? {
-            var closest: Int? = null
-            var closestM = Double.POSITIVE_INFINITY
-            for (part in parts) {
-                val startM = profile.samples[part.samples.first].distanceM
-                for (range in GeoMath.rangesWithin(part.line, p, PASS_M, part.cumulative)) {
-                    val along = (distanceM - startM).coerceIn(range)
-                    val difference = abs(startM + along - distanceM)
-                    if (difference < closestM) {
-                        closestM = difference
-                        closest = sampleAt(part, along)
-                    }
-                }
-            }
-            return closest
         }
 
         /** 只在 [part] 之內尋找, 因為相鄰兩部分的端點有相同的沿線距離. */

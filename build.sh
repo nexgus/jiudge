@@ -5,8 +5,8 @@
 # app/build.gradle.kts), so commit before a release build if you want a clean version label.
 #
 # Usage:
-#   ./build.sh             # assemble a debug APK (default)
-#   ./build.sh --release   # assemble a release APK (-r for short)
+#   ./build.sh             # assemble a release APK (default; same as --release, -r)
+#   ./build.sh --debug     # assemble a debug APK, which starts and draws much slower (-d for short)
 #   ./build.sh --clean     # clean before building (-c for short)
 #   ./build.sh --help      # show this help
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
-variant="debug"
+variant="release"
 clean=false
 
 usage() {
@@ -23,6 +23,7 @@ usage() {
 
 for arg in "$@"; do
     case "$arg" in
+        -d|--debug) variant="debug" ;;
         -r|--release) variant="release" ;;
         -c|--clean) clean=true ;;
         -h|--help) usage; exit 0 ;;

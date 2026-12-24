@@ -85,11 +85,27 @@ class PermissionCoordinatorTest {
 
     @Test
     @Suppress("OPT_IN_USAGE")
+    fun blockedBackgroundOpensTheAppSettingsAfterOneDialog() {
+        val platform = FakePlatform(35)
+        platform.granted += listOf(FINE, COARSE)
+        asked.names += BACKGROUND
+        platform.onAppSettings = { platform.granted += BACKGROUND }
+        val coordinator = coordinator(platform)
+
+        val result = start { coordinator.requestBackgroundLocation() }
+        assertEquals(PermissionDialog.BackgroundLocation, coordinator.dialog.value)
+        coordinator.answer(true)
+
+        assertTrue(result.getCompleted())
+        assertEquals(listOf("appSettings"), platform.calls)
+    }
+
+    @Test
+    @Suppress("OPT_IN_USAGE")
     fun recordingAsksInOrder() {
         val platform = FakePlatform(35)
-        platform.willGrant += listOf(FINE, COARSE, NOTIFICATIONS)
+        platform.willGrant += listOf(FINE, COARSE, NOTIFICATIONS, BACKGROUND)
         platform.onAllFilesSettings = { platform.allFiles = true }
-        platform.onAppSettings = { platform.granted += BACKGROUND }
         val coordinator = coordinator(platform)
 
         val result = start { coordinator.requestForRecording() }
@@ -103,7 +119,7 @@ class PermissionCoordinatorTest {
         assertTrue(result.getCompleted())
         assertNull(coordinator.dialog.value)
         assertEquals(
-            listOf("allFiles", "request:ACCESS_FINE_LOCATION", "request:POST_NOTIFICATIONS", "appSettings"),
+            listOf("allFiles", "request:ACCESS_FINE_LOCATION", "request:POST_NOTIFICATIONS", "request:ACCESS_BACKGROUND_LOCATION"),
             platform.calls,
         )
         assertTrue(missing.isEmpty())

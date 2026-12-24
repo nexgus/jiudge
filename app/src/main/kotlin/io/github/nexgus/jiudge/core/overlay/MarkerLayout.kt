@@ -24,7 +24,6 @@ internal object MarkerSize {
     const val POINT_RADIUS = 4.0
     const val EDITING_POINT_RADIUS = 6.0
     const val MEASURE_POINT_RADIUS = 5.0
-    const val MOVING_POINT_RADIUS = 7.0
     const val IMPORTED_POINT_HALF = 5.0
     const val POINT_RING = 2.0
 
@@ -41,11 +40,11 @@ internal object MarkerSize {
     const val LABEL_PADDING_X = 8.0
     const val LABEL_PADDING_Y = 2.0
 
-    /** 總距離與終點旗的位置圓圈的間隔. 準心在終點時為與準心圓圈的間隔. */
+    /** 總距離與終點旗的位置圓圈的間隔. 編輯與量測中為與準心的間隔. */
     const val TOTAL_GAP = 3.0
 
-    /** 準心落在點上時的圓圈的半徑, 含白邊. */
-    const val CROSSHAIR_RADIUS = 16.5
+    /** 準心的中央到十字末端的距離, 含白邊. 加入一點之後準心即在終點上. */
+    const val CROSSHAIR_REACH = 14.5
 }
 
 /** 疊圖上的文字的大小, 像素. */
@@ -72,7 +71,6 @@ internal class PointMark(
     val y: Double,
     val radiusDp: Double,
     val isSquare: Boolean,
-    val isFilled: Boolean,
 )
 
 /** 里程標記或總距離. */
@@ -236,10 +234,10 @@ internal class MarkerLayout(
             )
         }
 
-        /** 第一點與最後一點以旗幟顯示. 移動中的點由繪製者畫在檢視的中央. */
+        /** 第一點與最後一點以旗幟顯示. */
         private fun pointsOf(path: PaintedPath): List<PointMark> =
             path.points.mapIndexedNotNull { i, point ->
-                if (i == 0 || i == path.points.lastIndex || point.isMoving) return@mapIndexedNotNull null
+                if (i == 0 || i == path.points.lastIndex) return@mapIndexedNotNull null
                 val at = turned(point.at)
                 val isSquare = path.kind == PathStyleKind.EDITING && point.isImported
                 val radius =
@@ -249,7 +247,7 @@ internal class MarkerLayout(
                         path.kind == PathStyleKind.MEASURE -> MarkerSize.MEASURE_POINT_RADIUS
                         else -> MarkerSize.POINT_RADIUS
                     }
-                PointMark(at.x, at.y, radius, isSquare, point.isAtCrosshair)
+                PointMark(at.x, at.y, radius, isSquare)
             }
 
         private fun photoOf(group: PhotoGroup): PhotoSpot {
@@ -281,11 +279,7 @@ internal class MarkerLayout(
         ): DistanceMark {
             val label = String.format(Locale.ROOT, "%.1f km", item.line.totalM / 1000)
             val size = box(0.0, 0.0, label)
-            val isUnderCrosshair =
-                item.path.points
-                    .lastOrNull()
-                    ?.let { it.isAtCrosshair || it.isMoving } == true
-            val radius = if (isUnderCrosshair) MarkerSize.CROSSHAIR_RADIUS else MarkerSize.FLAG_CIRCLE_RADIUS
+            val radius = if (item.path.kind.isBeingPlaced) MarkerSize.CROSSHAIR_REACH else MarkerSize.FLAG_CIRCLE_RADIUS
             val gap = (radius + MarkerSize.TOTAL_GAP) * density
             val beside = gap + size.width / 2
             val above = gap + size.height / 2

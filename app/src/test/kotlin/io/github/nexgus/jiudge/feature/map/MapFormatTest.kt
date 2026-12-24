@@ -5,6 +5,8 @@ import io.github.nexgus.jiudge.core.geo.CoordinateReading
 import io.github.nexgus.jiudge.core.map.MapCamera
 import io.github.nexgus.jiudge.core.map.MapProjection
 import io.github.nexgus.jiudge.core.places.Place
+import io.github.nexgus.jiudge.ui.distanceText
+import io.github.nexgus.jiudge.ui.metersText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -19,23 +21,6 @@ class MapFormatTest {
         assertEquals("999 m", distanceText(999.4))
         assertEquals("1.00 km", distanceText(999.6))
         assertEquals("12.35 km", distanceText(12_346.0))
-    }
-
-    @Test
-    fun directionsCoverFortyFiveDegrees() {
-        assertEquals("北", directionName(0.0))
-        assertEquals("北", directionName(22.4))
-        assertEquals("東北", directionName(22.6))
-        assertEquals("南", directionName(180.0))
-        assertEquals("西北", directionName(337.4))
-        assertEquals("北", directionName(337.6))
-        assertEquals("北", directionName(360.0))
-    }
-
-    @Test
-    fun distanceFromHere() {
-        val east = LatLong(inland.latitude, inland.longitude + 0.01)
-        assertEquals("距離現在位置 1.02 km，在東方", distanceFrom(inland, east))
     }
 
     @Test

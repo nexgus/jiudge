@@ -34,7 +34,6 @@ fun interface SlopeSource {
  *
  * @property x 位置, 單位同 [PathShape.x].
  * @property directionX 行進方向的單位向量.
- * @property distanceM 沿整條路線的實際距離.
  * @property nearby 此處的其他次經過. 第 n 次為第 n 個位元.
  */
 internal class ArrowSpot(
@@ -42,7 +41,6 @@ internal class ArrowSpot(
     val y: Double,
     val directionX: Double,
     val directionY: Double,
-    val distanceM: Double,
     val pass: Int,
     val nearby: Long,
 )
@@ -312,7 +310,6 @@ private class Tracer {
                         y = at[1],
                         directionX = if (reach > 0) (to[0] - from[0]) / reach else 0.0,
                         directionY = if (reach > 0) (to[1] - from[1]) / reach else 0.0,
-                        distanceM = shape.metersAt(part, s),
                         pass = partRuns[run].pass,
                         nearby = if (isRepeated) otherPasses(shape, at[0], at[1], s) else 0L,
                     )

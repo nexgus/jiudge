@@ -16,6 +16,8 @@ import io.github.nexgus.jiudge.core.storage.StorageRule
 import io.github.nexgus.jiudge.core.storage.has
 import io.github.nexgus.jiudge.core.storage.put
 import io.github.nexgus.jiudge.feature.map.OpenedPaths
+import io.github.nexgus.jiudge.feature.map.RecordingStatusRule
+import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,11 +39,14 @@ class FileManagerStateTest {
     @get:Rule
     val dirs = StorageRule()
 
+    @get:Rule
+    internal val status = RecordingStatusRule()
+
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val navigator = ScreenNavigator().apply { reset(Screen.Map) }
     private val settings = AppSettings(FakePreferences())
     private val store = PathStore()
-    private val opened = OpenedPaths(scope, settings, store, { true }, Dispatchers.Unconfined)
+    private val opened = OpenedPaths(scope, store, { true }, Dispatchers.Unconfined)
     private val messages = mutableListOf<String>()
 
     @After
@@ -119,6 +124,17 @@ class FileManagerStateTest {
         state.open(state.row("a"))
         assertEquals(Screen.Map, navigator.current)
         assertEquals(listOf(file), opened.paths.value.map { it.file })
+    }
+
+    @Test
+    fun `the track being continued is already on the map`() {
+        val file = store.saveNew(track(), "a")
+        val state = shown()
+        RecordingStatus.mutableSourceFile.value = file
+        state.open(state.row("a"))
+        assertEquals(Screen.Files, navigator.current)
+        assertTrue(opened.paths.value.isEmpty())
+        assertEquals(listOf(Messages.Files.ALREADY_ON_MAP), messages)
     }
 
     @Test

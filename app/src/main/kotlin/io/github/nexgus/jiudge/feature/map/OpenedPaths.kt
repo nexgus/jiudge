@@ -6,7 +6,6 @@ import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.parts
 import io.github.nexgus.jiudge.core.storage.AppPaths
-import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.SafeWrite
@@ -49,38 +48,50 @@ data class OpenedPath(
     val topPass: Int = 1,
 )
 
-/** 使用者開啟了 [file], 地圖須框住它並顯示路線卡. [hintSlope] 為 true 時另提示可以開啟坡度開關. */
-data class ShownPath(
-    val file: String,
-    val hintSlope: Boolean,
-)
-
 /**
  * 已開啟的路線與其疊放順序 (PES §6.2, PIS §2.8). 只在負責畫面的執行緒上呼叫, 讀寫檔案在 [io] 進行.
  *
  * [restore] 完成之前不寫入清單, 使沒有檔案存取權時不遺失先前的清單.
+ *
+ * @param onLeft 路線被關閉或刪除後呼叫.
  */
 class OpenedPaths(
     private val scope: CoroutineScope,
-    private val settings: AppSettings,
     private val store: PathStore,
     private val hasFileAccess: () -> Boolean,
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val onLeft: (OpenedPath) -> Unit = {},
 ) {
+    /**
+     * 接續錄製的原檔移出之前的內容.
+     *
+     * @property path 移出時尚未開啟者為 null.
+     * @property below 原本在其下的路線, 以 [OpenedPath.id] 表示.
+     */
+    private class TakenOut(
+        val file: String,
+        val path: OpenedPath?,
+        val below: Set<Long>,
+    )
+
     private val _paths = MutableStateFlow<List<OpenedPath>>(emptyList())
-    private val _shown = MutableSharedFlow<ShownPath>(extraBufferCapacity = 8)
+    private val _shown = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     /** 由下層到上層. */
     val paths: StateFlow<List<OpenedPath>> = _paths.asStateFlow()
 
-    /** 使用者開啟的路線, 包括已開啟而再次點選者. */
-    val shown: SharedFlow<ShownPath> = _shown.asSharedFlow()
+    /** 使用者開啟的路線的檔名, 包括已開啟而再次點選者. 地圖須框住它並顯示路線卡. */
+    val shown: SharedFlow<String> = _shown.asSharedFlow()
 
     // 依呼叫的順序讀取與加入.
     private val reading = Mutex()
     private val writing = Mutex()
     private var isRestored = false
     private var lastId = 0L
+    private var taken: TakenOut? = null
+
+    /** 因接續錄製而移出的檔案. */
+    val takenOut: String? get() = taken?.file
 
     /** 恢復上次已開啟的路線. 沒有檔案存取權時不讀取, 取得權限後須再呼叫. 已恢復時沒有作用. */
     suspend fun restore() = reading.withLock { restoreLocked() }
@@ -98,8 +109,8 @@ class OpenedPaths(
                 }
             }
         isRestored = true
-        _paths.value = opened
-        if (opened.size < files.size) persist()
+        _paths.value = opened.filter { it.file != takenOut }
+        if (_paths.value.size < files.size) persist()
     }
 
     /**
@@ -114,14 +125,12 @@ class OpenedPaths(
             val previous = _paths.value.firstOrNull { it.file == file }
             update { it.filterNot { path -> path.file == file } + opened.continuing(previous) }
         }
-        val hint = !settings.hintSlopeShown && !settings.showSlope
-        if (hint) settings.hintSlopeShown = true
-        _shown.tryEmit(ShownPath(file, hint))
+        _shown.tryEmit(file)
     }
 
-    fun close(file: String) = update { it.filterNot { path -> path.file == file } }
+    fun close(file: String) = leave { it.file == file }
 
-    fun closeAll() = update { emptyList() }
+    fun closeAll() = leave { true }
 
     /** [file] 已被刪除. */
     fun deleted(file: String) = close(file)
@@ -135,12 +144,36 @@ class OpenedPaths(
     /** 重新讀取 [file], 供內容改變後使用. */
     suspend fun reload(file: String) = refresh(file, file)
 
+    /** [file] 開始接續錄製, 錄製期間自清單移出 (PIS §2.8). */
+    fun takeOut(file: String) {
+        if (takenOut == file) return
+        val index = _paths.value.indexOfFirst { it.file == file }
+        val below = _paths.value.take(index.coerceAtLeast(0))
+        taken = TakenOut(file, _paths.value.getOrNull(index), below.mapTo(mutableSetOf()) { it.id })
+        update { it.filterNot { path -> path.file == file } }
+    }
+
+    /** 接續錄製沒有儲存, 把 [file] 放回原位置. 移出之前沒有開啟, 或移出後行程重新執行過者, 放在最上層. */
+    suspend fun putBack(file: String) =
+        reading.withLock {
+            restoreLocked()
+            val previous = taken?.takeIf { it.file == file }
+            taken = null
+            val path = previous?.path ?: readOrNull(file) ?: return@withLock
+            update { paths ->
+                val others = paths.filterNot { it.file == file }
+                val index = if (previous?.path == null) others.size else others.indexOfLast { it.id in previous.below } + 1
+                others.take(index) + path + others.drop(index)
+            }
+        }
+
     /** 編輯或錄製的結果已存成 [saved]. 以它取代 [source] 並移到最上層. [source] 為 null 時為新檔. */
     suspend fun replaced(
         source: String?,
         saved: String,
     ) = reading.withLock {
         restoreLocked()
+        if (source != null && source == takenOut) taken = null
         val opened = readOrNull(saved)
         update { it.filterNot { path -> path.file == source || path.file == saved } + listOfNotNull(opened) }
     }
@@ -180,6 +213,12 @@ class OpenedPaths(
             val parts = path.parts()
             OpenedPath(id, file, path, parts, parts.sumOf(GeoMath::length), countPasses(parts))
         }
+    }
+
+    private fun leave(isLeaving: (OpenedPath) -> Boolean) {
+        val leaving = _paths.value.filter(isLeaving)
+        update { it.filterNot(isLeaving) }
+        leaving.forEach(onLeft)
     }
 
     private fun update(change: (List<OpenedPath>) -> List<OpenedPath>) {

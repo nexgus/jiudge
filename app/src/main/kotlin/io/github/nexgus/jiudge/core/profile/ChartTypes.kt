@@ -53,9 +53,8 @@ data class Viewport(
  * 剖面圖的顏色 (UX 第 6 章), 為 ARGB 的色值.
  *
  * @property grid 格線, 外框變體色.
- * @property label 座標軸的文字與自動標示的地點, 表面變體上的文字色.
- * @property cursor 游標與自動標示的地點的名稱, 表面上的文字色.
- * @property place 自行加入的地點與其名稱, 主要色.
+ * @property label 座標軸的文字與地點的標記, 表面變體上的文字色.
+ * @property cursor 游標與地點的名稱, 表面上的文字色.
  * @property halo 標記的外圈與名稱的描邊, 表面色.
  * @property junction 錄製區段的相接處, 外框色.
  * @property dark 曲線是否使用深色畫面的坡度色.
@@ -65,7 +64,6 @@ data class ChartColors(
     val grid: Int,
     val label: Int,
     val cursor: Int,
-    val place: Int,
     val halo: Int,
     val junction: Int,
     val dark: Boolean,

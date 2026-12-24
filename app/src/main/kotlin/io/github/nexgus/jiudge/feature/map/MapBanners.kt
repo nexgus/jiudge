@@ -6,10 +6,21 @@ import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.service.download.JobState
 import io.github.nexgus.jiudge.service.download.mapDataItemName
 import io.github.nexgus.jiudge.service.download.shownPercent
+import io.github.nexgus.jiudge.service.recording.RecAlert
+import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.ui.BannerLevel
 import io.github.nexgus.jiudge.ui.Messages
 
-internal enum class MapBannerKind { LOCATION_ACCESS, PLACE_INDEX, UPDATE_PROGRESS, UPDATE_READY, IDENTIFY_HINT }
+internal enum class MapBannerKind {
+    LOCATION_OFF,
+    NO_FIX,
+    NOTIFICATIONS,
+    LOCATION_ACCESS,
+    PLACE_INDEX,
+    UPDATE_PROGRESS,
+    UPDATE_READY,
+    IDENTIFY_HINT,
+}
 
 /** 地圖上方的一則持續狀態. [percent] 為 null 時沒有進度. */
 internal data class MapBanner(
@@ -19,15 +30,33 @@ internal data class MapBanner(
     val percent: Int? = null,
 )
 
-/** 目前應顯示的 banner, 等級高者在前 (PES §11.2, UX 表 4-4). */
+/**
+ * 目前應顯示的 banner, 等級高者在前 (PES §11.2, UX 表 4-4).
+ *
+ * @param recording 錄製的狀態. 錄製的異常只在錄製中顯示, 通知未授予在錄製期間顯示 (PES §9.5).
+ */
 internal fun mapBanners(
     access: LocationAccess,
     index: PlaceIndexState,
     update: JobState,
     isUpdateReady: Boolean,
     mode: MapMode,
+    recording: RecState = RecState.IDLE,
+    alerts: Set<RecAlert> = emptySet(),
+    hasNotifications: Boolean = true,
 ): List<MapBanner> =
     buildList {
+        if (recording == RecState.RECORDING) {
+            if (RecAlert.LocationOff in alerts) {
+                add(MapBanner(MapBannerKind.LOCATION_OFF, BannerLevel.ERROR, Messages.Recording.LOCATION_OFF))
+            }
+            alerts.filterIsInstance<RecAlert.NoFix>().firstOrNull()?.let {
+                add(MapBanner(MapBannerKind.NO_FIX, BannerLevel.ERROR, Messages.Recording.noFix(it.minutes)))
+            }
+        }
+        if (recording != RecState.IDLE && !hasNotifications) {
+            add(MapBanner(MapBannerKind.NOTIFICATIONS, BannerLevel.WARNING, Messages.Recording.NOTIFICATIONS_OFF))
+        }
         when (access) {
             LocationAccess.DENIED ->
                 add(MapBanner(MapBannerKind.LOCATION_ACCESS, BannerLevel.WARNING, Messages.Permission.NOT_ALLOWED_BANNER))

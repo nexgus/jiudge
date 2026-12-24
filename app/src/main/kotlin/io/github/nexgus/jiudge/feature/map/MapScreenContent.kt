@@ -40,20 +40,24 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.min
 import io.github.nexgus.jiudge.core.storage.MapOrientation
 import io.github.nexgus.jiudge.feature.planning.PlanCrosshairProgress
 import io.github.nexgus.jiudge.feature.planning.PlanInfoBar
+import io.github.nexgus.jiudge.feature.stats.dateTimeText
 import io.github.nexgus.jiudge.feature.transfer.MapMode
+import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.ui.Banner
 import io.github.nexgus.jiudge.ui.BannerAction
 import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.Messages
 import org.mapsforge.core.model.Point
+import java.time.ZoneId
 import kotlin.math.roundToInt
 
 private val KEY_EDGE = 4.dp
-private val KEY_COLUMN_WIDTH = 52.dp
+private val KEY_COLUMN_WIDTH = KEY_COLUMN_DP.dp
 private val BANNER_MAX_WIDTH = 480.dp
 private val LANDSCAPE_CARD_MAX_WIDTH = 400.dp
 private val MIN_CARD_HEIGHT = 120.dp
@@ -70,10 +74,24 @@ private val MIN_BANNERS_WIDTH = 200.dp
 /** banner 佔畫面高度的上限, 超過時在其中捲動. 橫式而沒有卡片時, 改以按鍵列以上的高度為上限. */
 private const val BANNERS_MAX_FRACTION = 0.4f
 
-/** 里程與坡度開關的狀態. */
+/** 字級放大而高度不足時, 為卡片留下的高度. */
+private val ROOM_FOR_CARD = 240.dp
+
+/** 左上角的三個按鍵與其間距. */
+private val LEFT_KEYS_HEIGHT = 176.dp
+
+/** 右下角的按鍵至少可以上下排列兩個. */
+private val MIN_KEYS_HEIGHT = 120.dp
+
+/** 點選整條時有對應的操作. */
+private val CLICKABLE_BANNERS =
+    setOf(MapBannerKind.LOCATION_OFF, MapBannerKind.NOTIFICATIONS, MapBannerKind.LOCATION_ACCESS, MapBannerKind.UPDATE_READY)
+
+/** 里程, 坡度與步道在上開關的狀態. */
 internal data class MapSwitches(
     val isMileageOn: Boolean,
     val isSlopeOn: Boolean,
+    val isTrailsOnTop: Boolean,
 )
 
 /**
@@ -82,8 +100,9 @@ internal data class MapSwitches(
  * @property switches 地圖上沒有路線時為 null.
  * @property routes 已開啟的路線, 由下層到上層.
  * @property plan 不在編輯或量測中時為 null.
- * @property isLocated 現在位置可以作為量測的起點.
  * @property isStarting 正在準備進入編輯或量測.
+ * @property guided 為導引對象的已開啟路線, 以 [OpenedPath.id] 表示.
+ * @property isPhotosOn 照片開關的狀態. 地圖上沒有照片時為 null.
  */
 internal data class MapScreenModel(
     val ui: MapUi,
@@ -95,9 +114,17 @@ internal data class MapScreenModel(
     val routes: List<OpenedPath> = emptyList(),
     val card: CardDetails = CardDetails(),
     val plan: PlanView? = null,
-    val isLocated: Boolean = false,
     val isStarting: Boolean = false,
-)
+    val recordingState: RecState = RecState.IDLE,
+    val guided: Long? = null,
+    val isPhotosOn: Boolean? = null,
+) {
+    /** 錄製期間, 包括已暫停. */
+    val isRecording: Boolean get() = recordingState != RecState.IDLE
+
+    /** 錄製狀態列不顯示的錄製期間, 改為小型標示 (PES §9.5). */
+    val hasRecordingBadge: Boolean get() = isRecording && (ui.isHidden || mode != MapMode.MAP)
+}
 
 /**
  * 地圖與疊在其上的按鍵, banner 與卡片.
@@ -106,6 +133,9 @@ internal data class MapScreenModel(
  *
  * @param rotation 地圖在畫面上順時針轉過的角度.
  * @param markerOnScreen 現在位置標記的位置, 沒有標記時為 null.
+ * @param recording 錄製的內容, 未錄製時為 null. 每寫入一點即改變, 因此只由顯示它的元件讀取.
+ * @param photoSpots 畫面上的照片標記.
+ * @param onPhotoSpot 以無障礙功能點選照片標記.
  * @param onLayout 各部分的位置改變時呼叫.
  * @param map 地圖檢視.
  */
@@ -116,6 +146,9 @@ internal fun MapScreenContent(
     markerOnScreen: () -> Point?,
     actions: MapActions,
     onLayout: (MapLayout) -> Unit,
+    recording: () -> RecordingView? = { null },
+    photoSpots: () -> List<PhotoSpot> = { emptyList() },
+    onPhotoSpot: (PhotoSpot) -> Unit = {},
     map: @Composable () -> Unit,
 ) {
     val ui = model.ui
@@ -128,6 +161,7 @@ internal fun MapScreenContent(
         var infoHeightPx by remember { mutableIntStateOf(0) }
         var leftKeysBottomPx by remember { mutableIntStateOf(0) }
         var rightKeysHeightPx by remember { mutableIntStateOf(0) }
+        var rightKeysWidthPx by remember { mutableIntStateOf(0) }
         var barHeightPx by remember { mutableIntStateOf(0) }
         val shownCard: Any? = ui.card ?: ui.symbol
         // 卡片改變時重新量測, 不沿用前一張卡片的位置. 卡片的組合以相同的 key 重建, 大小相同時才會再次通知位置.
@@ -144,7 +178,11 @@ internal fun MapScreenContent(
                 model.plan != null && isInfoBesideBanners -> aboveCrosshair
                 model.plan != null -> min(besideInfo.coerceAtLeast(MIN_BANNERS_HEIGHT), maxHeight * BANNERS_MAX_FRACTION)
                 isLandscape && shownCard == null -> with(density) { (barTop - statusBottom).toDp() } - KEY_EDGE * 2
-                else -> maxHeight * BANNERS_MAX_FRACTION
+                isLandscape -> maxHeight * BANNERS_MAX_FRACTION
+                // 左上角的按鍵在 banner 之下, 字級放大時仍須看得到.
+                else ->
+                    min(maxHeight * BANNERS_MAX_FRACTION, with(density) { (barTop - statusBottom).toDp() } - LEFT_KEYS_HEIGHT)
+                        .coerceAtLeast(MIN_BANNERS_HEIGHT)
             }
         val infoMaxHeight = if (isLandscape || model.banners.isEmpty()) aboveCrosshair else aboveCrosshair - MIN_BANNERS_HEIGHT
         val bannersBottom =
@@ -153,6 +191,9 @@ internal fun MapScreenContent(
                 if (model.banners.isEmpty()) 0 else bannersBottomPx,
                 if (model.plan == null) 0 else infoBottomPx,
             )
+        // 高度不足時按鍵分為數欄, 因此以量測的寬度留白.
+        val rightKeysWidth =
+            if (hasRightKeys(model.mode, ui)) max(KEY_COLUMN_WIDTH, with(density) { rightKeysWidthPx.toDp() } + KEY_EDGE) else 0.dp
         val layout =
             MapLayout(
                 width = constraints.maxWidth,
@@ -160,6 +201,7 @@ internal fun MapScreenContent(
                 bannersBottom = bannersBottom,
                 barTop = barTop,
                 card = cardBounds.takeIf { shownCard != null },
+                rightKeysWidth = with(density) { rightKeysWidth.roundToPx() },
                 isLandscape = isLandscape,
                 density = density.density,
             )
@@ -170,12 +212,14 @@ internal fun MapScreenContent(
         map()
         if (model.plan?.isComputing == true) PlanCrosshairProgress(Modifier.align(Alignment.Center))
         if (model.mode == MapMode.MAP && !ui.isHidden) LocationMarkerSemantics(markerOnScreen, layout, actions)
+        if (model.isPhotosOn == true) PhotoSemantics(photoSpots, onPhotoSpot)
         TopArea(
             model,
             isLandscape,
             isInfoBesideBanners,
             bannersMaxHeight,
             infoMaxHeight,
+            rightKeysWidth,
             actions,
             onBannersBottom = { bannersBottomPx = it },
             onInfoBottom = { infoBottomPx = it },
@@ -200,6 +244,15 @@ internal fun MapScreenContent(
                 val bounds = it.boundsInRoot()
                 cardBounds = MapLayout.CardBounds(top = bounds.top.roundToInt(), right = bounds.right.roundToInt())
             }
+        // 直式時卡片在右下角的按鍵之下, 因此為卡片留下空間. 橫式時按鍵與卡片, banner 並排, 只避開狀態列.
+        val keysMaxHeight =
+            with(density) {
+                if (isLandscape) {
+                    (barTop - statusBottom).toDp()
+                } else {
+                    (barTop - bannersBottom).toDp() - if (shownCard == null) 0.dp else ROOM_FOR_CARD
+                }.coerceAtLeast(MIN_KEYS_HEIGHT)
+            }
         val rightKeys: @Composable (Modifier) -> Unit = { modifier ->
             if (hasRightKeys(model.mode, ui)) {
                 RightKeys(
@@ -208,8 +261,22 @@ internal fun MapScreenContent(
                     actions,
                     modifier
                         .windowInsetsPadding(mapInsets.only(WindowInsetsSides.Horizontal))
+                        .heightIn(max = keysMaxHeight)
                         .padding(end = KEY_EDGE, bottom = KEY_EDGE)
-                        .onSizeChanged { rightKeysHeightPx = it.height },
+                        .onSizeChanged {
+                            rightKeysHeightPx = it.height
+                            rightKeysWidthPx = it.width
+                        },
+                )
+            }
+        }
+        val badge: @Composable (Modifier) -> Unit = { modifier ->
+            if (model.hasRecordingBadge) {
+                // 按鍵列隱藏時, 標示直接位於畫面的下緣.
+                val sides = if (ui.isHidden) WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom else WindowInsetsSides.Horizontal
+                RecordingBadge(
+                    recording,
+                    modifier.windowInsetsPadding(mapInsets.only(sides)).padding(start = 8.dp, bottom = if (isLandscape) 8.dp else 4.dp),
                 )
             }
         }
@@ -220,26 +287,37 @@ internal fun MapScreenContent(
                     key(shownCard) {
                         CardSheet(
                             model,
+                            recording,
                             actions,
                             cardMaxHeight,
                             Modifier
                                 .align(Alignment.BottomStart)
                                 .windowInsetsPadding(mapInsets.only(WindowInsetsSides.Horizontal))
-                                .padding(start = KEY_COLUMN_WIDTH + KEY_EDGE, end = KEY_COLUMN_WIDTH + KEY_EDGE)
+                                .padding(start = KEY_COLUMN_WIDTH + KEY_EDGE, end = max(KEY_COLUMN_WIDTH, rightKeysWidth) + KEY_EDGE)
                                 .widthIn(max = LANDSCAPE_CARD_MAX_WIDTH)
                                 .fillMaxWidth()
                                 .then(measuredCard),
                         )
                     }
+                    badge(Modifier.align(Alignment.BottomStart))
                     rightKeys(Modifier.align(Alignment.BottomEnd))
                 }
             } else {
-                rightKeys(Modifier.align(Alignment.End))
+                Box(Modifier.fillMaxWidth()) {
+                    badge(Modifier.align(Alignment.BottomStart))
+                    rightKeys(Modifier.align(Alignment.BottomEnd))
+                }
                 key(shownCard) {
-                    CardSheet(model, actions, cardMaxHeight, Modifier.weight(1f, fill = false).fillMaxWidth().then(measuredCard))
+                    CardSheet(
+                        model,
+                        recording,
+                        actions,
+                        cardMaxHeight,
+                        Modifier.weight(1f, fill = false).fillMaxWidth().then(measuredCard),
+                    )
                 }
             }
-            if (!ui.isHidden) MapBar(model, actions, isLandscape, Modifier.onSizeChanged { barHeightPx = it.height })
+            if (!ui.isHidden) MapBar(model, recording, actions, isLandscape, Modifier.onSizeChanged { barHeightPx = it.height })
         }
     }
 }
@@ -267,6 +345,30 @@ private fun LocationMarkerSemantics(
     )
 }
 
+/** 照片標記的無障礙名稱 (UX 表 8-1). 不攔截觸控. */
+@Composable
+private fun PhotoSemantics(
+    spots: () -> List<PhotoSpot>,
+    onSelect: (PhotoSpot) -> Unit,
+) {
+    val half = with(LocalDensity.current) { 24.dp.roundToPx() }
+    for (spot in spots()) {
+        val name = Messages.Accessibility.photoMark(spot.count, dateTimeText(spot.takenAt, ZoneId.systemDefault()))
+        Box(
+            Modifier
+                .absoluteOffset { IntOffset(spot.at.x.roundToInt() - half, spot.at.y.roundToInt() - half) }
+                .size(48.dp)
+                .semantics {
+                    contentDescription = name
+                    onClick {
+                        onSelect(spot)
+                        true
+                    }
+                },
+        )
+    }
+}
+
 @Composable
 private fun TopArea(
     model: MapScreenModel,
@@ -274,6 +376,7 @@ private fun TopArea(
     isInfoBesideBanners: Boolean,
     bannersMaxHeight: Dp,
     infoMaxHeight: Dp,
+    rightKeysWidth: Dp,
     actions: MapActions,
     onBannersBottom: (Int) -> Unit,
     onInfoBottom: (Int) -> Unit,
@@ -315,21 +418,21 @@ private fun TopArea(
         }
     }
     if (isLandscape) {
+        val infoEnd = max(KEY_COLUMN_WIDTH, rightKeysWidth)
         Row(insets) {
-            // 移動一點時沒有按鍵, 仍保留寬度, 使資訊列不左右移動.
-            Box(if (model.plan == null) Modifier else Modifier.width(KEY_COLUMN_WIDTH)) { leftKeys() }
+            leftKeys()
             if (model.plan != null && isInfoBesideBanners) {
                 BoxWithConstraints(Modifier.weight(1f)) {
-                    val infoMaxWidth = maxWidth - KEY_COLUMN_WIDTH - MIN_BANNERS_WIDTH - 16.dp
+                    val infoMaxWidth = maxWidth - infoEnd - MIN_BANNERS_WIDTH - 16.dp
                     Row {
                         banners(Modifier.weight(1f).padding(horizontal = 8.dp).widthIn(max = BANNER_MAX_WIDTH))
-                        info(Modifier.padding(top = 8.dp, end = KEY_COLUMN_WIDTH).widthIn(max = infoMaxWidth))
+                        info(Modifier.padding(top = 8.dp, end = infoEnd).widthIn(max = infoMaxWidth))
                     }
                 }
             } else {
                 Column(Modifier.weight(1f)) {
-                    banners(Modifier.padding(horizontal = 8.dp).widthIn(max = BANNER_MAX_WIDTH))
-                    info(Modifier.align(Alignment.CenterHorizontally).padding(start = 8.dp, top = 8.dp, end = KEY_COLUMN_WIDTH))
+                    banners(Modifier.padding(start = 8.dp, end = 8.dp + rightKeysWidth).widthIn(max = BANNER_MAX_WIDTH))
+                    info(Modifier.align(Alignment.CenterHorizontally).padding(start = 8.dp, top = 8.dp, end = infoEnd))
                 }
             }
         }
@@ -357,7 +460,7 @@ private fun Banners(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         for (banner in banners) {
-            val isClickable = banner.kind == MapBannerKind.LOCATION_ACCESS || banner.kind == MapBannerKind.UPDATE_READY
+            val isClickable = banner.kind in CLICKABLE_BANNERS
             Banner(
                 level = banner.level,
                 text = banner.text,
@@ -378,6 +481,7 @@ private fun Banners(
 @Composable
 private fun CardSheet(
     model: MapScreenModel,
+    recording: () -> RecordingView?,
     actions: MapActions,
     maxHeight: Dp,
     modifier: Modifier,
@@ -385,19 +489,33 @@ private fun CardSheet(
     val symbol = model.ui.symbol
     when (val card = model.ui.card) {
         is MapCard.PlaceCard ->
-            MapSheet(maxHeight, modifier, buttons = { PlaceCardButtons(model, actions) }) { PlaceCardContent(card.picked, model.card) }
+            MapSheet(maxHeight, modifier, buttons = { PlaceCardButtons(actions) }) { PlaceCardContent(card.picked, model.card) }
         is MapCard.CoordinateCard ->
-            MapSheet(maxHeight, modifier, buttons = { CoordinateCardButtons(model, actions) }) {
+            MapSheet(maxHeight, modifier, buttons = { CoordinateCardButtons(actions) }) {
                 CoordinateCardContent(card.at, model.card, actions::copyCoordinate)
             }
         is MapCard.RouteCard ->
             model.routes.firstOrNull { it.id == card.id }?.let { route ->
-                MapSheet(maxHeight, modifier, buttons = { RouteCardButtons(route, canEdit = !model.isStarting, actions) }) {
-                    RouteCardContent(route, model.card.ascentM)
+                MapSheet(
+                    maxHeight,
+                    modifier,
+                    buttons = { RouteCardButtons(route, canEdit = !model.isStarting, model.isRecording, actions) },
+                ) {
+                    RouteCardContent(route, model.card.ascentM, isGuided = route.id == model.guided)
                 }
             }
         MapCard.RouteList ->
             MapSheet(maxHeight, modifier, buttons = { RouteListButtons(actions) }) { RouteListContent(model.routes, actions::openRoute) }
+        MapCard.RecordingPanel ->
+            if (model.isRecording) {
+                MapSheet(
+                    maxHeight,
+                    modifier,
+                    // 內容與下方的錄製狀態列相同, 因此高度不足時以按鍵為先.
+                    isButtonsFirst = true,
+                    buttons = { RecordingPanelButtons(recording, actions) },
+                ) { RecordingPanelContent(recording) }
+            }
         null -> if (symbol != null) MapSheet(maxHeight, modifier, buttons = { SymbolCardButtons(actions) }) { SymbolCardContent(symbol) }
     }
 }

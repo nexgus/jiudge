@@ -32,7 +32,6 @@ class PlanDraftTest {
                 origin = SavedPath.ORIGIN_IMPORT,
                 waypoints = waypointsOf(segments),
                 segments = segments,
-                added = listOf(AddedPlace("0a1b2c3d", "涼亭", ll(1.5, 1.5), 3.0)),
                 hidden = listOf(HiddenPlace("山", "peak", ll(1.6, 1.6))),
                 unknown = listOf("""{"k":"new"}"""),
             )

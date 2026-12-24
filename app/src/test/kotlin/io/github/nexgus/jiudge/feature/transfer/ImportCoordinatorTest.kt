@@ -5,9 +5,7 @@ import io.github.nexgus.jiudge.app.ScreenNavigator
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.plan
-import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.ErrorCode
-import io.github.nexgus.jiudge.core.storage.FakePreferences
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.StorageRule
 import io.github.nexgus.jiudge.core.storage.has
@@ -52,7 +50,7 @@ class ImportCoordinatorTest {
         root: Screen = Screen.Map,
     ) : ImportHost {
         val navigator = ScreenNavigator().apply { reset(root) }
-        val opened = OpenedPaths(scope, AppSettings(FakePreferences()), store, { access }, Dispatchers.Unconfined)
+        val opened = OpenedPaths(scope, store, { access }, Dispatchers.Unconfined)
         val messages = mutableListOf<String>()
         var access = true
         var accessAnswer = CompletableDeferred(true)

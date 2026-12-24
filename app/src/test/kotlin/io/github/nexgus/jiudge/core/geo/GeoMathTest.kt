@@ -19,15 +19,6 @@ class GeoMathTest {
     }
 
     @Test
-    fun `bearing is clockwise from north`() {
-        val origin = LatLong(24.0, 121.0)
-        assertEquals(0.0, GeoMath.bearing(origin, LatLong(24.01, 121.0)), 0.01)
-        assertEquals(90.0, GeoMath.bearing(origin, LatLong(24.0, 121.01)), 0.01)
-        assertEquals(180.0, GeoMath.bearing(origin, LatLong(23.99, 121.0)), 0.01)
-        assertEquals(270.0, GeoMath.bearing(origin, LatLong(24.0, 120.99)), 0.01)
-    }
-
-    @Test
     fun `point along the line is interpolated and clamped`() {
         assertEquals(line.first(), GeoMath.pointAlong(line, cumulative, -5.0))
         assertEquals(line.last(), GeoMath.pointAlong(line, cumulative, 1e9))

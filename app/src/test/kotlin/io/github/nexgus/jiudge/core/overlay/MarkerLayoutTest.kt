@@ -113,11 +113,9 @@ class MarkerLayoutTest {
         assertEquals(beside to 0, offset(hidden))
         assertEquals(emptyList<PhotoSpot>(), hidden.items.single().photos)
 
-        // 準心在終點或移動終點時, 讓出準心圓圈.
-        val ends = listOf(PathPoint(ground(0.0, 0.0)), PathPoint(ground(1500.0, 0.0)))
-        for (end in listOf(ends[1].copy(isAtCrosshair = true), ends[1].copy(isMoving = true))) {
-            val edited = path(0.0 to 0.0, 1500.0 to 0.0, kind = PathStyleKind.EDITING).copy(points = listOf(ends[0], end))
-            assertEquals(48, offset(layoutOf(edited)).first)
+        // 編輯與量測中準心常在終點上, 因此讓出十字.
+        for (kind in listOf(PathStyleKind.EDITING, PathStyleKind.MEASURE)) {
+            assertEquals(46 to 0, offset(layoutOf(path(0.0 to 0.0, 1500.0 to 0.0, kind = kind))))
         }
     }
 
@@ -162,25 +160,24 @@ class MarkerLayoutTest {
     }
 
     @Test
-    fun `points show what can be done with them`() {
+    fun `only points of imported segments being edited are square`() {
         val at = listOf(0.0, 500.0, 1000.0, 1500.0, 2000.0, 2500.0).map { ground(it, 0.0) }
         val points =
             listOf(
                 PathPoint(at[0]),
                 PathPoint(at[1], isImported = true),
-                PathPoint(at[2], isAtCrosshair = true),
-                PathPoint(at[3], isMoving = true),
+                PathPoint(at[2]),
+                PathPoint(at[3]),
                 PathPoint(at[4]),
                 PathPoint(at[5]),
             )
 
         fun marks(kind: PathStyleKind) = layoutOf(PaintedPath(kind, listOf(at), points)).items.single().points
         val editing = marks(PathStyleKind.EDITING)
-        assertEquals(listOf(true, false, false), editing.map { it.isSquare })
-        assertEquals(listOf(false, true, false), editing.map { it.isFilled })
-        assertEquals(listOf(5.0, 6.0, 6.0), editing.map { it.radiusDp })
-        assertEquals(listOf(4.0, 4.0, 4.0), marks(PathStyleKind.PLAN).map { it.radiusDp })
+        assertEquals(listOf(true, false, false, false), editing.map { it.isSquare })
+        assertEquals(listOf(5.0, 6.0, 6.0, 6.0), editing.map { it.radiusDp })
+        assertEquals(List(4) { 4.0 }, marks(PathStyleKind.PLAN).map { it.radiusDp })
         assertTrue(marks(PathStyleKind.PLAN).none { it.isSquare })
-        assertEquals(listOf(5.0, 5.0, 5.0), marks(PathStyleKind.MEASURE).map { it.radiusDp })
+        assertEquals(List(4) { 5.0 }, marks(PathStyleKind.MEASURE).map { it.radiusDp })
     }
 }

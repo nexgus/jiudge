@@ -148,19 +148,6 @@ internal class PathShape private constructor(
         return length[i] + (length[i + 1] - length[i]) * fraction
     }
 
-    /** 畫出的線上 [at] 處沿整條路線的實際距離. [at] 限於部分 [part] 之內. */
-    fun metersAt(
-        part: Int,
-        at: Double,
-    ): Double {
-        val last = starts[part + 1] - 1
-        if (last == starts[part]) return meters[last]
-        val i = firstAfter(part, at).coerceIn(starts[part] + 1, last)
-        val step = length[i] - length[i - 1]
-        val fraction = if (step > 0) ((at - length[i - 1]) / step).coerceIn(0.0, 1.0) else 0.0
-        return meters[i - 1] + (meters[i] - meters[i - 1]) * fraction
-    }
-
     /** 與 [area] 相交的各段. 以塊為單位, 因此略大於 [area]. */
     fun visibleIn(area: Rectangle): VisibleLine {
         val spans = mutableListOf<LineSpan>()

@@ -87,19 +87,19 @@ class ChartLayoutTest {
 
     @Test
     fun `names that find no room are left out by priority`() {
-        // 五個標記擠在 12 px 之內, 名稱依自行加入, 山頭 (高者在前), 其他的順序取得位置.
+        // 五個標記擠在 12 px 之內, 名稱依山頭 (高者在前), 其他的順序取得位置.
         val marks =
             listOf(
                 mark(48, "瀑布瀑布瀑布", kind = PlaceKind.WATERFALL),
                 mark(49, "低山低山低山", elevationM = 900),
                 mark(50, "高山高山高山", elevationM = 3000),
-                mark(51, "營地營地營地", addedId = "a1"),
+                mark(51, "中山中山中山", elevationM = 2000),
                 mark(52, "無高度的山頭", elevationM = null),
             )
         val placed = layout(flat, marks).marks
 
-        assertEquals(listOf("營地營地營地", "高山高山高山", "低山低山低山", "無高度的山頭", "瀑布瀑布瀑布"), placed.map { it.mark.name })
-        assertEquals("營地營地營地", placed.first().name!!.text)
+        assertEquals(listOf("高山高山高山", "中山中山中山", "低山低山低山", "無高度的山頭", "瀑布瀑布瀑布"), placed.map { it.mark.name })
+        assertEquals("高山高山高山", placed.first().name!!.text)
         assertNull(placed.last().name)
         val names = placed.mapNotNull { it.name?.bounds }
         names.forEachIndexed { i, name ->
@@ -138,16 +138,12 @@ class ChartLayoutTest {
 
     @Test
     fun `tap picks the nearest mark within 24 dp of its centre`() {
-        val layout = layout(flat, listOf(mark(50, "甲"), mark(55, "乙"), mark(80, "丙", addedId = "a1")))
-        val (first, second) = layout.marks.filter { it.mark.addedId == null }
+        val layout = layout(flat, listOf(mark(50, "甲"), mark(55, "乙")))
+        val (first, second) = layout.marks
 
         assertEquals("甲", layout.markAt(first.center + Offset(5f, 20f))?.name)
         assertEquals("乙", layout.markAt(second.center - Offset(5f, 20f))?.name)
         assertNull(layout.markAt(first.center - Offset(25f, 0f)))
-        // 圖釘的中心在尖端之上 10 dp.
-        val pin = layout.marks.single { it.mark.addedId != null }
-        assertEquals("丙", layout.markAt(pin.point - Offset(0f, 33f))?.name)
-        assertNull(layout.markAt(pin.point + Offset(0f, 15f)))
     }
 
     @Test
@@ -254,10 +250,9 @@ class ChartLayoutTest {
     private fun mark(
         sample: Int,
         name: String,
-        addedId: String? = null,
         kind: PlaceKind = PlaceKind.SUMMIT,
         elevationM: Int? = 1000,
-    ) = ProfileMark(name, sample, addedId, if (addedId == null) Place(name, kind.code, elevationM, LatLong(24.0, 121.0), null) else null)
+    ) = ProfileMark(sample, Place(name, kind.code, elevationM, LatLong(24.0, 121.0), null))
 
     private companion object {
         val BOX = Size(120f, 60f)

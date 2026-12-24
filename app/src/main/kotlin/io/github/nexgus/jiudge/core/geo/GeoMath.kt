@@ -2,7 +2,6 @@ package io.github.nexgus.jiudge.core.geo
 
 import org.mapsforge.core.model.LatLong
 import org.mapsforge.core.util.LatLongUtils
-import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -24,7 +23,7 @@ data class LineProjection(
 )
 
 /**
- * 距離, 方位與折線的共用計算. 距離一律為 WGS84 橢球上的 Vincenty 距離, 單位 m. 最近點在以
+ * 距離與折線的共用計算. 距離一律為 WGS84 橢球上的 Vincenty 距離, 單位 m. 最近點在以
  * 查詢點緯度建立的局部平面上求得, 適用於台灣範圍內的尺度.
  */
 object GeoMath {
@@ -35,19 +34,6 @@ object GeoMath {
         a: LatLong,
         b: LatLong,
     ): Double = LatLongUtils.vincentyDistance(a, b)
-
-    /** 由 [from] 朝向 [to] 的初始方位, 自正北順時針, 0 (含) 至 360 度; 兩點重合時為 0. */
-    fun bearing(
-        from: LatLong,
-        to: LatLong,
-    ): Double {
-        val phi1 = Math.toRadians(from.latitude)
-        val phi2 = Math.toRadians(to.latitude)
-        val delta = Math.toRadians(to.longitude - from.longitude)
-        val y = sin(delta) * cos(phi2)
-        val x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(delta)
-        return (Math.toDegrees(atan2(y, x)) + 360) % 360
-    }
 
     /** [a] 與 [b] 之間比例 [fraction] 處的點, 經緯度各自線性內插. */
     fun interpolate(

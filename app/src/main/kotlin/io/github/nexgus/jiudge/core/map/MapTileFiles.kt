@@ -8,7 +8,6 @@ import org.mapsforge.map.layer.cache.TileCache
 import org.mapsforge.map.layer.hills.DemFolderFS
 import org.mapsforge.map.layer.hills.HillsRenderConfig
 import org.mapsforge.map.layer.hills.MemoryCachingHgtReaderTileSource
-import org.mapsforge.map.layer.hills.SimpleShadingAlgorithm
 import org.mapsforge.map.model.Model
 import org.mapsforge.map.reader.header.MapFileException
 import org.mapsforge.map.rendertheme.ExternalRenderTheme
@@ -25,15 +24,24 @@ internal class UnreadableMapException(
     cause: Throwable?,
 ) : Exception(cause)
 
-/** 開啟 [InstalledMap] 的檔案並建立地圖檢視的圖層. 失敗時拋出 [UnreadableMapException]. 不可在主執行緒使用. */
+/**
+ * 開啟 [InstalledMap] 的檔案並建立地圖檢視的圖層. 失敗時拋出 [UnreadableMapException]. 不可在主執行緒使用.
+ *
+ * [projection] 為地圖檢視目前的位置, 可能由任何執行緒呼叫.
+ */
 internal class MapTileFiles(
     private val context: Context,
     private val model: Model,
+    private val projection: () -> MapProjection,
 ) {
-    /** [onBasemapUnreadable] 於之後讀取底圖失敗時呼叫, 可能由任何執行緒呼叫多次. */
+    /**
+     * [onBasemapUnreadable] 於之後讀取底圖失敗時呼叫, 可能呼叫多次. [onDrawn] 於畫面內的圖磚第一次全部繪出時呼叫一次.
+     * 兩者皆可能由任何執行緒呼叫.
+     */
     fun openBase(
         installed: InstalledMap,
         onBasemapUnreadable: () -> Unit,
+        onDrawn: () -> Unit,
     ): MapTileLayer {
         val theme = compile(themeFile(installed).let(::externalTheme))
         val basemap = openBasemap(installed, theme, onBasemapUnreadable)
@@ -41,7 +49,7 @@ internal class MapTileFiles(
         // 沒有高程資料時, 地圖仍可顯示, 只是沒有地形陰影.
         val hills =
             installed.dem?.let {
-                val source = MemoryCachingHgtReaderTileSource(DemFolderFS(it), SimpleShadingAlgorithm(), AndroidGraphicFactory.INSTANCE)
+                val source = MemoryCachingHgtReaderTileSource(DemFolderFS(it), ParallelShading(), AndroidGraphicFactory.INSTANCE)
                 HillsRenderConfig(source).indexOnThread()
             }
         return MapTileLayer(
@@ -49,9 +57,11 @@ internal class MapTileFiles(
             theme = theme,
             cache = cache,
             position = model.mapViewPosition,
+            projection = projection,
             isTransparent = false,
             labels = LabelStore(cache.capacityFirstLevel),
             hills = hills,
+            onDrawn = onDrawn,
         )
     }
 
@@ -64,7 +74,7 @@ internal class MapTileFiles(
         onBasemapUnreadable: () -> Unit,
     ): MarkingLayer {
         val theme = compile(markings)
-        return MarkingLayer(openBasemap(installed, theme, onBasemapUnreadable), theme, createCache(), model.mapViewPosition)
+        return MarkingLayer(openBasemap(installed, theme, onBasemapUnreadable), theme, createCache(), model.mapViewPosition, projection)
     }
 
     private fun themeFile(installed: InstalledMap): File = installed.theme ?: throw UnreadableMapException(MapDataManifest.THEME, null)

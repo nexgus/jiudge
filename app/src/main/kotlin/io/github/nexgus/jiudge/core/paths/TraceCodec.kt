@@ -63,10 +63,6 @@ object TraceCodec {
             val takenAt: Long,
         ) : Record
 
-        data class Added(
-            val place: AddedPlace,
-        ) : Record
-
         data class Hidden(
             val place: HiddenPlace,
         ) : Record
@@ -124,7 +120,6 @@ object TraceCodec {
             Record.Section -> json("sec").toString()
             is Record.SectionEnd -> json("end").put("t", record.timeMs).toString()
             is Record.Photo -> json("photo").put("file", record.file).put("t", record.takenAt).toString()
-            is Record.Added -> addedLine(record.place)
             is Record.Hidden -> hiddenLine(record.place)
             is Record.Commit -> json("commit").put("file", record.file).put("rev", record.rev).toString()
             is Record.Unknown -> record.text
@@ -182,7 +177,6 @@ object TraceCodec {
             "sec" -> Record.Section
             "end" -> Record.SectionEnd(json.long("t") ?: return null)
             "photo" -> Record.Photo(json.text("file")?.takeIf(::isPlainName) ?: return null, json.long("t") ?: return null)
-            "place" -> addedOf(json)
             "hide" ->
                 Record.Hidden(
                     HiddenPlace(json.text("name") ?: return null, json.text("kind") ?: return null, json.at() ?: return null),
@@ -225,24 +219,6 @@ object TraceCodec {
         if (point.network) json.put("src", NETWORK)
         return json.toString()
     }
-
-    private fun addedOf(json: JSONObject): Record? =
-        Record.Added(
-            AddedPlace(
-                id = json.text("id") ?: return null,
-                name = json.text("name") ?: return null,
-                at = json.at() ?: return null,
-                distanceM = json.opt("d").finite() ?: return null,
-            ),
-        )
-
-    private fun addedLine(place: AddedPlace): String =
-        json("place")
-            .put("id", place.id)
-            .put("name", place.name)
-            .putAt(place.at)
-            .put("d", place.distanceM)
-            .toString()
 
     private fun hiddenLine(place: HiddenPlace): String =
         json("hide")

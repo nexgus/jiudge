@@ -35,6 +35,7 @@ import io.github.nexgus.jiudge.core.map.SymbolIcon
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.metersText
 import io.github.nexgus.jiudge.ui.monospace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -47,12 +48,10 @@ import java.io.File
  * @property elevationM 座標卡的海拔.
  * @property settlement 座標結果的地點卡中, 鄰近的行政區.
  * @property ascentM 路線卡的累計爬升.
- * @property distance 地點卡中與現在位置的距離與方位, 尚未取得定位時為 null.
  */
 internal data class CardDetails(
     val elevationM: Float? = null,
     val settlement: String? = null,
-    val distance: String? = null,
     val ascentM: Double? = null,
 )
 
@@ -75,17 +74,10 @@ internal fun ColumnScope.PlaceCardContent(
             details.settlement?.let { Text(it, style = Jiudge.textStyles.secondary, color = variant) }
         }
     }
-    details.distance?.let {
-        Text(it, Modifier.padding(top = 8.dp), style = Jiudge.textStyles.body, color = MaterialTheme.colorScheme.onSurface)
-    }
 }
 
 @Composable
-internal fun PlaceCardButtons(
-    model: MapScreenModel,
-    actions: MapActions,
-) {
-    MeasureToButton(model, actions)
+internal fun PlaceCardButtons(actions: MapActions) {
     CardButton(JiudgeIcons.SEARCH, Messages.Cards.BACK_TO_RESULTS, onClick = actions::backToResults)
     CardButton(JiudgeIcons.CLOSE, Messages.Cards.CLOSE, onClick = actions::closeCard)
 }
@@ -103,19 +95,9 @@ internal fun ColumnScope.CoordinateCardContent(
 }
 
 @Composable
-internal fun CoordinateCardButtons(
-    model: MapScreenModel,
-    actions: MapActions,
-) {
-    MeasureToButton(model, actions)
+internal fun CoordinateCardButtons(actions: MapActions) {
     CardButton(JiudgeIcons.CLOSE, Messages.Cards.CLOSE, onClick = actions::closeCard)
 }
-
-@Composable
-private fun MeasureToButton(
-    model: MapScreenModel,
-    actions: MapActions,
-) = CardButton(JiudgeIcons.STRAIGHTEN, Messages.Cards.MEASURE_TO, model.isLocated && !model.isStarting, onClick = actions::measureToCard)
 
 /** 符號卡 (PES §4.6). */
 @Composable

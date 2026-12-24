@@ -69,8 +69,9 @@ class TraceCodecTest {
                 .at.latitude,
             1e-9,
         )
-        assertEquals(listOf(AddedPlace("0a1b2c3d", "涼亭", ll(24.05, 121.0), 12.5)), path.added)
         assertEquals(listOf(HiddenPlace("大屯山", "peak", ll(24.06, 121.0))), path.hidden)
+        // 較早的版本寫入的自行加入的地點不再使用, 而照原樣保留.
+        assertEquals(listOf("""{"k":"place","id":"0a1b2c3d","name":"涼亭","lat":24.05,"lon":121.0,"d":12.5}"""), path.unknown)
     }
 
     @Test
@@ -158,7 +159,7 @@ class TraceCodecTest {
                 """{"k":"wpt","i":0,"lat":95.0,"lon":121.0}""",
                 """{"k":"photo","file":"../a.jpg","t":1}""",
                 """{"k":"photo","file":".a.jpg","t":1}""",
-                """{"k":"place","id":"x","name":"n","lat":24.0,"lon":121.0}""",
+                """{"k":"hide","name":"n","lat":24.0,"lon":121.0}""",
                 """{"k":"hide","name":"n","kind":"peak","lat":-91.0,"lon":121.0}""",
             )
         assertEquals(emptyList<TraceCodec.Record>(), parse(header, *damaged.toTypedArray())!!.records)

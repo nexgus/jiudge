@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,9 +29,11 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import io.github.nexgus.jiudge.feature.planning.PlanKey
+import io.github.nexgus.jiudge.feature.planning.PlanMode
 import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.ui.IconSize
 import io.github.nexgus.jiudge.ui.Jiudge
@@ -38,38 +41,38 @@ import io.github.nexgus.jiudge.ui.JiudgeIcon
 import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.Messages
 
-/** 按鍵列的一個項目. [spoken] 為與畫面上的文字不同的朗讀文字. */
+/** 按鍵列的一個項目. */
 private class BarItem(
     val icon: JiudgeIcons,
     val label: String,
     val isEnabled: Boolean = true,
     val isBusy: Boolean = false,
     val isRecord: Boolean = false,
-    val spoken: String? = null,
     val onClick: () -> Unit,
 )
 
 private val MIN_KEY_WIDTH = 48.dp
 
+/** 錄製狀態列為按鍵寬度的倍數. */
+private const val STATUS_WEIGHT = 3.5f
+private const val COMPACT_STATUS_WEIGHT = 4f
+
 /** 相鄰兩個按鍵的文字之間至少留下的空隙. */
 private val LABEL_GAP = 8.dp
 
-private val MAP_LABELS = with(Messages.Bar) { listOf(listOf(RECORD, PLAN, MEASURE, FILES, ROUTES)) }
-private val SYMBOL_LABELS = with(Messages.Bar) { listOf(listOf(QUERY, CANCEL)) }
-private val MOVING_KEYS = listOf(PlanKey.CONFIRM_MOVE, PlanKey.CANCEL_MOVE)
-private val CROSSHAIR_KEYS = listOf(listOf(PlanKey.ADD), listOf(PlanKey.MOVE_POINT, PlanKey.REMOVE_POINT), listOf(PlanKey.INSERT_POINT))
-private val EDITING_LABELS = planLabels(PlanKey.REMOVE_LAST, PlanKey.STATS, PlanKey.SAVE, PlanKey.CANCEL)
-private val MEASURE_LABELS = planLabels(PlanKey.REMOVE_LAST, PlanKey.END_MEASURE)
+private val MAP_LABELS = with(Messages.Bar) { listOf(RECORD, PLAN, MEASURE, FILES, ROUTES) }
+private val RECORDING_LABELS = with(Messages.Bar) { listOf(PLAN, MEASURE, FILES, ROUTES) }
+private val SYMBOL_LABELS = with(Messages.Bar) { listOf(QUERY, CANCEL) }
 
-private fun planLabels(vararg others: PlanKey) =
-    (CROSSHAIR_KEYS.map { it + others } + listOf(MOVING_KEYS)).map { keys -> keys.map(PlanKey::label) }
-
-/** 按鍵列在 [mode] 中可能出現的各組文字. 列高依全部的組合決定, 使切換時高度不變. */
-private fun barLabels(mode: MapMode): List<List<String>> =
+/** 按鍵列在 [mode] 中的全部文字. 地圖狀態的 "路線" 不一定顯示, 列高仍依全部的文字決定, 使它出現時高度不變. */
+private fun barLabels(
+    mode: MapMode,
+    isRecording: Boolean,
+): List<String> =
     when (mode) {
-        MapMode.MAP -> MAP_LABELS
-        MapMode.EDITING -> EDITING_LABELS
-        MapMode.MEASURE -> MEASURE_LABELS
+        MapMode.MAP -> if (isRecording) RECORDING_LABELS else MAP_LABELS
+        MapMode.EDITING -> PlanMode.EDITING.keys.map(PlanKey::label)
+        MapMode.MEASURE -> PlanMode.MEASURE.keys.map(PlanKey::label)
         MapMode.SYMBOL -> SYMBOL_LABELS
     }
 
@@ -84,35 +87,35 @@ internal fun inTwoLines(
         (1 until label.length).map { listOf(label.take(it), label.drop(it)) }.minBy { it.maxOf(widthOf) }
     }
 
-/** 各組按鍵平均分配 [width] 時所需的列數. [needed] 為各組中每個按鍵所需的寬度. */
+/** 按鍵平均分配 [width] 時所需的列數. [needed] 為每個按鍵所需的寬度. */
 internal fun barRows(
     width: Float,
-    needed: List<List<Float>>,
-): Int = if (needed.all { keys -> width / keys.size >= keys.max() }) 1 else 2
+    needed: List<Float>,
+): Int = if (width / needed.size >= needed.max()) 1 else 2
 
-/** 把 [items] 分為 [rows] 列. 不能均分時第二列較多, 使編輯中固定的按鍵不隨準心換列. 只有兩個時不分列. */
+/** 把 [items] 分為 [rows] 列. 不能均分時第二列較多. 只有兩個時不分列. */
 internal fun <T> inRows(
     items: List<T>,
     rows: Int,
 ): List<List<T>> = if (rows == 1 || items.size <= 2) listOf(items) else listOf(items.take(items.size / 2), items.drop(items.size / 2))
 
 /**
- * 按鍵列的排列. 由 [labels] 的全部組合決定, 使同一個狀態中切換按鍵時高度不變.
+ * 按鍵列的排列. 由 [labels] 決定.
  *
  * @param width 可用的寬度, 像素.
  * @param widthOf 一行文字的寬度, 像素.
  */
 private class BarLayout(
-    labels: List<List<String>>,
+    labels: List<String>,
     private val width: Float,
     private val gap: Float,
     minKeyWidth: Float,
     private val widthOf: (String) -> Float,
 ) {
-    val rows: Int = barRows(width, labels.map { set -> set.map { maxOf(minKeyWidth, inTwoLines(it, widthOf).maxOf(widthOf) + gap) } })
+    val rows: Int = barRows(width, labels.map { maxOf(minKeyWidth, inTwoLines(it, widthOf).maxOf(widthOf) + gap) })
 
     /** 每個按鍵的文字保留的行數. */
-    val lines: Int = if (labels.all { set -> inRows(set, rows).all { row -> row.all { fits(it, row.size) } } }) 1 else 2
+    val lines: Int = if (inRows(labels, rows).all { row -> row.all { fits(it, row.size) } }) 1 else 2
 
     /** 一列有 [columns] 個按鍵時 [label] 的文字, 放不下時分為兩行. */
     fun textOf(
@@ -129,11 +132,14 @@ private class BarLayout(
 /**
  * 下方的按鍵列 (PES 表 11-3). 一列放不下時分為兩列, 使字級放大時文字仍完整.
  *
+ * 地圖狀態的錄製期間, "錄製" 改為錄製狀態列. 與按鍵並排而按鍵放不下時, 錄製狀態列自成一列.
+ *
  * @param isCompact 橫式較矮的排列.
  */
 @Composable
 internal fun MapBar(
     model: MapScreenModel,
+    recording: () -> RecordingView?,
     actions: MapActions,
     isCompact: Boolean,
     modifier: Modifier = Modifier,
@@ -147,15 +153,22 @@ internal fun MapBar(
                 .windowInsetsPadding(mapInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(horizontal = 8.dp),
         ) {
-            val layout =
-                remember(model.mode, maxWidth, style, density, measurer) {
-                    with(density) {
-                        BarLayout(barLabels(model.mode), maxWidth.toPx(), LABEL_GAP.toPx(), MIN_KEY_WIDTH.toPx()) {
-                            val size = measurer.measure(it, style, softWrap = false).size
-                            size.width.toFloat()
-                        }
+            val items = barItems(model, actions)
+            val hasStatus = model.mode == MapMode.MAP && model.isRecording
+            val statusWeight = if (isCompact) COMPACT_STATUS_WEIGHT else STATUS_WEIGHT
+            val besideStatus = maxWidth * (items.size / (items.size + statusWeight))
+            val layoutIn: (Dp) -> BarLayout = { width ->
+                with(density) {
+                    BarLayout(barLabels(model.mode, hasStatus), width.toPx(), LABEL_GAP.toPx(), MIN_KEY_WIDTH.toPx()) {
+                        val size = measurer.measure(it, style, softWrap = false).size
+                        size.width.toFloat()
                     }
                 }
+            }
+            val isStatusBeside =
+                remember(hasStatus, besideStatus, style, density, measurer) { hasStatus && layoutIn(besideStatus).rows == 1 }
+            val keysWidth = if (isStatusBeside) besideStatus else maxWidth
+            val layout = remember(model.mode, hasStatus, keysWidth, style, density, measurer) { layoutIn(keysWidth) }
             val keyHeight =
                 remember(layout, isCompact) {
                     val sample = List(layout.lines) { "字" }.joinToString("\n")
@@ -170,11 +183,15 @@ internal fun MapBar(
                     max(if (isCompact) 48.dp else 64.dp, IconSize.STANDARD.dp + keySpacing(isCompact) + textHeight + padding * 2)
                 }
             Column(
-                Modifier.height(max(if (isCompact) 56.dp else 80.dp, keyHeight * layout.rows)),
+                // 錄製狀態列的行數隨內容改變, 因此只限制最小的高度.
+                Modifier.heightIn(min = max(if (isCompact) 56.dp else 80.dp, keyHeight * layout.rows)),
                 verticalArrangement = Arrangement.Center,
             ) {
-                for (row in inRows(barItems(model, actions), layout.rows)) {
-                    Row {
+                val status: @Composable (Modifier) -> Unit = { RecordingStatusBar(recording, actions::onRecordingBar, it) }
+                if (hasStatus && !isStatusBeside) status(Modifier.fillMaxWidth().padding(top = 8.dp))
+                for (row in inRows(items, layout.rows)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isStatusBeside) status(Modifier.weight(statusWeight).padding(vertical = 4.dp))
                         for (item in row) {
                             BarKey(
                                 item,
@@ -202,8 +219,8 @@ private fun barItems(
         MapMode.MAP -> {
             val canStart = !model.isStarting
             listOfNotNull(
-                // 錄製尚未實作, 因此停用.
-                BarItem(JiudgeIcons.FIBER_MANUAL_RECORD, Messages.Bar.RECORD, isEnabled = false, isRecord = true) {},
+                BarItem(JiudgeIcons.FIBER_MANUAL_RECORD, Messages.Bar.RECORD, isRecord = true, onClick = actions::startRecording)
+                    .takeUnless { model.isRecording },
                 BarItem(JiudgeIcons.EDIT_ROAD, Messages.Bar.PLAN, canStart, onClick = actions::startPlan),
                 BarItem(JiudgeIcons.STRAIGHTEN, Messages.Bar.MEASURE, canStart, onClick = actions::startMeasure),
                 BarItem(JiudgeIcons.FOLDER, Messages.Bar.FILES, onClick = actions::openFiles),
@@ -222,12 +239,6 @@ private fun barItems(
                     item.key.label,
                     item.isEnabled,
                     item.isBusy,
-                    spoken =
-                        when (item.key) {
-                            PlanKey.ADD -> Messages.Accessibility.ADD_POINT
-                            PlanKey.REMOVE_LAST -> Messages.Accessibility.REMOVE_LAST_POINT
-                            else -> null
-                        },
                 ) { actions.onPlanKey(item.key) }
             }
     }
@@ -266,7 +277,7 @@ private fun BarKey(
                     tint = (if (item.isRecord) Jiudge.extendedColors.record else content).copy(alpha = alpha),
                 )
             }
-            val spoken = Modifier.clearAndSetSemantics { contentDescription = item.spoken ?: item.label }
+            val spoken = Modifier.clearAndSetSemantics { contentDescription = item.label }
             Text(text, spoken, style = Jiudge.textStyles.label, textAlign = TextAlign.Center, minLines = lines, maxLines = lines)
         }
     }

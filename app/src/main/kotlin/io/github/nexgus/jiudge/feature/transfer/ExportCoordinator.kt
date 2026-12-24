@@ -10,7 +10,9 @@ import io.github.nexgus.jiudge.core.storage.JiudgeDirs
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.MediaScan
 import io.github.nexgus.jiudge.core.storage.SafeWrite
+import io.github.nexgus.jiudge.core.storage.openFolder
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.SnackbarAction
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +31,13 @@ interface ExportHost {
     /** 開啟 Android 的分享選單, 見 [shareGpxFile]. */
     fun shareGpx(file: File)
 
-    fun showMessage(text: String)
+    /** 以手機的檔案管理程式開啟 [dir], 見 [openFolder]. 無法開啟時為 false. */
+    fun openFolder(dir: File): Boolean
+
+    fun showMessage(
+        text: String,
+        action: SnackbarAction? = null,
+    )
 }
 
 /**
@@ -55,8 +63,14 @@ class ExportCoordinator(
     /** 把路線檔案 [file] 存成匯出子資料夾中的 GPX 檔. */
     fun exportGpx(file: String) =
         start {
-            val saved = withContext(io) { writeGpx(file, JiudgeDirs.exports()).also(MediaScan::notify) }
-            host.showMessage(Messages.Export.saved(JiudgeDirs.displayPath(saved)))
+            val dir = JiudgeDirs.exports()
+            val saved = withContext(io) { writeGpx(file, dir).also(MediaScan::notify) }
+            val location = JiudgeDirs.displayPath(saved)
+            val open =
+                SnackbarAction(Messages.Export.OPEN_LOCATION) {
+                    if (!host.openFolder(dir)) host.showMessage(Messages.Export.cannotOpen(location))
+                }
+            host.showMessage(Messages.Export.saved(location), open)
         }
 
     /** 把路線檔案 [file] 寫成專屬空間中的 GPX 檔, 並開啟分享選單. */

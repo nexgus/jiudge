@@ -19,10 +19,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.core.overlay.OverlayColors
-import io.github.nexgus.jiudge.feature.map.distanceText
-import io.github.nexgus.jiudge.feature.map.metersText
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.distanceText
+import io.github.nexgus.jiudge.ui.metersText
 
 /** 編輯與量測中的資訊列 (UX 表 4-1). 寬度不足時分為數行, 高度不足時捲動. */
 @OptIn(ExperimentalLayoutApi::class)

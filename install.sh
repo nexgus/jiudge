@@ -4,23 +4,28 @@
 # straight away; with several it lists them numbered from 1 and asks which to use. Build first with
 # ./build.sh (this script does not build).
 #
+# A release APK is compiled to machine code on the device right after installing. Android otherwise
+# interprets the code until it has learned what to compile, which delays the map at every start. It
+# never compiles a debug APK.
+#
 # Usage:
-#   ./install.sh             # install the debug APK (default)
-#   ./install.sh --release   # install the release APK (-r for short)
+#   ./install.sh             # install the release APK (default; same as --release, -r)
+#   ./install.sh --debug     # install the debug APK (-d for short)
 #   ./install.sh --help      # show this help
 #
 set -euo pipefail
 
 cd "$(dirname "$0")"
 
-variant="debug"
+variant="release"
 
 usage() {
-    sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 for arg in "$@"; do
     case "$arg" in
+        -d|--debug) variant="debug" ;;
         -r|--release) variant="release" ;;
         -h|--help) usage; exit 0 ;;
         *)
@@ -34,7 +39,7 @@ done
 apk="app/build/outputs/apk/$variant/app-$variant.apk"
 if [ ! -f "$apk" ]; then
     echo "No $variant APK found at: $apk" >&2
-    echo "Build it first with: ./build.sh$([ "$variant" = release ] && echo ' --release')" >&2
+    echo "Build it first with: ./build.sh$([ "$variant" = debug ] && echo ' --debug')" >&2
     exit 1
 fi
 
@@ -73,4 +78,8 @@ fi
 
 echo "Installing $variant APK to $target ..."
 adb -s "$target" install -r "$apk"
+if [ "$variant" = release ]; then
+    echo "Compiling on the device ..."
+    adb -s "$target" shell cmd package compile -m speed -f io.github.nexgus.jiudge
+fi
 echo "Done."

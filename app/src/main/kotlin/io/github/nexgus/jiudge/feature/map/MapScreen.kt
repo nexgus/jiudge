@@ -24,15 +24,16 @@ import io.github.nexgus.jiudge.core.map.UnreadableListener
 import io.github.nexgus.jiudge.core.places.PlaceIndexState
 import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.feature.planning.PlanKey
+import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import io.github.nexgus.jiudge.ui.FailureDialog
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.flow.StateFlow
-import org.mapsforge.core.model.LatLong
 
 /**
  * 地圖畫面 (PES §11.4). 返回鍵由呼叫端以 [MapScreenState.back] 處理.
  *
  * @param onScreenOrientation 使用者變更畫面方向的設定後呼叫.
+ * @param onKeepScreenOn 使用者變更 "錄製時螢幕保持開啟" 的設定後呼叫.
  */
 @Composable
 internal fun MapScreen(
@@ -44,6 +45,7 @@ internal fun MapScreen(
     placeIndex: StateFlow<PlaceIndexState>,
     settings: AppSettings,
     onScreenOrientation: () -> Unit,
+    onKeepScreenOn: () -> Unit,
     onOpenPreflight: () -> Unit,
 ) {
     val ui by state.ui.collectAsState()
@@ -54,9 +56,10 @@ internal fun MapScreen(
     val hasPaths by state.hasPaths.collectAsState()
     val showMileage by state.showMileage.collectAsState()
     val showSlope by state.showSlope.collectAsState()
+    val showTrailsOnTop by state.showTrailsOnTop.collectAsState()
     val ascent by state.ascent.collectAsState()
-    val isLocated by state.isLocated.collectAsState()
-    val access = permissions.collectAsState().value.location
+    val permission by permissions.collectAsState()
+    val access = permission.location
     val index by placeIndex.collectAsState()
     val updateJob by update.update.collectAsState()
     val isUpdateReady by update.isReady.collectAsState()
@@ -66,10 +69,20 @@ internal fun MapScreen(
     val fix by device.fix.collectAsState()
     val isServiceEnabled by device.serviceEnabled.collectAsState()
 
+    val showPhotos by state.showPhotos.collectAsState()
+    val hasPhotos by state.hasPhotos.collectAsState()
+    val photoSpots = state.photoSpots.collectAsState()
+    val guided by state.guided.collectAsState()
+    val recordingState by RecordingStatus.state.collectAsState()
+    val alerts by RecordingStatus.alerts.collectAsState()
+    // 每寫入一點即改變, 因此只由顯示它的元件讀取.
+    val recording = remember { recordingViews() }.collectAsState(currentRecordingView())
+
     val actions = remember(state, update, onOpenPreflight) { ScreenActions(state, update, onOpenPreflight) }
     val banners =
-        remember(access, index, updateJob, isUpdateReady, mode) { mapBanners(access, index, updateJob, isUpdateReady, mode) }
-    val here = fix?.at
+        remember(access, index, updateJob, isUpdateReady, mode, recordingState, alerts, permission.notifications) {
+            mapBanners(access, index, updateJob, isUpdateReady, mode, recordingState, alerts, permission.notifications)
+        }
     MapScreenContent(
         model =
             MapScreenModel(
@@ -83,22 +96,27 @@ internal fun MapScreen(
                         fix == null -> LocationKeyIcon.SEARCHING
                         else -> LocationKeyIcon.READY
                     },
-                switches = if (hasPaths) MapSwitches(isMileageOn = showMileage, isSlopeOn = showSlope) else null,
+                switches = if (hasPaths) MapSwitches(showMileage, showSlope, showTrailsOnTop) else null,
                 routes = routes,
-                card = cardDetails(state, ui.card, here).copy(ascentM = ascent),
+                card = cardDetails(state, ui.card).copy(ascentM = ascent),
                 plan = plan,
-                isLocated = isLocated,
                 isStarting = isStarting,
+                recordingState = recordingState,
+                guided = guided,
+                isPhotosOn = showPhotos.takeIf { hasPhotos },
             ),
+        recording = { recording.value },
         rotation = { rotation.value },
         markerOnScreen = { marker.value },
+        photoSpots = { photoSpots.value },
+        onPhotoSpot = { state.onTap(it.at.x.toFloat(), it.at.y.toFloat()) },
         actions = actions,
         onLayout = state::onLayout,
     ) { MapView(state) }
 
     when {
         ui.dialog == MapDialog.LOCATION_INFO -> LocationInfo(state, device, onClose = state::closeDialog)
-        ui.dialog == MapDialog.SETTINGS -> Settings(settings, onScreenOrientation, onClose = state::closeDialog)
+        ui.dialog == MapDialog.SETTINGS -> Settings(settings, onScreenOrientation, onKeepScreenOn, onClose = state::closeDialog)
         ui.dialog == MapDialog.ABOUT -> {
             val label by update.label.collectAsState()
             AboutDialog(APP_VERSION, label, onClose = state::closeDialog)
@@ -152,6 +170,7 @@ private fun MapView(state: MapScreenState) {
         factory = { context ->
             RudyMapView(context).apply {
                 unreadableListener = UnreadableListener { state.onUnreadable() }
+                drawnListener = state::onDrawn
                 cameraListener =
                     object : CameraListener {
                         override fun onCameraChanged(
@@ -189,7 +208,6 @@ private fun MapView(state: MapScreenState) {
 private fun cardDetails(
     state: MapScreenState,
     card: MapCard?,
-    here: LatLong?,
 ): CardDetails =
     key(card) {
         val elevation by produceState<Float?>(null) {
@@ -199,7 +217,7 @@ private fun cardDetails(
         val settlement by produceState<String?>(null) {
             if (picked is PickedPlace.Typed) value = state.settlementAt(picked.at)
         }
-        CardDetails(elevation, settlement, if (picked != null && here != null) distanceFrom(here, picked.at) else null)
+        CardDetails(elevation, settlement)
     }
 
 @Composable
@@ -225,6 +243,7 @@ private fun LocationInfo(
 private fun Settings(
     settings: AppSettings,
     onScreenOrientation: () -> Unit,
+    onKeepScreenOn: () -> Unit,
     onClose: () -> Unit,
 ) {
     var orientation by remember { mutableStateOf(settings.screenOrientation) }
@@ -240,6 +259,7 @@ private fun Settings(
         onKeepScreenOn = {
             keepScreenOn = it
             settings.keepScreenOn = it
+            onKeepScreenOn()
         },
         onClose = onClose,
     )
@@ -274,13 +294,31 @@ private class ScreenActions(
 
     override fun openSearch() = state.openSearch()
 
+    override fun onPhotosKey() = state.onPhotosKey()
+
     override fun onMileageKey() = state.onMileageKey()
 
     override fun onSlopeKey() = state.onSlopeKey()
 
+    override fun onTrailsKey() = state.onTrailsKey()
+
     override fun onDirectionKey() = state.onDirectionKey()
 
     override fun onLocationKey() = state.onLocationKey()
+
+    override fun startRecording() = state.recording.startNew()
+
+    override fun onRecordingBar() = state.onRecordingBar()
+
+    override fun pauseRecording() = state.recording.pause()
+
+    override fun resumeRecording() = state.recording.resume()
+
+    override fun endRecording() = state.recording.askEnd()
+
+    override fun openGuidance() = state.recording.openGuidance()
+
+    override fun openRecordingStats() = state.openRecordingStats()
 
     override fun startPlan() {
         state.startPlan()
@@ -306,13 +344,15 @@ private class ScreenActions(
 
     override fun backToResults() = state.backToResults()
 
-    override fun measureToCard() = state.measureToCard()
-
     override fun openRouteStats() = state.openRouteStats()
 
     override fun nextPass() = state.nextPass()
 
     override fun editRoute() = state.editRoute()
+
+    override fun continueRoute() = state.continueRoute()
+
+    override fun guideRoute() = state.guideRoute()
 
     override fun closeRoute() = state.closeRoute()
 
@@ -324,6 +364,8 @@ private class ScreenActions(
 
     override fun onBanner(kind: MapBannerKind) {
         when (kind) {
+            MapBannerKind.LOCATION_OFF -> state.openLocationSettings()
+            MapBannerKind.NOTIFICATIONS -> state.openNotificationSettings()
             MapBannerKind.LOCATION_ACCESS -> state.requestLocation()
             MapBannerKind.UPDATE_READY -> update.apply()
             else -> Unit

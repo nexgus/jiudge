@@ -5,7 +5,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import io.github.nexgus.jiudge.core.elevation.Elevation
 import io.github.nexgus.jiudge.core.elevation.TraceStats
 import io.github.nexgus.jiudge.core.elevation.TraceStatsCalculator
-import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import io.github.nexgus.jiudge.core.places.Place
 import io.github.nexgus.jiudge.core.places.PlaceKind
 import io.github.nexgus.jiudge.core.places.ProfileMark
@@ -38,25 +37,16 @@ private fun stats(
 private fun mark(
     name: String,
     sample: Int,
-    kind: PlaceKind? = PlaceKind.SUMMIT,
-): ProfileMark {
-    val place = kind?.let { Place(name, it.code, null, LatLong(25.17, 121.52), null) }
-    return ProfileMark(name, sample, addedId = if (kind == null) "0a1b2c3d" else null, place = place)
-}
+    kind: PlaceKind = PlaceKind.SUMMIT,
+) = ProfileMark(sample, Place(name, kind.code, null, LatLong(25.17, 121.52), null))
 
 private val MARKS =
     listOf(
         mark("冷水坑登山口", 0, PlaceKind.TRAILHEAD),
-        mark(LONG_NAME, 70, kind = null),
+        mark(LONG_NAME, 70, PlaceKind.VIEWPOINT),
         mark("七星山東峰", 112),
         mark("七星山", 124),
         mark("苗圃登山口", 230, PlaceKind.TRAILHEAD),
-    )
-
-private val HIDDEN =
-    listOf(
-        HiddenPlace("夢幻湖觀景平台", PlaceKind.VIEWPOINT.code, LatLong(25.17, 121.52)),
-        HiddenPlace("小油坑遊憩區旁的舊登山口", PlaceKind.TRAILHEAD.code, LatLong(25.18, 121.52)),
     )
 
 private fun shown(
@@ -64,16 +54,13 @@ private fun shown(
     isTrack: Boolean = true,
     hasElevation: Boolean = true,
     cursor: Int? = null,
-    dialog: StatsDialog? = null,
 ) = StatsUi(
     title = title,
     isTrack = isTrack,
     stats = stats(isTrack, hasElevation),
     marks = MARKS,
     cursor = cursor,
-    hidden = HIDDEN,
-    canEditPlaces = true,
-    dialog = dialog,
+    canRemovePlaces = true,
 )
 
 @Preview(name = "橫式", widthDp = 800, heightDp = 360)
@@ -85,7 +72,7 @@ private annotation class SizePreviews
 private fun StatsPreview(ui: StatsUi) =
     JiudgeTheme {
         StatsContent(ui, StatsActions())
-        StatsDialogs(ui, StatsActions())
+        StatsFailureDialog(ui, StatsActions())
     }
 
 @LightDarkPreview
@@ -101,7 +88,17 @@ private fun LongNamePreview() = StatsPreview(shown(title = LONG_NAME, cursor = 7
 @LightDarkPreview
 @SizePreviews
 @Composable
-private fun PlanPreview() = StatsPreview(shown(title = "新規劃", isTrack = false, cursor = 40).copy(canEditPlaces = false))
+private fun CursorPreview() = StatsPreview(shown(cursor = 40))
+
+@LightDarkPreview
+@SizePreviews
+@Composable
+private fun PlacePreview() = StatsPreview(shown(cursor = 112))
+
+@LightDarkPreview
+@SizePreviews
+@Composable
+private fun PlanPreview() = StatsPreview(shown(title = "新規劃", isTrack = false, cursor = 40).copy(canRemovePlaces = false))
 
 @LightDarkPreview
 @Composable
@@ -114,18 +111,3 @@ private fun CalculatingPreview() = StatsPreview(StatsUi(title = "大屯山西峰
 @LightDarkPreview
 @Composable
 private fun FailedPreview() = StatsPreview(StatsUi(title = "大屯山西峰-北峰", isTrack = true, failure = ErrorCode.STATS_FAILED.reason))
-
-@LightDarkPreview
-@SizePreviews
-@Composable
-private fun AddPlacePreview() = StatsPreview(shown(cursor = 40, dialog = StatsDialog.Add(40)))
-
-@LightDarkPreview
-@SizePreviews
-@Composable
-private fun RenamePlacePreview() = StatsPreview(shown(cursor = 70, dialog = StatsDialog.Rename("0a1b2c3d", LONG_NAME)))
-
-@LightDarkPreview
-@SizePreviews
-@Composable
-private fun HiddenPlacesPreview() = StatsPreview(shown(dialog = StatsDialog.Hidden))

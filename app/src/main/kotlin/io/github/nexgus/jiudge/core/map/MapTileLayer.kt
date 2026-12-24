@@ -16,6 +16,7 @@ import org.mapsforge.map.layer.TileLayer
 import org.mapsforge.map.layer.cache.TileCache
 import org.mapsforge.map.layer.hills.HillsRenderConfig
 import org.mapsforge.map.layer.labels.TileBasedLabelStore
+import org.mapsforge.map.layer.queue.JobQueue
 import org.mapsforge.map.layer.renderer.DatabaseRenderer
 import org.mapsforge.map.layer.renderer.MapWorkerPool
 import org.mapsforge.map.layer.renderer.RendererJob
@@ -82,29 +83,83 @@ internal class LabelStore(
     fun has(tile: Tile): Boolean = containsKey(tile)
 }
 
+/** 依與畫面中央的距離安排圖磚的繪製. [visible] 不為 null 時, 只接受其中的圖磚. */
+private class VisibleFirstQueue(
+    position: MapViewPosition,
+    model: DisplayModel,
+) : JobQueue<RendererJob>(position, model) {
+    @Volatile
+    var visible: Set<Tile>? = null
+
+    @Synchronized
+    override fun add(job: RendererJob) {
+        if (visible?.contains(job.tile) != false) super.add(job)
+    }
+}
+
 /**
  * 在背景把底圖繪製成圖磚的圖層. mapsforge 的 TileRendererLayer 不能更換存放地名的方式, 也不能得知底圖無法讀取.
  *
- * [theme] 須已完成解析. 移出地圖後以 [discard] 釋放.
+ * 畫面內的圖磚第一次全部繪出之後, 才開始繪製畫面外預先準備的圖磚 (PIS §5.10). 兩者同時繪製時互相佔用處理器, 地圖較晚出現.
+ *
+ * [theme] 須已完成解析. 移出地圖後以 [discard] 釋放. [onDrawn] 於那時呼叫一次, 可能由任何執行緒呼叫.
  */
 internal open class MapTileLayer(
     private val basemap: OpenBasemap,
     private val theme: RenderThemeFuture,
     cache: TileCache,
-    position: MapViewPosition,
+    private val position: MapViewPosition,
+    private val projection: () -> MapProjection,
     isTransparent: Boolean,
     val labels: LabelStore?,
     hills: HillsRenderConfig?,
+    private val onDrawn: () -> Unit = {},
 ) : TileLayer<RendererJob>(cache, position, AndroidGraphicFactory.INSTANCE.createMatrix(), isTransparent),
     Observer {
     private val renderer = DatabaseRenderer(basemap, AndroidGraphicFactory.INSTANCE, cache, labels, false, labels != null, hills)
     private var workers: MapWorkerPool? = null
+    private var queue: VisibleFirstQueue? = null
+    private var isDrawn = false
     private val isDestroyed = AtomicBoolean()
 
     @Synchronized
     override fun setDisplayModel(model: DisplayModel?) {
         super.setDisplayModel(model)
-        if (model != null && workers == null) workers = MapWorkerPool(tileCache, jobQueue, renderer, this)
+        if (model == null || workers != null) return
+        val created = VisibleFirstQueue(position, model)
+        queue = created
+        jobQueue = created
+        workers = MapWorkerPool(tileCache, created, renderer, this)
+    }
+
+    override fun draw(
+        bounds: BoundingBox,
+        zoom: Byte,
+        canvas: MapCanvas,
+        topLeft: Point,
+        rotation: Rotation,
+    ) {
+        putVisibleFirst(zoom)
+        super.draw(bounds, zoom, canvas, topLeft, rotation)
+    }
+
+    /**
+     * 安排圖磚之前呼叫. 每繪出一塊圖磚即重繪一次, 因此畫面內的圖磚齊備後, 其餘圖磚隨即排入.
+     * 之後不再限制, 否則快速拖曳時畫面外的圖磚來不及準備, 空白較多.
+     */
+    protected fun putVisibleFirst(zoom: Byte) {
+        if (isDrawn) return
+        val projection = projection()
+        if (projection.width == 0 || projection.height == 0) return
+        val size = projection.tileSize
+        val visible =
+            LayerUtil.getTiles(
+                LayerUtil.getUpperLeft(projection.bounds, zoom, size),
+                LayerUtil.getLowerRight(projection.bounds, zoom, size),
+            )
+        isDrawn = visible.all { tileCache.containsKey(createJob(it)) }
+        queue?.visible = if (isDrawn) null else visible
+        if (isDrawn) onDrawn()
     }
 
     public override fun createJob(tile: Tile): RendererJob = RendererJob(tile, basemap, theme, displayModel, 1f, isTransparent, false)
@@ -166,7 +221,8 @@ internal class MarkingLayer(
     theme: RenderThemeFuture,
     cache: TileCache,
     position: MapViewPosition,
-) : MapTileLayer(basemap, theme, cache, position, isTransparent = true, labels = null, hills = null) {
+    projection: () -> MapProjection,
+) : MapTileLayer(basemap, theme, cache, position, projection, isTransparent = true, labels = null, hills = null) {
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     // 繪圖指令在 drawTo 返回後才由系統執行, 圖磚保留到下一次繪製, 避免期間被重複使用.
@@ -180,6 +236,7 @@ internal class MarkingLayer(
         topLeft: Point,
         rotation: Rotation,
     ) {
+        putVisibleFirst(zoom)
         val jobs = LayerUtil.getTilePositions(bounds, zoom, topLeft, displayModel.tileSize).map { createJob(it.tile) }
         tileCache.setWorkingSet(jobs.toSet())
         for (job in jobs) if (!tileCache.containsKey(job)) jobQueue.add(job)

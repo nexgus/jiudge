@@ -25,9 +25,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mapsforge.core.model.LatLong
 
-/** 此縮放層級下, 測試中的各點不在準心的容差以內. */
-private const val PLAN_ZOOM = 17.0
-
 /** 地圖畫面上已開啟的路線, 編輯與量測 (PES 表 11-3 至表 11-5). */
 internal class MapRoutesTest : MapScreenFixture() {
     private val ui get() = state.ui.value
@@ -82,7 +79,7 @@ internal class MapRoutesTest : MapScreenFixture() {
         assertEquals(MapUi(card = MapCard.RouteCard(idOf(file))), ui)
         assertEquals(store.load(file).segments.flatMap { it.points }, map.framed)
         assertTrue(painted(file).isSelected)
-        assertEquals(listOf(Messages.MapRoutes.SLOPE_HINT), host.messages)
+        assertTrue(host.messages.isEmpty())
         assertTrue(state.hasPaths.value)
     }
 
@@ -99,9 +96,9 @@ internal class MapRoutesTest : MapScreenFixture() {
     }
 
     @Test
-    fun firstFixDoesNotMoveMapAwayFromOpenedPath() {
-        state.attach(map)
-        state.onLayout(layout)
+    fun pendingCenterDoesNotMoveMapAwayFromOpenedPath() {
+        settle()
+        state.onLocationKey()
         open("a")
         device.locate(far)
         assertTrue(map.moves.isEmpty())
@@ -110,7 +107,7 @@ internal class MapRoutesTest : MapScreenFixture() {
     @Test
     fun restoredPathsAreShownWithoutCardOrFraming() {
         val file = open("a")
-        opened = OpenedPaths(scope, settings, store, { true }, Dispatchers.Unconfined)
+        opened = OpenedPaths(scope, store, { true }, Dispatchers.Unconfined)
         settle()
         runBlocking { opened.restore() }
         assertFalse(painted(file).isSelected)
@@ -261,7 +258,7 @@ internal class MapRoutesTest : MapScreenFixture() {
         assertEquals(1, host.filesOpened)
     }
 
-    // 坡度, 里程與效能.
+    // 坡度, 步道在上, 里程與效能.
 
     @Test
     fun switchesAreRemembered() {
@@ -274,6 +271,32 @@ internal class MapRoutesTest : MapScreenFixture() {
         assertTrue(settings.showSlope && !settings.showDistanceMarkers)
         state.onSlopeKey()
         assertFalse(map.options.slope)
+    }
+
+    @Test
+    fun trailsOnTopAndSlopeDoNotAffectEachOther() {
+        settle()
+        open("a")
+        assertFalse("預設為路線在上", map.options.trailsOnTop)
+        state.onTrailsKey()
+        assertTrue(map.options.trailsOnTop && !map.options.slope)
+        assertTrue(settings.showTrailsOnTop && state.showTrailsOnTop.value)
+        state.onSlopeKey()
+        assertTrue(map.options.trailsOnTop && map.options.slope)
+        state.onTrailsKey()
+        assertTrue(!map.options.trailsOnTop && map.options.slope)
+        assertFalse(settings.showTrailsOnTop)
+    }
+
+    @Test
+    fun switchesOfTheLastRunStayInEffect() {
+        settings.showSlope = true
+        settings.showTrailsOnTop = true
+        settings.showDistanceMarkers = false
+        settle()
+        open("a")
+        assertTrue(state.showSlope.value && state.showTrailsOnTop.value && !state.showMileage.value)
+        assertTrue(map.options.slope && map.options.trailsOnTop && !map.options.distanceMarkers)
     }
 
     @Test
@@ -307,7 +330,7 @@ internal class MapRoutesTest : MapScreenFixture() {
 
     @Test
     fun editingHidesOriginalAndReturnsToMap() {
-        settle(PLAN_ZOOM)
+        settle()
         val file = open("a")
         val other = open("b", track())
         state.chooseRoute(idOf(file))
@@ -325,7 +348,7 @@ internal class MapRoutesTest : MapScreenFixture() {
 
     @Test
     fun savingShowsNewPathOnTop() {
-        settle(PLAN_ZOOM)
+        settle()
         state.startPlan()
         press(PlanKey.ADD, here)
         press(PlanKey.ADD, north)
@@ -345,7 +368,7 @@ internal class MapRoutesTest : MapScreenFixture() {
 
     @Test
     fun cancellingChangedPlanAsksFirst() {
-        settle(PLAN_ZOOM)
+        settle()
         state.startPlan()
         press(PlanKey.ADD, here)
         assertTrue(state.back())
@@ -357,28 +380,22 @@ internal class MapRoutesTest : MapScreenFixture() {
     }
 
     @Test
-    fun crosshairDecidesKeysAndBackCancelsMove() {
-        settle(PLAN_ZOOM)
+    fun keysStayTheSameWhereverTheCrosshairIs() {
+        settle()
+        assertFalse(map.marks.hasCrosshair)
         state.startPlan()
-        assertEquals(CrosshairMark.PLAIN, map.marks.crosshair)
+        assertTrue(map.marks.hasCrosshair)
         press(PlanKey.ADD, here)
         press(PlanKey.ADD, north)
-        assertEquals(CrosshairMark.ON_PATH, map.marks.crosshair)
-        assertEquals(listOf(PlanKey.MOVE_POINT, PlanKey.REMOVE_POINT), keys().take(2))
-        press(PlanKey.MOVE_POINT)
-        assertTrue(state.planView.value!!.isMoving)
-        assertEquals(CrosshairMark.PLAIN, map.marks.crosshair)
-        assertTrue(state.back())
-        assertFalse(state.planView.value!!.isMoving)
-        aim(LatLong(24.001, 121.0))
-        assertEquals(PlanKey.INSERT_POINT, keys().first())
-        aim(far)
-        assertEquals(PlanKey.ADD, keys().first())
+        for (at in listOf(here, north, LatLong(24.001, 121.0), far)) {
+            aim(at)
+            assertEquals(PlanMode.EDITING.keys, keys())
+        }
     }
 
     @Test
     fun tapsDoNothingWhilePlanning() {
-        settle(PLAN_ZOOM)
+        settle()
         val file = open("a")
         device.locate(here)
         map.hits = { listOf(painted(file)) }
@@ -395,52 +412,28 @@ internal class MapRoutesTest : MapScreenFixture() {
     }
 
     @Test
-    fun measuringStartsAtLocationAndEndsWithBack() {
-        settle(PLAN_ZOOM)
+    fun measuringStartsWithoutPointsAndEndsWithKeyOrBack() {
+        settle()
+        device.locate(here)
         state.startMeasure()
+        assertEquals(MapMode.MEASURE, state.mode.value)
         assertTrue(
             state.plan.state.value!!
                 .doc.isEmpty,
         )
+        assertTrue(host.messages.isEmpty())
         assertTrue(state.back())
-        device.locate(here)
-        assertTrue(state.isLocated.value)
+        assertEquals(MapMode.MAP, state.mode.value)
         state.startMeasure()
-        assertEquals(MapMode.MEASURE, state.mode.value)
-        assertEquals(
-            listOf(here),
-            state.plan.state.value!!
-                .doc.waypoints,
-        )
         press(PlanKey.END_MEASURE)
         assertEquals(MapMode.MAP, state.mode.value)
         assertTrue(map.paths.isEmpty())
     }
 
-    @Test
-    fun measuringToCard() {
-        settle(PLAN_ZOOM)
-        state.onLongPress(500f, 600f)
-        state.measureToCard()
-        assertEquals("沒有定位時不進入", MapMode.MAP, state.mode.value)
-        device.locate(here)
-        roads.isNearRoad = { it == here }
-        state.measureToCard()
-        assertEquals(MapMode.MAP, state.mode.value)
-        assertEquals(listOf(Messages.Planning.NO_ROAD_AT_PLACE), host.messages)
-        assertTrue(ui.card is MapCard.CoordinateCard)
-        roads.isNearRoad = { true }
-        state.measureToCard()
-        assertEquals(PlanMode.MEASURE, state.planView.value!!.mode)
-        assertNull(ui.card)
-        assertNull(map.marks.pin)
-        assertEquals(listOf(PathStyleKind.MEASURE), map.paths.map { it.kind })
-    }
-
     /** 搜尋的結果置於準心而不顯示地點卡, 圖釘保留到放下一點. */
     @Test
     fun pickedPlaceIsPutAtCrosshairWhilePlanning() {
-        settle(PLAN_ZOOM)
+        settle()
         state.startPlan()
         state.onLayout(layout.copy(bannersBottom = 300))
         state.openSearch()
@@ -459,7 +452,7 @@ internal class MapRoutesTest : MapScreenFixture() {
 
     @Test
     fun busyStateIsShownUntilRouteIsFound() {
-        settle(PLAN_ZOOM)
+        settle()
         state.startPlan()
         press(PlanKey.ADD, here)
         roads.gate = CompletableDeferred()
@@ -482,7 +475,7 @@ internal class MapRoutesTest : MapScreenFixture() {
 
     @Test
     fun leavingModeKeepsEditing() {
-        settle(PLAN_ZOOM)
+        settle()
         state.startMeasure()
         state.leaveMode()
         assertEquals(MapMode.MAP, state.mode.value)
@@ -497,7 +490,7 @@ internal class MapRoutesTest : MapScreenFixture() {
 
     @Test
     fun tapInIdentifyModeQueriesEvenOnRoute() {
-        settle(PLAN_ZOOM)
+        settle()
         val file = open("a")
         state.onIdentifyKey()
         assertNull(ui.card)
@@ -510,12 +503,12 @@ internal class MapRoutesTest : MapScreenFixture() {
 
     @Test
     fun newViewShowsCurrentPaths() {
-        settle(PLAN_ZOOM)
+        settle()
         open("a")
         state.detach()
         val again = FakeMap()
         state.attach(again)
         assertEquals(map.paths, again.paths)
-        assertEquals(MapCamera(here, PLAN_ZOOM), again.camera)
+        assertEquals(MapCamera(here, 14.0), again.camera)
     }
 }

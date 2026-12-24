@@ -15,6 +15,7 @@ import io.github.nexgus.jiudge.core.storage.PathSummary
 import io.github.nexgus.jiudge.core.storage.PathSummaryCache
 import io.github.nexgus.jiudge.core.storage.Summary
 import io.github.nexgus.jiudge.feature.map.OpenedPaths
+import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,7 +58,7 @@ sealed interface FileDialog {
 /**
  * 檔案管理畫面的狀態 (PES §6, §11.5). 只在負責畫面的執行緒上呼叫, 讀寫檔案在 [io] 進行.
  *
- * 依 [navigator] 得知畫面的開啟與離開: 每次看得到時重新掃描, 因為統計畫面增減地點時檔名可能改變;
+ * 依 [navigator] 得知畫面的開啟與離開: 每次看得到時重新掃描, 因為統計畫面移除地點時檔名可能改變;
  * 離開時清除搜尋欄. 由統計畫面返回時, 搜尋與捲動位置不變.
  */
 class FileManagerState(
@@ -117,9 +118,13 @@ class FileManagerState(
         show(sort = sort)
     }
 
-    /** 開啟 [path] 並回到地圖畫面. */
+    /** 開啟 [path] 並回到地圖畫面. 接續錄製中的原檔已以錄製中的樣式顯示, 因此不開啟 (PES §6.3). */
     fun open(path: PathSummary) {
         if (isOpening) return
+        if (path.file == RecordingStatus.sourceFile.value) {
+            showMessage(Messages.Files.ALREADY_ON_MAP)
+            return
+        }
         isOpening = true
         scope.launch {
             try {

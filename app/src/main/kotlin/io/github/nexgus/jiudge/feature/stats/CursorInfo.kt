@@ -43,16 +43,18 @@ internal fun CursorBox(
     val mark = ui.cursorMark
     InfoSurface {
         Column(Modifier.widthIn(max = BOX_MAX_WIDTH).width(IntrinsicSize.Max).padding(top = 8.dp)) {
-            Column(Modifier.padding(horizontal = 12.dp)) {
-                for (pair in cursorItems(sample).chunked(2)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        for (item in pair) BoxItem(item, Modifier.weight(1f))
-                    }
+            val rows = cursorItems(sample).chunked(2)
+            // 沒有地點時, 關閉鍵放在最後一列的空位, 不另佔一列.
+            val closesInLastRow = mark == null && rows.last().size == 1
+            for (pair in if (closesInLastRow) rows.dropLast(1) else rows) {
+                Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for (item in pair) BoxItem(item, Modifier.weight(1f))
                 }
-                if (mark != null) PlaceText(mark)
             }
+            if (mark != null) Column(Modifier.padding(horizontal = 12.dp)) { PlaceText(mark) }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                PlaceButtons(ui, actions)
+                if (closesInLastRow) BoxItem(rows.last().single(), Modifier.padding(start = 12.dp))
+                RemovePlace(ui, actions)
                 Spacer(Modifier.weight(1f))
                 CloseCursor(actions)
             }
@@ -92,25 +94,27 @@ internal fun CursorPanel(
     val mark = ui.cursorMark
     InfoSurface(modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         Column((if (isScrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(top = 8.dp)) {
-            FlowRow(
-                Modifier.padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                for (item in cursorItems(sample)) Figure(item, Jiudge.textStyles.numberCompact)
-            }
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (mark != null) {
-                    Column(
-                        Modifier
-                            .align(Alignment.CenterVertically)
-                            .widthIn(min = MIN_PLACE_WIDTH.scaled())
-                            .weight(1f)
-                            .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
-                    ) { PlaceText(mark) }
+            Row {
+                FlowRow(
+                    Modifier.weight(1f).padding(start = 16.dp, end = 16.dp, bottom = if (mark == null) 8.dp else 0.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    for (item in cursorItems(sample)) Figure(item, Jiudge.textStyles.numberCompact)
                 }
+                if (mark == null) CloseCursor(actions)
+            }
+            if (mark == null) return@Column
+            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Column(
+                    Modifier
+                        .align(Alignment.CenterVertically)
+                        .widthIn(min = MIN_PLACE_WIDTH.scaled())
+                        .weight(1f)
+                        .padding(start = 16.dp, top = 4.dp, bottom = 4.dp),
+                ) { PlaceText(mark) }
                 Row(Modifier.align(Alignment.CenterVertically), verticalAlignment = Alignment.CenterVertically) {
-                    PlaceButtons(ui, actions)
+                    RemovePlace(ui, actions)
                     CloseCursor(actions)
                 }
             }
@@ -134,24 +138,19 @@ private fun InfoSurface(
 /** 地點的完整名稱與類別. */
 @Composable
 private fun PlaceText(mark: ProfileMark) {
-    val color = if (mark.addedId != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-    Text(mark.name, style = Jiudge.textStyles.secondary, color = color)
+    Text(mark.name, style = Jiudge.textStyles.secondary)
     Text(mark.kindName, style = Jiudge.textStyles.label, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
+/** 游標不在地點上時不顯示. */
 @Composable
-private fun PlaceButtons(
+private fun RemovePlace(
     ui: StatsUi,
     actions: StatsActions,
 ) {
-    for (action in ui.placeActions) {
-        val onClick =
-            when (action) {
-                PlaceAction.ADD -> actions.onAdd
-                PlaceAction.RENAME -> actions.onRename
-                PlaceAction.REMOVE -> actions.onRemove
-            }
-        TextButton(onClick = onClick, enabled = ui.canEditPlaces) { Text(action.label, style = Jiudge.textStyles.button) }
+    if (ui.cursorMark == null) return
+    TextButton(onClick = actions.onRemove, enabled = ui.canRemovePlaces) {
+        Text(Messages.Stats.REMOVE_PLACE, style = Jiudge.textStyles.button)
     }
 }
 

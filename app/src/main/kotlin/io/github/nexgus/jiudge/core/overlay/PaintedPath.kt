@@ -34,7 +34,6 @@ enum class PathStyleKind {
  * @property isSelected 選擇中的路線. 至多一條為 true.
  * @property isGuided 導引的對象, 下方另畫導引光帶. [PathStyleKind.GUIDANCE] 一律有光帶, 不須設定.
  * @property topPass 最上層為第幾次經過, 自 1 起算. 0 為最後一次.
- * @property pendingM 移動一點時, 與該點相連而尚未確定的路段, 以沿整條路線的距離 (m) 表示, 不計各部分之間的空隙.
  */
 data class PaintedPath(
     val kind: PathStyleKind,
@@ -44,21 +43,16 @@ data class PaintedPath(
     val isSelected: Boolean = false,
     val isGuided: Boolean = false,
     val topPass: Int = 0,
-    val pendingM: ClosedFloatingPointRange<Double>? = null,
 )
 
 /**
  * 使用者放下的一點.
  *
  * @property isImported 匯入的路段兩端的點. 只在編輯中以方形區分.
- * @property isAtCrosshair 準心落在該點上.
- * @property isMoving 正在移動. 該點隨準心移動, 因此畫在檢視的中央, 不使用 [at].
  */
 data class PathPoint(
     val at: LatLong,
     val isImported: Boolean = false,
-    val isAtCrosshair: Boolean = false,
-    val isMoving: Boolean = false,
 )
 
 /**
@@ -82,10 +76,15 @@ data class ProvisionalLink(
  * 套用於全部路線的顯示方式.
  *
  * @property slope 坡度開關開啟且高程資料可以讀取.
+ * @property trailsOnTop 步道, 階梯與道路疊在路線之上, 與 [slope] 無關.
  */
 data class PaintOptions(
     val slope: Boolean = false,
+    val trailsOnTop: Boolean = false,
     val distanceMarkers: Boolean = true,
     val photoMarkers: Boolean = false,
     val provisional: ProvisionalLink? = null,
-)
+) {
+    /** 是否準備並畫出標示層. 坡度開關不影響標示層 (UX §5.1). */
+    fun drawsMarkings(hasPaths: Boolean): Boolean = hasPaths && trailsOnTop
+}

@@ -9,7 +9,16 @@ import org.mapsforge.core.model.Rectangle
 
 class MapLayoutTest {
     private val portrait =
-        MapLayout(width = 800, height = 1600, bannersBottom = 100, barTop = 1400, card = null, isLandscape = false, density = 2f)
+        MapLayout(
+            width = 800,
+            height = 1600,
+            bannersBottom = 100,
+            barTop = 1400,
+            card = null,
+            rightKeysWidth = 104,
+            isLandscape = false,
+            density = 2f,
+        )
     private val landscape = portrait.copy(width = 1600, height = 800, barTop = 700, isLandscape = true)
 
     private fun MapLayout.with(
@@ -56,6 +65,9 @@ class MapLayoutTest {
         assertEquals(Rectangle(48.0, 100.0, 752.0, 1400.0), portrait.visibleArea())
         assertEquals(Rectangle(48.0, 100.0, 752.0, 900.0), portrait.with(top = 900, right = 800).visibleArea())
         assertEquals(Rectangle(784.0, 100.0, 1552.0, 700.0), landscape.with(top = 300, right = 736).visibleArea())
+        assertEquals(Rectangle(48.0, 100.0, 1456.0, 700.0), landscape.copy(rightKeysWidth = 200).visibleArea())
+        assertEquals(Rectangle(48.0, 100.0, 752.0, 1400.0), portrait.copy(rightKeysWidth = 200).visibleArea())
+        assertEquals(Rectangle(48.0, 100.0, 1552.0, 700.0), landscape.copy(rightKeysWidth = 0).visibleArea())
         assertEquals(Rectangle(48.0, 80.0, 752.0, 80.0), portrait.with(top = 80, right = 800).visibleArea())
     }
 }

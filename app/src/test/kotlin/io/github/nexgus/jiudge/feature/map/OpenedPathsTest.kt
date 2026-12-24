@@ -3,9 +3,7 @@ package io.github.nexgus.jiudge.feature.map
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
-import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.ErrorCode
-import io.github.nexgus.jiudge.core.storage.FakePreferences
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.StorageRule
@@ -19,6 +17,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
@@ -30,14 +29,13 @@ class OpenedPathsTest {
     val dirs = StorageRule()
 
     private val store = PathStore()
-    private val settings = AppSettings(FakePreferences())
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private var granted = true
 
     @After
     fun tearDown() = scope.cancel()
 
-    private fun create() = OpenedPaths(scope, settings, store, { granted }, Dispatchers.Unconfined)
+    private fun create() = OpenedPaths(scope, store, { granted }, Dispatchers.Unconfined)
 
     private fun line(vararg lats: Double) = lats.map { LatLong(it, 121.0) }
 
@@ -144,6 +142,49 @@ class OpenedPathsTest {
         }
 
     @Test
+    fun `a path taken out returns above the paths it was above`() =
+        runBlocking {
+            val (a, b, c, d) = listOf("a", "b", "c", "d").map { save(it) }
+            val opened = create()
+            listOf(a, b, c).forEach { opened.open(it) }
+            opened.takeOut(b)
+            assertEquals(listOf("a", "c"), opened.names())
+            assertEquals(listOf(a, c), written())
+            opened.open(d)
+            opened.close(c)
+            opened.putBack(b)
+            assertEquals(listOf("a", "b", "d"), opened.names())
+            assertNull(opened.takenOut)
+        }
+
+    @Test
+    fun `a path taken out before the list is restored stays out`() =
+        runBlocking {
+            val (a, b) = listOf(save("a"), save("b"))
+            create().apply { listOf(a, b).forEach { open(it) } }
+            val opened = create()
+            opened.takeOut(a)
+            opened.restore()
+            assertEquals(listOf("b"), opened.names())
+            opened.putBack(a)
+            assertEquals("the position is unknown", listOf("b", "a"), opened.names())
+        }
+
+    @Test
+    fun `saving the continuation replaces the path taken out`() =
+        runBlocking {
+            val (a, b) = listOf(save("a"), save("b"))
+            val opened = create()
+            listOf(a, b).forEach { opened.open(it) }
+            opened.takeOut(a)
+            opened.replaced(null, save("c"))
+            assertEquals("another path was saved", a, opened.takenOut)
+            opened.replaced(a, store.replace(a, store.load(a), "a2"))
+            assertNull(opened.takenOut)
+            assertEquals(listOf("b", "c", "a2"), opened.names())
+        }
+
+    @Test
     fun `events about a path that is not opened change nothing`() =
         runBlocking {
             val (a, b) = listOf(save("a"), save("b"))
@@ -177,18 +218,14 @@ class OpenedPathsTest {
         }
 
     @Test
-    fun `the slope hint is given once and only while the slope is off`() =
+    fun `a path is told again when it is chosen again`() =
         runBlocking {
             val a = save("a")
             val opened = create()
-            val shown = mutableListOf<ShownPath>()
+            val shown = mutableListOf<String>()
             val collecting = launch(Dispatchers.Unconfined) { opened.shown.collect { shown += it } }
-            settings.showSlope = true
-            opened.open(a)
-            settings.showSlope = false
-            opened.open(a)
-            opened.open(a)
-            assertEquals(listOf(false, true, false), shown.map { it.hintSlope })
+            repeat(2) { opened.open(a) }
+            assertEquals(listOf(a, a), shown)
             collecting.cancel()
         }
 

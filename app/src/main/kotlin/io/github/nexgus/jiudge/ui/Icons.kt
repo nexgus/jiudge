@@ -74,6 +74,22 @@ enum class JiudgeIcons(
             small(R.drawable.ms_fiber_manual_record_20, R.drawable.ms_fiber_manual_record_20_dark) +
             smallFilled(R.drawable.ms_fiber_manual_record_fill1_20, R.drawable.ms_fiber_manual_record_fill1_20_dark),
     ),
+    PAUSE(
+        outlined(R.drawable.ms_pause, R.drawable.ms_pause_dark) +
+            small(R.drawable.ms_pause_20, R.drawable.ms_pause_20_dark),
+    ),
+    STOP(
+        outlined(R.drawable.ms_stop, R.drawable.ms_stop_dark) +
+            small(R.drawable.ms_stop_20, R.drawable.ms_stop_20_dark),
+    ),
+    ROUTE(
+        outlined(R.drawable.ms_route, R.drawable.ms_route_dark) +
+            small(R.drawable.ms_route_20, R.drawable.ms_route_20_dark),
+    ),
+    SPORTS_SCORE(
+        outlined(R.drawable.ms_sports_score, R.drawable.ms_sports_score_dark) +
+            small(R.drawable.ms_sports_score_20, R.drawable.ms_sports_score_20_dark),
+    ),
     EDIT_ROAD(
         outlined(R.drawable.ms_edit_road, R.drawable.ms_edit_road_dark) +
             small(R.drawable.ms_edit_road_20, R.drawable.ms_edit_road_20_dark),
@@ -108,12 +124,7 @@ enum class JiudgeIcons(
             small(R.drawable.ms_elevation_20, R.drawable.ms_elevation_20_dark),
     ),
     SWAP_VERT(small(R.drawable.ms_swap_vert_20, R.drawable.ms_swap_vert_20_dark)),
-    ADD(outlined(R.drawable.ms_add, R.drawable.ms_add_dark)),
-    ADD_CIRCLE(outlined(R.drawable.ms_add_circle, R.drawable.ms_add_circle_dark)),
-    REMOVE(outlined(R.drawable.ms_remove, R.drawable.ms_remove_dark)),
-    REMOVE_CIRCLE(outlined(R.drawable.ms_remove_circle, R.drawable.ms_remove_circle_dark)),
-    OPEN_WITH(outlined(R.drawable.ms_open_with, R.drawable.ms_open_with_dark)),
-    CHECK(outlined(R.drawable.ms_check, R.drawable.ms_check_dark)),
+    ADD_LOCATION(outlined(R.drawable.ms_add_location, R.drawable.ms_add_location_dark)),
     UNDO(outlined(R.drawable.ms_undo, R.drawable.ms_undo_dark)),
     SAVE(outlined(R.drawable.ms_save, R.drawable.ms_save_dark)),
     MORE_VERT(outlined(R.drawable.ms_more_vert, R.drawable.ms_more_vert_dark)),
@@ -126,8 +137,12 @@ enum class JiudgeIcons(
     ARROW_UPWARD(small(R.drawable.ms_arrow_upward_20, R.drawable.ms_arrow_upward_20_dark)),
     ARROW_DOWNWARD(small(R.drawable.ms_arrow_downward_20, R.drawable.ms_arrow_downward_20_dark)),
 
-    /** 自行繪製, 空心與實心, 淺色與深色皆為同一個圖形 (UX §3.8). */
+    // 以下兩者自行繪製, 空心與實心, 淺色與深色皆為同一個圖形 (UX §3.8).
     SLOPE(outlined(R.drawable.ic_slope, R.drawable.ic_slope) + filled(R.drawable.ic_slope, R.drawable.ic_slope)),
+    TRAILS_ON_TOP(
+        outlined(R.drawable.ic_trails_on_top, R.drawable.ic_trails_on_top) +
+            filled(R.drawable.ic_trails_on_top, R.drawable.ic_trails_on_top),
+    ),
     ;
 
     /** 未登記的變體直接失敗, 不以其他填充或等級代替. */

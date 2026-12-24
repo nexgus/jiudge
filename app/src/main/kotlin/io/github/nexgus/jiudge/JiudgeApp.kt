@@ -29,11 +29,6 @@ class JiudgeApp : Application() {
                 silentChannel("map_data_download", "地圖資料下載"),
                 silentChannel("recording", "錄製狀態"),
                 alertChannel("recording_alert", "錄製異常"),
-                alertChannel("guidance_alert", "偏離路線"),
-                NotificationChannel("guidance_back", "回到路線", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    setSound(null, null)
-                    vibrationPattern = SHORT_VIBRATION
-                },
                 silentChannel("video_progress", "影片製作進度"),
                 NotificationChannel("video_result", "影片製作結果", NotificationManager.IMPORTANCE_DEFAULT),
             ),
@@ -55,10 +50,7 @@ class JiudgeApp : Application() {
     ) = NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply { enableVibration(true) }
 
     private companion object {
-        /** 先前版本的錄製通知的頻道. */
-        val LEGACY_CHANNELS = listOf("recording_session", "recording_session_v2")
-
-        /** 等待與震動的毫秒數. */
-        val SHORT_VIBRATION = longArrayOf(0, 200)
+        /** 先前版本建立而不再使用的頻道. */
+        val LEGACY_CHANNELS = listOf("recording_session", "recording_session_v2", "guidance_alert", "guidance_back")
     }
 }

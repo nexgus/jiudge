@@ -15,6 +15,7 @@ class AppSettingsTest {
         assertNull(settings.mapZoom)
         assertEquals(MapOrientation.NORTH_UP, settings.mapOrientation)
         assertFalse(settings.showSlope)
+        assertFalse(settings.showTrailsOnTop)
         assertTrue(settings.showDistanceMarkers)
         assertFalse(settings.showPhotoMarkers)
         assertEquals(ScreenOrientation.AUTO, settings.screenOrientation)
@@ -22,9 +23,6 @@ class AppSettingsTest {
         assertEquals(PathKind.TRACK, settings.managerKind)
         assertEquals(ManagerSort.ADDED, settings.managerSort)
         assertEquals(StatsAxis.DISTANCE, settings.statsAxis)
-        assertTrue(settings.deviationAlert)
-        assertFalse(settings.hintSlopeShown)
-        assertFalse(settings.hintHideButtonsShown)
         assertFalse(settings.preflightAutoShown)
         assertEquals(emptySet<String>(), settings.permAsked)
         assertEquals("", settings.videoActive)
@@ -35,12 +33,10 @@ class AppSettingsTest {
     private val booleanKeys =
         listOf(
             "show_slope",
+            "show_trails_on_top",
             "show_distance_markers",
             "show_photo_markers",
             "keep_screen_on",
-            "deviation_alert",
-            "hint_slope_shown",
-            "hint_hide_buttons_shown",
             "preflight_auto_shown",
         )
 
@@ -91,6 +87,7 @@ class AppSettingsTest {
             mapZoom = 14.25
             mapOrientation = MapOrientation.HEADING_UP
             showSlope = true
+            showTrailsOnTop = true
             showDistanceMarkers = false
             showPhotoMarkers = true
             screenOrientation = ScreenOrientation.LANDSCAPE
@@ -98,9 +95,6 @@ class AppSettingsTest {
             managerKind = PathKind.PLAN
             managerSort = ManagerSort.ACTIVITY
             statsAxis = StatsAxis.TIME
-            deviationAlert = false
-            hintSlopeShown = true
-            hintHideButtonsShown = true
             preflightAutoShown = true
             permAsked = setOf("a", "b")
         }
@@ -111,6 +105,7 @@ class AppSettingsTest {
                 "map_zoom" to "14.25",
                 "map_orientation" to "heading_up",
                 "show_slope" to true,
+                "show_trails_on_top" to true,
                 "show_distance_markers" to false,
                 "show_photo_markers" to true,
                 "screen_orientation" to "landscape",
@@ -118,9 +113,6 @@ class AppSettingsTest {
                 "manager_kind" to "PLAN",
                 "manager_sort" to "activity",
                 "stats_axis" to "time",
-                "deviation_alert" to false,
-                "hint_slope_shown" to true,
-                "hint_hide_buttons_shown" to true,
                 "preflight_auto_shown" to true,
                 "perm_asked" to setOf("a", "b"),
             )

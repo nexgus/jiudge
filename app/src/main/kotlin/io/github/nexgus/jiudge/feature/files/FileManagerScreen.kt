@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -72,10 +73,11 @@ import io.github.nexgus.jiudge.core.storage.JiudgeDirs
 import io.github.nexgus.jiudge.core.storage.ManagerSort
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.core.storage.PathSummary
-import io.github.nexgus.jiudge.feature.map.distanceText
 import io.github.nexgus.jiudge.feature.transfer.ExportCoordinator
 import io.github.nexgus.jiudge.feature.transfer.ImportCoordinator
 import io.github.nexgus.jiudge.feature.transfer.ImportDialog
+import io.github.nexgus.jiudge.service.recording.RecState
+import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import io.github.nexgus.jiudge.ui.IconSize
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeIcon
@@ -83,6 +85,7 @@ import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.JiudgeTheme
 import io.github.nexgus.jiudge.ui.LightDarkPreview
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.distanceText
 
 /** 高度低於此值時縮小標題列, 並使資料夾的位置隨清單捲動 (橫式手機). */
 private val COMPACT_HEIGHT = 520.dp
@@ -99,6 +102,7 @@ private const val LARGE_FONT_SCALE = 1.5f
 private class RowActions(
     val onOpen: (PathSummary) -> Unit = {},
     val onStats: (PathSummary) -> Unit = {},
+    val onContinue: (PathSummary) -> Unit = {},
     val onRename: (PathSummary) -> Unit = {},
     val onExport: (PathSummary) -> Unit = {},
     val onShare: (PathSummary) -> Unit = {},
@@ -116,6 +120,7 @@ private class ListActions(
  * 檔案管理畫面 (PES §11.5). 返回鍵由呼叫端的畫面堆疊處理.
  *
  * @param onImport 開啟檔案挑選器.
+ * @param onContinue 對一條錄製軌跡選擇 "接續錄製".
  */
 @Composable
 fun FileManagerScreen(
@@ -123,17 +128,21 @@ fun FileManagerScreen(
     importer: ImportCoordinator,
     exporter: ExportCoordinator,
     onImport: () -> Unit,
+    onContinue: (PathSummary) -> Unit,
     onClose: () -> Unit,
 ) {
     val list by state.list.collectAsState()
     val importDialog by importer.dialog.collectAsState()
     val isExporting by exporter.busy.collectAsState()
+    val recordingState by RecordingStatus.state.collectAsState()
+    val recordingSource by RecordingStatus.sourceFile.collectAsState()
     val listActions = remember(state) { ListActions(state::search, state::selectKind, state::selectSort) }
     val rowActions =
-        remember(state, exporter) {
+        remember(state, exporter, onContinue) {
             RowActions(
                 onOpen = state::open,
                 onStats = state::openStats,
+                onContinue = onContinue,
                 onRename = state::askRename,
                 onExport = { exporter.exportGpx(it.file) },
                 onShare = { exporter.shareGpx(it.file) },
@@ -145,7 +154,7 @@ fun FileManagerScreen(
         location = JiudgeDirs.displayPath(null),
         scroll = state.scroll,
         canImport = importDialog != ImportDialog.Reading,
-        canExport = !isExporting,
+        rows = RowConditions(isExporting, recordingState, recordingSource),
         listActions = listActions,
         rowActions = rowActions,
         onImport = onImport,
@@ -160,7 +169,7 @@ private fun FileManagerContent(
     location: String,
     scroll: LazyListState,
     canImport: Boolean,
-    canExport: Boolean,
+    rows: RowConditions,
     listActions: ListActions,
     rowActions: RowActions,
     onImport: () -> Unit,
@@ -211,7 +220,7 @@ private fun FileManagerContent(
                                 }
                             }
                             items(list.rows, key = { it.file }) { path ->
-                                PathRow(path, list.sort, canExport, rowActions)
+                                PathRow(path, list.sort, rows, rowActions)
                                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             }
                             if (list.isLoading || list.note != null) item(key = "note") { Note(list.note) }
@@ -387,7 +396,7 @@ private fun tabText(
 private fun PathRow(
     path: PathSummary,
     sort: ManagerSort,
-    canExport: Boolean,
+    conditions: RowConditions,
     actions: RowActions,
 ) {
     // 不使用 ListItem, 因為它把含有標籤的第二行視為多行, 使該列的下方多出空白.
@@ -408,9 +417,9 @@ private fun PathRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            PathDetails(path, sort)
+            PathDetails(path, sort, conditions.isRecording(path))
         }
-        MoreButton(path, canExport, actions)
+        MoreButton(path, conditions, actions)
     }
 }
 
@@ -419,6 +428,7 @@ private fun PathRow(
 private fun PathDetails(
     path: PathSummary,
     sort: ManagerSort,
+    isRecording: Boolean,
 ) {
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -426,6 +436,7 @@ private fun PathDetails(
         Text(dateText(path.dateOf(sort)), centered, style = Jiudge.textStyles.secondary, color = color)
         Text(distanceText(path.distanceM), centered, style = Jiudge.textStyles.secondary, color = color)
         if (path.origin == SavedPath.ORIGIN_IMPORT) ImportedTag(centered)
+        if (isRecording) RecordingTag(centered)
     }
 }
 
@@ -442,10 +453,31 @@ private fun ImportedTag(modifier: Modifier) {
     }
 }
 
+/** 接續錄製中的註明 (UX §4.9). */
+@Composable
+private fun RecordingTag(modifier: Modifier) {
+    Row(modifier.padding(horizontal = 4.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        JiudgeIcon(
+            JiudgeIcons.FIBER_MANUAL_RECORD,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            filled = true,
+            size = IconSize.SMALL,
+            tint = Jiudge.extendedColors.record,
+        )
+        Text(
+            Messages.Files.RECORDING_TAG,
+            Modifier.padding(start = 4.dp),
+            style = Jiudge.textStyles.label,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
 @Composable
 private fun MoreButton(
     path: PathSummary,
-    canExport: Boolean,
+    conditions: RowConditions,
     actions: RowActions,
 ) {
     var isOpen by remember { mutableStateOf(false) }
@@ -462,7 +494,7 @@ private fun MoreButton(
                 isOpen = false
                 action(path)
             }
-            MoreMenuItems(path.kind, canExport, actions, onChoose)
+            MoreMenuItems(path, conditions, actions, onChoose)
         }
     }
 }
@@ -470,28 +502,29 @@ private fun MoreButton(
 /** "更多" 選單的各項 (PES 表 11-7). */
 @Composable
 private fun MoreMenuItems(
-    kind: PathKind,
-    canExport: Boolean,
+    path: PathSummary,
+    conditions: RowConditions,
     actions: RowActions,
     onChoose: ((PathSummary) -> Unit) -> Unit,
 ) {
     val danger = MaterialTheme.colorScheme.error
     MenuItem(Messages.Files.STATS, JiudgeIcons.ELEVATION) { onChoose(actions.onStats) }
-    if (kind == PathKind.TRACK) {
+    if (conditions.canContinue(path)) {
         MenuItem(
             Messages.Files.CONTINUE_RECORDING,
             JiudgeIcons.FIBER_MANUAL_RECORD,
-            enabled = false,
             isFilled = true,
             iconColor = Jiudge.extendedColors.record,
-        ) {}
+        ) { onChoose(actions.onContinue) }
     }
-    MenuItem(Messages.Files.RENAME, JiudgeIcons.RENAME) { onChoose(actions.onRename) }
-    MenuItem(Messages.Files.EXPORT_GPX, JiudgeIcons.DOWNLOAD, enabled = canExport) { onChoose(actions.onExport) }
-    MenuItem(Messages.Files.SHARE_GPX, JiudgeIcons.SHARE, enabled = canExport) { onChoose(actions.onShare) }
+    MenuItem(Messages.Files.RENAME, JiudgeIcons.RENAME, enabled = conditions.canChange(path)) { onChoose(actions.onRename) }
+    MenuItem(Messages.Files.EXPORT_GPX, JiudgeIcons.DOWNLOAD, enabled = conditions.canExport) { onChoose(actions.onExport) }
+    MenuItem(Messages.Files.SHARE_GPX, JiudgeIcons.SHARE, enabled = conditions.canExport) { onChoose(actions.onShare) }
     MenuItem(Messages.Files.SAVE_IMAGE, JiudgeIcons.IMAGE, enabled = false) {}
-    if (kind == PathKind.TRACK) MenuItem(Messages.Files.MAKE_VIDEO, JiudgeIcons.MOVIE, enabled = false) {}
-    MenuItem(Messages.Files.DELETE, JiudgeIcons.DELETE, textColor = danger, iconColor = danger) { onChoose(actions.onDelete) }
+    if (path.kind == PathKind.TRACK) MenuItem(Messages.Files.MAKE_VIDEO, JiudgeIcons.MOVIE, enabled = false) {}
+    MenuItem(Messages.Files.DELETE, JiudgeIcons.DELETE, enabled = conditions.canChange(path), textColor = danger, iconColor = danger) {
+        onChoose(actions.onDelete)
+    }
 }
 
 @Composable
@@ -557,9 +590,12 @@ private fun previewList(
 ) = fileListOf(Listing(paths, unreadable), null, kind, ManagerSort.ADDED, query)
 
 @Composable
-private fun PreviewScreen(list: FileList) {
+private fun PreviewScreen(
+    list: FileList,
+    conditions: RowConditions = RowConditions(),
+) {
     JiudgeTheme {
-        FileManagerContent(list, "文件／Jiudge", rememberLazyListState(), true, true, ListActions(), RowActions(), {}, {})
+        FileManagerContent(list, "文件／Jiudge", rememberLazyListState(), true, conditions, ListActions(), RowActions(), {}, {})
     }
 }
 
@@ -583,13 +619,25 @@ private fun FileManagerEmptyPreview() = PreviewScreen(previewList(kind = PathKin
 private fun FileManagerNoAccessPreview() =
     PreviewScreen(fileListOf(null, Messages.Permission.NO_FILE_ACCESS, PathKind.TRACK, ManagerSort.ADDED, ""))
 
+/** 接續錄製中的原檔. */
+@LightDarkPreview
+@Preview(fontScale = 2f)
+@Composable
+private fun RecordingSourcePreview() =
+    PreviewScreen(
+        previewList(),
+        RowConditions(recording = RecState.RECORDING, source = PREVIEW_PATHS.first { it.kind == PathKind.TRACK }.file),
+    )
+
 @LightDarkPreview
 @Preview(fontScale = 2f)
 @Composable
 private fun MoreMenuPreview() {
     JiudgeTheme {
         Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column(Modifier.width(240.dp)) { MoreMenuItems(PathKind.TRACK, canExport = true, RowActions()) {} }
+            Column(
+                Modifier.width(240.dp),
+            ) { MoreMenuItems(PREVIEW_PATHS.first { it.kind == PathKind.TRACK }, RowConditions(), RowActions()) {} }
         }
     }
 }

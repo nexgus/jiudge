@@ -52,6 +52,16 @@ class MapUiTest {
     }
 
     @Test
+    fun recordingBarTogglesPanel() {
+        val panel = MapUi(card = MapCard.RecordingPanel)
+        assertEquals(panel, MapUi(card = card).recordingBarPressed())
+        assertEquals(MapUi(), panel.recordingBarPressed())
+        assertEquals(MapUi(), panel.recordingEnded())
+        assertEquals(MapUi(card = card), MapUi(card = card).recordingEnded())
+        assertEquals(MapUi(), panel.tapped(MapHit.Blank))
+    }
+
+    @Test
     fun identifyKeyEntersAndLeavesMode() {
         assertEquals(identify, MapUi(card = card).identifyKeyPressed())
         assertEquals(MapUi(), identify.copy(symbol = symbol).identifyKeyPressed())

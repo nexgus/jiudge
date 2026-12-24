@@ -24,10 +24,16 @@ internal object PhotoFiles {
         return files.filter { it.isFile && !it.name.startsWith(".") }.map { it.name }.sorted()
     }
 
+    /** 移除最後一張時, 資料夾一併刪除. */
     fun remove(
         recId: String,
         file: String,
-    ) = deleteFile(File(dir(recId), file))
+    ) {
+        val dir = dir(recId)
+        deleteFile(File(dir, file))
+        // 仍有其他檔案時, 系統不刪除資料夾.
+        dir.delete()
+    }
 
     fun removeAll(recId: String) {
         val dir = dir(recId)

@@ -88,11 +88,9 @@ class PathShapeTest {
     }
 
     @Test
-    fun `distances convert both ways between the ground and the drawn line`() {
-        val shape = shapeOf(walk(0.0 to 0.0, 300.0 to 0.0, 300.0 to 200.0), metersPerDp = 4.0)
-        for (meters in listOf(0.0, 3.0, 299.0, 377.7, 500.0)) {
-            assertEquals(meters, shape.metersAt(0, shape.lengthAt(0, meters)), 0.2)
-        }
+    fun `ground distances are found on the drawn line`() {
+        val shape = shapeOf(walk(0.0 to 0.0, 300.0 to 0.0), metersPerDp = 4.0)
+        for (meters in listOf(0.0, 3.0, 150.0, 299.0, 300.0)) assertEquals(meters / 4, shape.lengthAt(0, meters), 0.1)
     }
 
     @Test

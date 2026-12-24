@@ -60,9 +60,23 @@ internal class MapScreenStateTest : MapScreenFixture() {
     // 定位鍵與待移動 (PES 表 4-2).
 
     @Test
-    fun firstFixAfterLaunchCentersOnce() {
+    fun firstFixAfterLaunchLeavesMapInPlace() {
         state.attach(map)
         state.onLayout(layout)
+        val before = map.camera
+        device.locate(here)
+        assertTrue(map.moves.isEmpty())
+        assertEquals(before, map.camera)
+        assertEquals(here, map.marks.location?.at)
+    }
+
+    @Test
+    fun locationKeyBeforeFirstFixCentersOnce() {
+        state.attach(map)
+        state.onLayout(layout)
+        state.onLocationKey()
+        assertEquals(listOf(Messages.Location.LOCATING), host.messages)
+        assertTrue(map.moves.isEmpty())
         device.locate(here)
         assertEquals(listOf(here), map.moves)
         device.locate(far)
@@ -70,9 +84,10 @@ internal class MapScreenStateTest : MapScreenFixture() {
     }
 
     @Test
-    fun staleFixDoesNotCenterAfterLaunch() {
+    fun staleFixDoesNotCenter() {
         state.attach(map)
         state.onLayout(layout)
+        state.onLocationKey()
         device.fix.value = LocationFix(24.0, 121.0, 0, true, 5f, null, null, null, null)
         assertTrue(map.moves.isEmpty())
         device.fixStale.value = false
@@ -133,6 +148,16 @@ internal class MapScreenStateTest : MapScreenFixture() {
         assertTrue(map.moves.isEmpty())
         device.locate(far)
         assertEquals(listOf(far), map.moves)
+    }
+
+    @Test
+    fun permissionGrantedWithoutLocationKeyLeavesMapInPlace() {
+        settle()
+        host.locationAccess = LocationAccess.DENIED
+        state.requestLocation()
+        assertEquals(1, host.requests)
+        device.locate(far)
+        assertTrue(map.moves.isEmpty())
     }
 
     @Test
@@ -238,11 +263,13 @@ internal class MapScreenStateTest : MapScreenFixture() {
     // 點選.
 
     @Test
-    fun hintIsShownOnlyOnce() {
+    fun tapHidesAndShowsKeysWithoutMessage() {
         settle()
-        repeat(3) { state.onTap(10f, 10f) }
+        state.onTap(10f, 10f)
         assertTrue(state.ui.value.isHidden)
-        assertEquals(listOf(Messages.MapRoutes.BUTTONS_HIDDEN), host.messages)
+        state.onTap(10f, 10f)
+        assertFalse(state.ui.value.isHidden)
+        assertTrue(host.messages.isEmpty())
     }
 
     @Test
@@ -315,7 +342,7 @@ internal class MapScreenStateTest : MapScreenFixture() {
     fun crosshairQueryShowsSymbolAndLocksMap() {
         settle(zoom = 14.6)
         state.onIdentifyKey()
-        assertEquals(CrosshairMark.PLAIN, map.marks.crosshair)
+        assertTrue(map.marks.hasCrosshair)
         queries.found = Result.success(listOf(symbol))
         state.identifyAtCrosshair()
         assertEquals(15, queries.asked.single().second)

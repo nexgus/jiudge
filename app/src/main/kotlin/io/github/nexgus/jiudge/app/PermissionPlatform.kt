@@ -15,13 +15,13 @@ interface PermissionPlatform {
 
     fun isBatteryUnrestricted(): Boolean
 
-    /** 顯示系統的權限對話框, 使用者回應後返回. */
+    /** 顯示系統的權限對話框, 使用者回應後返回. Android 11 以上的背景定位則為定位權限頁, 使用者離開後返回. */
     suspend fun requestPermissions(permissions: List<String>)
 
     /** 開啟所有檔案存取權的設定頁, 使用者回到 Jiudge 時返回. */
     suspend fun openAllFilesSettings()
 
-    /** 開啟 Jiudge 在系統設定中的權限頁, 使用者回到 Jiudge 時返回. */
+    /** 開啟 Jiudge 在系統設定中的應用程式資訊頁, 使用者回到 Jiudge 時返回. */
     suspend fun openAppSettings()
 
     /** 開啟解除電池用量限制的系統對話框, 使用者回到 Jiudge 時返回. */

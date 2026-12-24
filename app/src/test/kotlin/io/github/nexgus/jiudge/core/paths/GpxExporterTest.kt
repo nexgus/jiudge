@@ -18,7 +18,7 @@ class GpxExporterTest {
             PlanSegment(listOf(ll(24.0, 121.0), ll(24.1, 121.0))),
             PlanSegment(listOf(ll(24.1, 121.0), ll(24.1, 121.1))),
             PlanSegment(listOf(ll(25.0, 121.0), ll(25.1, 121.0)), gap = true),
-        ).copy(name = "A & <B> \"C\"\u0001", added = listOf(AddedPlace("1", "涼亭", ll(24.0, 121.0), 0.0)))
+        ).copy(name = "A & <B> \"C\"\u0001", hidden = listOf(HiddenPlace("涼亭", "peak", ll(24.0, 121.0))))
 
     @Test
     fun `a plan writes one route per part without waypoints or places`() {

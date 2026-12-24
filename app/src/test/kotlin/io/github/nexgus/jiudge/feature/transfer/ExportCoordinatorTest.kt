@@ -6,6 +6,7 @@ import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.StorageRule
 import io.github.nexgus.jiudge.core.storage.has
 import io.github.nexgus.jiudge.core.storage.put
+import io.github.nexgus.jiudge.ui.SnackbarAction
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -25,7 +26,9 @@ class ExportCoordinatorTest {
     private val scope = CoroutineScope(Dispatchers.Unconfined)
     private val io = QueuedDispatcher()
     private val store = PathStore()
-    private val messages = mutableListOf<String>()
+    private val messages = mutableListOf<Pair<String, SnackbarAction?>>()
+    private val openedFolders = mutableListOf<File>()
+    private var canOpen = true
     private val shared = mutableListOf<File>()
     private var access = true
     private val exporter =
@@ -39,8 +42,16 @@ class ExportCoordinatorTest {
                     shared += file
                 }
 
-                override fun showMessage(text: String) {
-                    messages += text
+                override fun openFolder(dir: File): Boolean {
+                    openedFolders += dir
+                    return canOpen
+                }
+
+                override fun showMessage(
+                    text: String,
+                    action: SnackbarAction?,
+                ) {
+                    messages += text to action
                 }
             },
             io,
@@ -56,10 +67,24 @@ class ExportCoordinatorTest {
         exporter.exportGpx(file)
         val text = File(dirs.jiudge, "exports/上山.gpx").readText()
         assertTrue(text.contains("<trkpt"))
-        assertEquals(1, messages.size)
-        assertTrue(messages.single(), messages.single().startsWith("已存到 ") && "上山.gpx" in messages.single())
+        val (message, action) = messages.single()
+        assertEquals("已存到 文件／Jiudge／exports／上山.gpx。", message)
+        assertEquals("開啟位置", action!!.label)
+        assertTrue(openedFolders.isEmpty())
         assertFalse(exporter.busy.value)
         assertTrue(shared.isEmpty())
+    }
+
+    @Test
+    fun `the message opens the folder or tells the location when nothing can open it`() {
+        exporter.exportGpx(store.saveNew(track(), "上山"))
+        val open = messages.single().second!!
+        open.onClick()
+        assertEquals(listOf(File(dirs.jiudge, "exports")), openedFolders)
+        assertEquals(1, messages.size)
+        canOpen = false
+        open.onClick()
+        assertEquals("這支手機無法直接開啟資料夾，檔案位於 文件／Jiudge／exports／上山.gpx。" to null, messages.last())
     }
 
     @Test

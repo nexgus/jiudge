@@ -2,28 +2,15 @@ package io.github.nexgus.jiudge.core.profile
 
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Typeface
 import androidx.compose.ui.geometry.Size
-import androidx.core.graphics.PathParser
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
 import io.github.nexgus.jiudge.core.elevation.Profile
 import io.github.nexgus.jiudge.core.elevation.SlopeScale
 import io.github.nexgus.jiudge.core.places.ProfileMark
-
-/** 圖釘的字形 (Material Symbols 的 location_on 實心), 檢視框高 960. */
-private const val PIN_SHAPE =
-    "M480,853Q466,853 452,848Q438,843 427,833Q362,773 312,716Q262,659 228.5,605.5Q195,552 177.5,502.5Q160,453 160,408" +
-        "Q160,258 256.5,169Q353,80 480,80Q607,80 703.5,169Q800,258 800,408Q800,453 782.5,502.5Q765,552 731.5,605.5" +
-        "Q698,659 648,716Q598,773 533,833Q522,843 508,848Q494,853 480,853Z" +
-        "M480,480Q513,480 536.5,456.5Q560,433 560,400Q560,367 536.5,343.5Q513,320 480,320Q447,320 423.5,343.5" +
-        "Q400,367 400,400Q400,433 423.5,456.5Q447,480 480,480Z"
-private const val PIN_CENTER_X = 480f
-private const val PIN_TOP = 80f
-private const val PIN_TIP = 853f
 
 /** 標籤中的字元間距, 以字級的倍數表示. */
 private const val LETTER_SPACING = 0.5f / 12
@@ -71,18 +58,6 @@ internal class ChartPens(
         }
     private val letters = Paint(Paint.ANTI_ALIAS_FLAG).apply(::styleText)
     private val letterHalo = Paint(halo).apply(::styleText)
-
-    /** 圖釘的外形, 原點為尖端. */
-    private val pin =
-        Path(PathParser.createPathFromPathData(PIN_SHAPE)).apply {
-            val ratio = dp(ChartDp.PIN_HEIGHT) / (PIN_TIP - PIN_TOP)
-            transform(
-                Matrix().apply {
-                    setTranslate(-PIN_CENTER_X, -PIN_TIP)
-                    postScale(ratio, ratio)
-                },
-            )
-        }
 
     val text: ChartText = letters.fontMetrics.let { ChartText(it.descent - it.ascent, letters::measureText) }
 
@@ -151,18 +126,10 @@ internal class ChartPens(
     }
 
     private fun Canvas.drawMark(placed: PlacedMark) {
-        val own = placed.mark.addedId != null
-        withTranslation(placed.point.x, placed.point.y) {
-            if (own) {
-                drawPath(pin, halo)
-                drawPath(pin, fill(colors.place))
-            } else {
-                drawDot(ChartDp.DOT_RADIUS, ChartDp.HALO, colors.label)
-            }
-        }
+        withTranslation(placed.point.x, placed.point.y) { drawDot(ChartDp.DOT_RADIUS, ChartDp.HALO, colors.label) }
         val name = placed.name ?: return
         drawText(name.text, name.bounds.left, name.bounds.top - letterHalo.fontMetrics.ascent, letterHalo)
-        drawLetters(name.text, name.bounds.left, name.bounds.top, if (own) colors.place else colors.cursor)
+        drawLetters(name.text, name.bounds.left, name.bounds.top, colors.cursor)
     }
 
     private fun Canvas.drawCursor(

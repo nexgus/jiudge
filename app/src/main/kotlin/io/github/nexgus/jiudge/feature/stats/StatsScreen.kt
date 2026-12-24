@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +45,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import io.github.nexgus.jiudge.core.places.ProfileMark
 import io.github.nexgus.jiudge.core.profile.Axis
 import io.github.nexgus.jiudge.core.profile.ChartColors
@@ -81,13 +78,7 @@ internal class StatsActions(
     val onAxis: (Axis) -> Unit = {},
     val onCursor: (Int?) -> Unit = {},
     val onMark: (ProfileMark) -> Unit = {},
-    val onAdd: () -> Unit = {},
-    val onRename: () -> Unit = {},
     val onRemove: () -> Unit = {},
-    val onHidden: () -> Unit = {},
-    val onRestore: (HiddenPlace) -> Unit = {},
-    val onName: (String) -> Unit = {},
-    val onDismissDialog: () -> Unit = {},
 )
 
 /** 統計畫面 (PES §11.6). 返回鍵由呼叫端的畫面堆疊處理. */
@@ -104,17 +95,11 @@ internal fun StatsScreen(
                 onAxis = state::selectAxis,
                 onCursor = state::moveCursor,
                 onMark = state::moveCursorTo,
-                onAdd = state::openAdd,
-                onRename = state::openRename,
                 onRemove = state::removePlace,
-                onHidden = state::openHidden,
-                onRestore = state::restorePlace,
-                onName = state::confirmName,
-                onDismissDialog = state::closeDialog,
             )
         }
     StatsContent(ui, actions)
-    StatsDialogs(ui, actions)
+    StatsFailureDialog(ui, actions)
 }
 
 @Composable
@@ -140,7 +125,7 @@ internal fun StatsContent(
             val isWide = maxWidth > maxHeight && maxWidth >= WIDE_WIDTH
             val isShort = maxHeight < SHORT_HEIGHT
             Column(Modifier.fillMaxSize()) {
-                StatsBar(ui, actions, isShort, insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                StatsBar(actions, isShort, insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
                 BoxWithConstraints(
                     Modifier
                         .weight(1f)
@@ -177,12 +162,10 @@ internal fun StatsContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StatsBar(
-    ui: StatsUi,
     actions: StatsActions,
     isShort: Boolean,
     insets: WindowInsets,
 ) {
-    var isMenuOpen by remember { mutableStateOf(false) }
     TopAppBar(
         title = {},
         navigationIcon = {
@@ -196,22 +179,6 @@ private fun StatsBar(
                 JiudgeIcon(JiudgeIcons.IMAGE, contentDescription = null, size = IconSize.SMALL)
                 Spacer(Modifier.width(8.dp))
                 Text(Messages.Files.SAVE_IMAGE, style = Jiudge.textStyles.button)
-            }
-            Box {
-                IconButton(onClick = { isMenuOpen = true }) {
-                    JiudgeIcon(JiudgeIcons.MORE_VERT, contentDescription = Messages.Accessibility.MORE)
-                }
-                DropdownMenu(expanded = isMenuOpen, onDismissRequest = { isMenuOpen = false }) {
-                    DropdownMenuItem(
-                        text = { Text(Messages.Stats.HIDDEN_PLACES, style = Jiudge.textStyles.body) },
-                        leadingIcon = { JiudgeIcon(JiudgeIcons.UNDO, contentDescription = null) },
-                        enabled = ui.canRestorePlaces,
-                        onClick = {
-                            isMenuOpen = false
-                            actions.onHidden()
-                        },
-                    )
-                }
             }
         },
         expandedHeight = if (isShort) SHORT_BAR_HEIGHT else TopAppBarDefaults.TopAppBarExpandedHeight,
@@ -274,7 +241,6 @@ private fun chartColors(): ChartColors {
             grid = scheme.outlineVariant.toArgb(),
             label = scheme.onSurfaceVariant.toArgb(),
             cursor = scheme.onSurface.toArgb(),
-            place = scheme.primary.toArgb(),
             halo = scheme.surface.toArgb(),
             junction = scheme.outline.toArgb(),
             dark = isDark,

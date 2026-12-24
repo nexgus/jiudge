@@ -158,9 +158,11 @@ class PermissionCoordinator(
         if (platform.sdkInt == Build.VERSION_CODES.Q && isBlocked(permission)) {
             requestRuntime(RuntimePermission.BACKGROUND_LOCATION, permission)
         } else if (ask(PermissionDialog.BackgroundLocation)) {
-            if (platform.sdkInt >= Build.VERSION_CODES.R) {
+            if (isBlocked(permission)) {
+                // Android 11 以上. 系統不再開啟定位權限頁, 改由應用程式資訊頁進入. 用途已說明, 不另顯示對話框.
                 platform.openAppSettings()
             } else {
+                // Android 11 以上時, 系統直接開啟 Jiudge 的定位權限頁.
                 requestRuntime(RuntimePermission.BACKGROUND_LOCATION, permission)
             }
         }

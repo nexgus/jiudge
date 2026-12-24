@@ -3,13 +3,13 @@ package io.github.nexgus.jiudge.feature.stats
 import io.github.nexgus.jiudge.core.elevation.ProfileSample
 import io.github.nexgus.jiudge.core.elevation.SlopeClass
 import io.github.nexgus.jiudge.core.elevation.TraceStats
-import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import io.github.nexgus.jiudge.core.places.ProfileMark
 import io.github.nexgus.jiudge.core.profile.Axis
-import io.github.nexgus.jiudge.feature.map.distanceText
-import io.github.nexgus.jiudge.feature.map.metersText
 import io.github.nexgus.jiudge.feature.map.speedText
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.distanceText
+import io.github.nexgus.jiudge.ui.durationText
+import io.github.nexgus.jiudge.ui.metersText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,11 +29,8 @@ internal data class StatsUi(
     val cursor: Int? = null,
     /** 使用者點選的地點. 數個地點在同一個取樣點時, 用於決定游標在哪一個地點上. */
     val picked: ProfileMark? = null,
-    /** 已移除的自動標示的地點. */
-    val hidden: List<HiddenPlace> = emptyList(),
-    /** 檔案尚未定案的對象不能增減地點 (PES §8.4). */
-    val canEditPlaces: Boolean = false,
-    val dialog: StatsDialog? = null,
+    /** 檔案尚未定案的對象不能移除地點 (PES §8.4). */
+    val canRemovePlaces: Boolean = false,
     /** 讀取或計算失敗的原因. */
     val failure: String? = null,
 ) {
@@ -43,51 +40,14 @@ internal data class StatsUi(
     /** 總時間為零時不能以時間為橫軸 (PES §8.3). */
     val canSelectTime: Boolean get() = hasElevation && (stats?.time?.totalMs ?: 0) > 0
 
-    val canRestorePlaces: Boolean get() = canEditPlaces && hidden.isNotEmpty()
-
     val cursorSample: ProfileSample? get() = cursor?.let { stats?.profile?.samples?.getOrNull(it) }
 
     /** 游標所在的地點. 游標不在地點上時為 null. */
     val cursorMark: ProfileMark?
         get() {
             val here = marks.filter { it.sample == cursor }
-            return here.firstOrNull { it.addedId == picked?.addedId && it.place == picked?.place } ?: here.firstOrNull()
+            return here.firstOrNull { it.place == picked?.place } ?: here.firstOrNull()
         }
-
-    /** 游標處可對地點進行的操作 (PES §8.4). [canEditPlaces] 為 false 時全部停用. */
-    val placeActions: List<PlaceAction>
-        get() {
-            val mark = cursorMark
-            return when {
-                cursorSample == null -> emptyList()
-                mark == null -> listOf(PlaceAction.ADD)
-                mark.addedId != null -> listOf(PlaceAction.RENAME, PlaceAction.REMOVE)
-                else -> listOf(PlaceAction.REMOVE)
-            }
-        }
-}
-
-internal enum class PlaceAction(
-    val label: String,
-) {
-    ADD(Messages.Stats.ADD_PLACE),
-    RENAME(Messages.Stats.RENAME_PLACE),
-    REMOVE(Messages.Stats.REMOVE_PLACE),
-}
-
-internal sealed interface StatsDialog {
-    /** 在取樣點 [sample] 加入地點. */
-    data class Add(
-        val sample: Int,
-    ) : StatsDialog
-
-    data class Rename(
-        val id: String,
-        val name: String,
-    ) : StatsDialog
-
-    /** 已移除的地點. */
-    data object Hidden : StatsDialog
 }
 
 /** @property slope 項目名稱前的箭頭所表示的坡度. 沒有箭頭時為 null. */
@@ -143,7 +103,7 @@ internal fun statGroups(
                 StatItem(Messages.Stats.TOTAL_TIME, durationText(time.totalMs)),
                 StatItem(Messages.Stats.MOVING_TIME, durationText(time.movingMs)),
                 // 取畫面上兩個時間的差, 使三者一致.
-                StatItem(Messages.Stats.STILL_TIME, secondsText(time.totalMs / MS_PER_S - time.movingMs / MS_PER_S)),
+                StatItem(Messages.Stats.STILL_TIME, durationText(time.totalMs / MS_PER_S * MS_PER_S - time.movingMs / MS_PER_S * MS_PER_S)),
             ),
         ),
         StatGroup(
@@ -171,18 +131,11 @@ internal fun cursorItems(
     )
 
 /** 地點的類別的名稱. */
-internal val ProfileMark.kindName: String get() = place?.let { placeKindName(it.kind) } ?: Messages.Stats.ADDED_KIND
-
-internal fun placeKindName(code: String): String = Messages.PLACE_KINDS[code].orEmpty()
-
-/** "時:分:秒", 不足一秒者捨去. */
-internal fun durationText(ms: Long): String = secondsText(ms / MS_PER_S)
-
-private fun secondsText(seconds: Long): String = String.format(Locale.ROOT, "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+internal val ProfileMark.kindName: String get() = Messages.PLACE_KINDS[place.kind].orEmpty()
 
 private fun optionalDistance(meters: Double?): String = meters?.let(::distanceText) ?: Messages.Common.NO_DATA
 
-private fun dateTimeText(
+internal fun dateTimeText(
     ms: Long,
     zone: ZoneId,
 ): String = DATE_TIME.format(Instant.ofEpochMilli(ms).atZone(zone))

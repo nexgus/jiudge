@@ -6,6 +6,7 @@ import io.github.nexgus.jiudge.core.elevation.TimeStats
 import io.github.nexgus.jiudge.core.elevation.TraceStats
 import io.github.nexgus.jiudge.core.places.Place
 import io.github.nexgus.jiudge.core.places.ProfileMark
+import io.github.nexgus.jiudge.ui.durationText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -133,19 +134,12 @@ class StatsModelTest {
 
     @Test
     fun `the tapped place wins over the others at the same sample`() {
-        val own = ProfileMark("休息", 1, "0a1b2c3d", null)
-        val summit = ProfileMark("大屯山", 1, null, Place("大屯山", "summit", 1092, at, null))
-        val ui = StatsUi(stats = stats(), marks = listOf(own, summit), cursor = 1)
-        assertEquals(own, ui.cursorMark)
+        val trailhead = ProfileMark(1, Place("登山口", "trailhead", null, at, null))
+        val summit = ProfileMark(1, Place("大屯山", "summit", 1092, at, null))
+        val ui = StatsUi(stats = stats(), marks = listOf(trailhead, summit), cursor = 1)
+        assertEquals(trailhead, ui.cursorMark)
         assertEquals(summit, ui.copy(picked = summit).cursorMark)
-        // 改名後仍為同一個地點.
-        assertEquals(own, ui.copy(picked = own.copy(name = "舊名")).cursorMark)
         assertNull(ui.copy(cursor = 0).cursorMark)
-        assertEquals(listOf("改名", "移除"), ui.placeActions.map { it.label })
-        assertEquals(listOf("移除"), ui.copy(picked = summit).placeActions.map { it.label })
-        assertEquals(listOf("加入地點"), ui.copy(cursor = 0).placeActions.map { it.label })
-        assertEquals(emptyList<PlaceAction>(), ui.copy(cursor = null).placeActions)
-        assertEquals("自行加入", own.kindName)
         assertEquals("山頭", summit.kindName)
     }
 }

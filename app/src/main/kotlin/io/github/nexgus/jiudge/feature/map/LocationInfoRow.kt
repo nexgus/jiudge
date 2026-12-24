@@ -5,6 +5,7 @@ import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.location.SignalRating
 import io.github.nexgus.jiudge.core.location.rating
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.metersText
 import kotlin.math.roundToInt
 
 /** "定位資訊" 對話框中座標以外的一列. [rating] 為訊號的等級, 只用於平均訊號強度. */

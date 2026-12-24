@@ -54,9 +54,6 @@ internal interface MapHandle {
     ): List<PaintedPath>
 }
 
-/** 畫面中央的準心. [ON_PATH] 為落在編輯中或量測中的點或路線上. */
-internal enum class CrosshairMark { NONE, PLAIN, ON_PATH }
-
 /** 現在位置標記的狀態 (PES 表 4-1). */
 internal enum class LocationSource { SATELLITE, NETWORK, STALE }
 
@@ -83,5 +80,6 @@ internal data class MapMarks(
     val pinName: String? = null,
     val identified: LatLong? = null,
     val candidates: List<LatLong> = emptyList(),
-    val crosshair: CrosshairMark = CrosshairMark.NONE,
+    /** 畫面中央有準心. */
+    val hasCrosshair: Boolean = false,
 )

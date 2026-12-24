@@ -10,7 +10,7 @@ class ShareProvider : FileProvider() {
     companion object {
         private const val AUTHORITY = "io.github.nexgus.jiudge.share"
 
-        /** 接收的 App 用於讀取 [file] 的 URI. [file] 須位於 `{app}/share/` 或匯出子資料夾. */
+        /** 接收的 App 用於讀取 [file] 的 URI. [file] 須位於 `{app}/share/`. */
         fun uriOf(
             context: Context,
             file: File,

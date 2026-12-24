@@ -200,11 +200,6 @@ object Messages {
         const val TOO_MANY = "符合的地點超過 50 個，請輸入更完整的名稱。"
 
         fun preparingBanner(percent: String): String = "正在準備地點搜尋…$percent"
-
-        fun distance(
-            distance: String,
-            direction: String,
-        ): String = "距離現在位置 $distance，在${direction}方"
     }
 
     /** 地點類別 (PES 表 4-6) 的名稱. 索引值為地點索引中的類別代碼 (PIS §2.6). */
@@ -242,9 +237,6 @@ object Messages {
         fun zone(meridian: Int): String = "東經 $meridian 度分帶"
     }
 
-    /** 八個方位的名稱 (PES §11.9), 由正北起順時針. */
-    val DIRECTIONS = listOf("北", "東北", "東", "東南", "南", "西南", "西", "西北")
-
     object Identify {
         const val HINT = "點一下地圖上的符號，或把符號移到中央的準心後按「查詢」。"
         const val NO_SYMBOL = "這裡沒有可查詢的符號。"
@@ -259,25 +251,17 @@ object Messages {
     /** 規劃路線的編輯與量測. */
     object Planning {
         const val NO_ROAD_NEARBY = "準心附近沒有步道或道路。"
-        const val NO_ROAD_AT_START = "現在位置附近沒有步道或道路，請自行選擇起點。"
-        const val NO_ROAD_AT_LOCATION = "現在位置附近沒有步道或道路，無法量測。"
-        const val NO_ROAD_AT_PLACE = "這個地點附近沒有步道或道路，無法量測。"
         const val ROUTE_NOT_FOUND = "找不到通往這裡的步道或道路。"
         const val ROUTE_TIMEOUT = "路線計算太久，請在近一點的地方加點。"
-        const val TOO_CLOSE = "這裡和相鄰的點太近了。"
+        const val TOO_CLOSE = "這裡和最後一點太近了。"
         const val ROUTING_UNREADABLE_TITLE = "無法讀取路網資料"
         const val ROUTING_UNREADABLE_BODY = "請重新開啟 Jiudge，再依畫面指示重新下載路網資料。"
 
-        const val ADD_POINT = "+"
-        const val REMOVE_LAST = "−"
-        const val MOVE_POINT = "移動此點"
-        const val REMOVE_POINT = "移除此點"
-        const val INSERT_POINT = "插入點"
-        const val CONFIRM_MOVE = "確定"
-        const val CANCEL_MOVE = "取消移動"
+        const val ADD_POINT = "加入一點"
+        const val REMOVE_LAST = "取消一點"
         const val STATS = "統計"
         const val SAVE = "儲存"
-        const val CANCEL = "取消"
+        const val CANCEL = "放棄編輯"
         const val END_MEASURE = "結束"
 
         const val TOTAL_DISTANCE = "總距離"
@@ -285,7 +269,7 @@ object Messages {
         const val ASCENT = "累計爬升"
         const val DESCENT = "累計下降"
 
-        const val DISCARD_TITLE = "放棄規劃"
+        const val DISCARD_TITLE = "放棄編輯"
         const val DISCARD_BODY = "有變更尚未儲存，確定要放棄嗎？"
         const val DISCARD = "放棄"
         const val KEEP_EDITING = "繼續編輯"
@@ -316,12 +300,119 @@ object Messages {
         const val CLOSE_ALL = "全部關閉"
         const val CHOOSE_TITLE = "選擇路線"
         const val CANCEL = "取消"
-        const val SLOPE_HINT = "打開坡度開關，路線會依坡度顯示不同的顏色。"
 
         fun photoCount(count: Int): String = "$count 張"
 
         const val NO_DEM_FOR_SLOPE = "沒有高程資料，無法顯示坡度。"
-        const val BUTTONS_HIDDEN = "再點一下地圖，即可恢復顯示按鍵。"
+    }
+
+    /** 錄製狀態列, 錄製面板, 錄製的對話框與通知 (PES 第 9 章). */
+    object Recording {
+        const val RECORDING = "錄製中"
+        const val PAUSED = "已暫停"
+        const val LOCATING = "定位中"
+        const val ASCENT = "爬升"
+        const val REMAINING = "剩餘"
+        const val ARRIVED = "已抵達"
+
+        const val PAUSE = "暫停"
+        const val RESUME = "繼續錄製"
+        const val END = "結束"
+        const val GUIDANCE = "導引"
+        const val STATS = "本次統計"
+        const val PHOTOS = "照片"
+        const val CANCEL = "取消"
+
+        const val START_FAILED_TITLE = "無法開始錄製"
+        const val CONTINUE_TITLE = "接續錄製"
+        const val CONTINUE_CONFIRM = "開始接續"
+        const val END_TITLE = "結束錄製"
+        const val SAVE = "儲存"
+        const val DISCARD = "不儲存"
+        const val DISCARD_TITLE = "不儲存這次錄製"
+        const val DISCARD_NEW = "這次錄製的軌跡和照片都會刪除，而且無法復原。"
+        const val RECOVERED_TITLE = "有尚未儲存的錄製"
+        const val RECOVERED_END = "結束錄製"
+        const val WRITE_FAILED_TITLE = "錄製已暫停"
+
+        const val LOCATION_OFF = "手機的定位功能已關閉，目前無法記錄位置。點此開啟。"
+        const val NOTIFICATIONS_OFF = "通知已關閉，螢幕關閉時無法得知錄製狀態。點此開啟通知。"
+
+        const val NOTIFICATION_LOCATION_OFF = "定位功能已關閉"
+        const val ALERT_TITLE = "錄製異常"
+        const val ALERT_LOCATION_OFF = "手機的定位功能已關閉"
+        const val ALERT_WRITE_FAILED = "無法寫入軌跡，錄製已暫停"
+
+        fun locating(accuracyM: Int): String = "定位中（精度 $accuracyM 公尺）"
+
+        fun continueBody(name: String): String = "新的軌跡會接在「$name」的最後面，儲存後會取代原本的檔案。"
+
+        fun discardContinued(name: String): String = "這次新增的軌跡和照片會刪除，「$name」原本的內容不受影響。"
+
+        fun recoveredBody(
+            startedAt: String,
+            distance: String,
+        ): String = "上次的錄製（$startedAt 開始，已走 $distance）還沒有儲存。"
+
+        fun saved(name: String): String = "已儲存「$name」。"
+
+        fun writeFailedBody(reason: String): String = "無法寫入軌跡（$reason），錄製已暫停。已記錄的位置都已保存。"
+
+        fun noFix(minutes: Int): String = "已經 $minutes 分鐘收不到定位訊號。"
+
+        fun photoCount(count: Int): String = "$count 張"
+
+        /** 錄製的通知的內容. [guidance] 為 [remaining] 或 [ARRIVED], 只在錄製中且導引中時有值. */
+        fun notification(
+            elapsed: String,
+            distance: String,
+            guidance: String?,
+        ): String = listOfNotNull(elapsed, distance, guidance).joinToString("・")
+
+        fun remaining(distance: String): String = "$REMAINING $distance"
+
+        fun notificationNoFix(minutes: Int): String = "$minutes 分鐘收不到定位訊號"
+
+        fun alertNoFix(minutes: Int): String = "已經 $minutes 分鐘收不到定位訊號"
+    }
+
+    /** 導引的對話框與訊息 (PES §9.8). */
+    object Guidance {
+        const val TITLE = "導引"
+        const val BACKTRACK = "原路返回起點"
+        const val REVERSE = "反向導引"
+        const val END = "結束導引"
+        const val CURRENT_MARK = "（導引中）"
+        const val CLOSE = "關閉"
+
+        const val DIRECTION_TITLE = "導引方向"
+        const val DIRECTION_REVERSED = "反向導引"
+        const val DIRECTION_ORIGINAL = "依原方向"
+
+        const val ENDED = "導引已結束。"
+
+        fun directionBody(name: String): String = "現在位置比較靠近「$name」的終點，要從終點往起點導引嗎？"
+    }
+
+    /** 照片檢視畫面與照片的加入 (PES §9.9, §11.7). */
+    object Photos {
+        const val REMOVE = "從軌跡移除"
+        const val REMOVE_TITLE = "移除照片"
+        const val REMOVE_BODY = "要把這張照片從軌跡中移除嗎？相簿裡的原始照片不受影響。"
+        const val REMOVE_CONFIRM = "移除"
+        const val REMOVE_FAILED_TITLE = "移除失敗"
+        const val CANCEL = "取消"
+
+        /** 目前為第幾張與總張數. */
+        fun position(
+            index: Int,
+            total: Int,
+        ): String = "$index／$total"
+
+        fun notAdded(
+            count: Int,
+            reason: String,
+        ): String = "有 $count 張照片沒有加入軌跡（$reason）。"
     }
 
     object MainMenu {
@@ -401,16 +492,18 @@ object Messages {
         const val INVALID = "這不是有效的 GPX 檔。"
         const val TOO_FEW_POINTS = "檔案裡的點少於 2 個。"
         const val UNREADABLE = "無法讀取這個檔案。"
-        const val WHILE_EDITING = "正在編輯規劃路線，無法匯入 GPX。請先儲存或取消編輯。"
+        const val WHILE_EDITING = "正在編輯規劃路線，無法匯入 GPX。請先儲存或放棄編輯。"
 
         fun imported(name: String): String = "已匯入「$name」。"
     }
 
     object Export {
         const val FAILED_TITLE = "匯出失敗"
-        const val SHARE = "分享"
+        const val OPEN_LOCATION = "開啟位置"
 
         fun saved(location: String): String = "已存到 $location。"
+
+        fun cannotOpen(location: String): String = "這支手機無法直接開啟資料夾，檔案位於 $location。"
     }
 
     /** 統計畫面 (PES 第 8 章, §11.6). */
@@ -447,16 +540,8 @@ object Messages {
         const val CURSOR_SLOPE = "坡度"
         const val CURSOR_TIME = "時刻"
         const val CURSOR_ELAPSED = "經過時間"
-        const val ADDED_KIND = "自行加入"
 
-        const val ADD_PLACE = "加入地點"
-        const val RENAME_PLACE = "改名"
         const val REMOVE_PLACE = "移除"
-        const val ADD = "加入"
-        const val RENAME_PLACE_TITLE = "地點改名"
-        const val HIDDEN_PLACES = "已移除的地點"
-        const val RESTORE = "恢復"
-        const val CLOSE = "關閉"
         const val UNDO = "復原"
         const val PLACE_FAILED_TITLE = "無法儲存地點"
 
@@ -506,7 +591,6 @@ object Messages {
     }
 
     object Cards {
-        const val MEASURE_TO = "量測到此"
         const val BACK_TO_RESULTS = "回到搜尋結果"
         const val CLOSE = "關閉"
     }
@@ -521,9 +605,8 @@ object Messages {
         const val MY_LOCATION = "回到現在位置"
         const val PHOTOS = "照片"
         const val SLOPE = "坡度"
+        const val TRAILS_ON_TOP = "步道在上"
         const val MILEAGE = "里程"
-        const val ADD_POINT = "加入一點"
-        const val REMOVE_LAST_POINT = "移除最後一點"
         const val CLOSE = "關閉"
         const val CLEAR = "清除文字"
         const val MORE = "更多"
@@ -535,6 +618,14 @@ object Messages {
         const val ON = "開啟"
         const val OFF = "關閉"
 
+        const val RECORDING_STATUS = "錄製狀態, 點選開啟錄製面板"
+
         fun placeMark(name: String): String = "地點, $name"
+
+        /** [takenAt] 為拍攝時刻. 合一的標記為其中最早的一張. */
+        fun photoMark(
+            count: Int,
+            takenAt: String,
+        ): String = if (count == 1) "照片, $takenAt" else "照片 $count 張, $takenAt"
     }
 }

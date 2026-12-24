@@ -19,13 +19,32 @@ internal interface MapActions {
 
     fun openSearch()
 
+    fun onPhotosKey()
+
     fun onMileageKey()
 
     fun onSlopeKey()
 
+    fun onTrailsKey()
+
     fun onDirectionKey()
 
     fun onLocationKey()
+
+    fun startRecording()
+
+    /** 按錄製狀態列. */
+    fun onRecordingBar()
+
+    fun pauseRecording()
+
+    fun resumeRecording()
+
+    fun endRecording()
+
+    fun openGuidance()
+
+    fun openRecordingStats()
 
     fun startPlan()
 
@@ -49,14 +68,17 @@ internal interface MapActions {
 
     fun backToResults()
 
-    /** 由現在位置量測到卡片所指之處. */
-    fun measureToCard()
-
     fun openRouteStats()
 
     fun nextPass()
 
     fun editRoute()
+
+    /** 接續路線卡所說明的錄製軌跡. */
+    fun continueRoute()
+
+    /** 導引至路線卡所說明的路線. */
+    fun guideRoute()
 
     fun closeRoute()
 

@@ -42,17 +42,20 @@ import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeDialog
 import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.distanceText
+import io.github.nexgus.jiudge.ui.metersText
 
-/** 路線卡 (PES 表 11-4). [ascentM] 計算完成之前與沒有高程資料時為 null. */
+/** 路線卡 (PES 表 11-4). [ascentM] 計算完成之前與沒有高程資料時為 null. [isGuided] 為導引的對象. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.RouteCardContent(
     route: OpenedPath,
     ascentM: Double?,
+    isGuided: Boolean = false,
 ) {
     // 名稱可能為區分路線的唯一依據, 因此完整顯示, 過長時卡片的內容可捲動.
     CardTitle(route.path.name, maxLines = Int.MAX_VALUE)
-    KindLabel(route.path.kind, Modifier.padding(top = 4.dp))
+    KindLabel(route.path.kind, Modifier.padding(top = 4.dp), isGuided)
     FlowRow(
         Modifier.padding(top = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(28.dp),
@@ -61,21 +64,20 @@ internal fun ColumnScope.RouteCardContent(
         Metric(Messages.MapRoutes.DISTANCE, AnnotatedString(distanceText(route.distanceM)))
         Metric(Messages.MapRoutes.ASCENT, AnnotatedString(metersText(ascentM)))
         val photos = route.path.photos.size
-        if (photos > 0) Metric(Messages.MapRoutes.PHOTOS, photoCountText(photos))
+        if (photos > 0) Metric(Messages.MapRoutes.PHOTOS, photoCountText(Messages.MapRoutes.photoCount(photos)))
     }
 }
 
-/** 單位的字級小於數字, 使基線與其他項對齊 (PIS §6.7). */
-private fun photoCountText(count: Int): AnnotatedString =
+/** [text] 為照片的張數. 單位的字級小於數字, 使基線與其他項對齊 (PIS §6.7). */
+internal fun photoCountText(text: String): AnnotatedString =
     buildAnnotatedString {
-        val text = Messages.MapRoutes.photoCount(count)
         val digits = text.takeWhile { it.isDigit() }
         append(digits)
         withStyle(SpanStyle(fontSize = 0.8.em)) { append(text.removePrefix(digits)) }
     }
 
 @Composable
-private fun Metric(
+internal fun Metric(
     label: String,
     value: AnnotatedString,
 ) {
@@ -85,24 +87,28 @@ private fun Metric(
     }
 }
 
+/** [isRecording] 為錄製期間, 包括已暫停. 這時可以導引, 而不能接續錄製. */
 @Composable
 internal fun RouteCardButtons(
     route: OpenedPath,
     canEdit: Boolean,
+    isRecording: Boolean,
     actions: MapActions,
 ) {
     CardButton(JiudgeIcons.ELEVATION, Messages.MapRoutes.STATS, onClick = actions::openRouteStats)
     if (route.passCount > 1) CardButton(JiudgeIcons.SWAP_VERT, Messages.MapRoutes.SWITCH_PASS, onClick = actions::nextPass)
+    if (isRecording) CardButton(JiudgeIcons.ROUTE, Messages.Recording.GUIDANCE, onClick = actions::guideRoute)
     when (route.path.kind) {
         PathKind.PLAN -> CardButton(JiudgeIcons.EDIT_ROAD, Messages.MapRoutes.EDIT, canEdit, onClick = actions::editRoute)
-        // 錄製尚未實作, 因此停用.
         PathKind.TRACK ->
-            CardButton(
-                JiudgeIcons.FIBER_MANUAL_RECORD,
-                Messages.MapRoutes.CONTINUE_RECORDING,
-                isEnabled = false,
-                isRecord = true,
-            ) {}
+            if (!isRecording) {
+                CardButton(
+                    JiudgeIcons.FIBER_MANUAL_RECORD,
+                    Messages.MapRoutes.CONTINUE_RECORDING,
+                    isRecord = true,
+                    onClick = actions::continueRoute,
+                )
+            }
     }
     CardButton(JiudgeIcons.CLOSE, Messages.MapRoutes.CLOSE, onClick = actions::closeRoute)
 }
@@ -177,14 +183,15 @@ private fun RouteRow(
     }
 }
 
-/** 種類的文字與線段圖例 (UX §4.9). */
+/** 種類的文字與線段圖例 (UX §4.9). [isGuided] 為導引的對象, 圖例加上導引光帶. */
 @Composable
-private fun KindLabel(
+internal fun KindLabel(
     kind: PathKind,
     modifier: Modifier = Modifier,
+    isGuided: Boolean = false,
 ) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        LineLegend(if (kind == PathKind.PLAN) PathStyleKind.PLAN else PathStyleKind.TRACK)
+        LineLegend(if (kind == PathKind.PLAN) PathStyleKind.PLAN else PathStyleKind.TRACK, isGuided)
         Spacer(Modifier.width(8.dp))
         Text(
             if (kind == PathKind.PLAN) Messages.MapRoutes.PLAN else Messages.MapRoutes.TRACK,
@@ -196,10 +203,14 @@ private fun KindLabel(
 
 /** 以 [kind] 在地圖上的顏色與線型畫出的一小段. */
 @Composable
-private fun LineLegend(kind: PathStyleKind) {
+private fun LineLegend(
+    kind: PathStyleKind,
+    isGuided: Boolean,
+) {
     Canvas(Modifier.size(width = 24.dp, height = 14.dp)) {
         val start = Offset(0f, center.y)
         val end = Offset(size.width, center.y)
+        if (isGuided) drawLine(Color(OverlayColors.GUIDANCE_BAND), start, end, strokeWidth = 12.dp.toPx())
         drawLine(Color(OverlayColors.OUTLINE), start, end, strokeWidth = 6.dp.toPx())
         val banding = kind.banding
         if (banding != null) drawLine(Color(banding.lightColor), start, end, strokeWidth = 4.dp.toPx())

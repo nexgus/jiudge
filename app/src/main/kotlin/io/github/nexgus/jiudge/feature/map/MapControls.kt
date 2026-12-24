@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowColumn
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import io.github.nexgus.jiudge.core.storage.MapOrientation
 import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.ui.IconSize
@@ -75,6 +79,7 @@ private fun MapKey(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     isOn: Boolean = false,
+    isFilled: Boolean = isOn,
     rotation: () -> Float = { 0f },
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -84,11 +89,11 @@ private fun MapKey(
         containerColor = if (isOn) scheme.primaryContainer else scheme.surfaceContainerHigh,
         contentColor = if (isOn) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
     ) {
-        JiudgeIcon(icon, contentDescription = description, modifier = Modifier.graphicsLayer { rotationZ = rotation() }, filled = isOn)
+        JiudgeIcon(icon, contentDescription = description, modifier = Modifier.graphicsLayer { rotationZ = rotation() }, filled = isFilled)
     }
 }
 
-/** 左上角的主選單鍵, 符號說明鍵與搜尋鍵. 符號說明模式中只有符號說明鍵, 編輯與量測中只有搜尋鍵, 移動一點時皆沒有. */
+/** 左上角的主選單鍵, 符號說明鍵與搜尋鍵. 符號說明模式中只有符號說明鍵, 編輯與量測中只有搜尋鍵. */
 @Composable
 internal fun LeftKeys(
     model: MapScreenModel,
@@ -105,9 +110,7 @@ internal fun LeftKeys(
             }
         }
         if (isMap || isIdentifying) SwitchKey(JiudgeIcons.HELP, Messages.Accessibility.IDENTIFY, isIdentifying, actions::onIdentifyKey)
-        if (!isIdentifying && model.plan?.isMoving != true) {
-            MapKey(JiudgeIcons.SEARCH, Messages.Accessibility.SEARCH, actions::openSearch)
-        }
+        if (!isIdentifying) MapKey(JiudgeIcons.SEARCH, Messages.Accessibility.SEARCH, actions::openSearch)
     }
 }
 
@@ -118,9 +121,10 @@ private fun SwitchKey(
     description: String,
     isOn: Boolean,
     onClick: () -> Unit,
+    isFilled: Boolean = isOn,
 ) {
     val state = if (isOn) Messages.Accessibility.ON else Messages.Accessibility.OFF
-    MapKey(icon, description, onClick, Modifier.semantics { stateDescription = state }, isOn)
+    MapKey(icon, description, onClick, Modifier.semantics { stateDescription = state }, isOn, isFilled)
 }
 
 @Composable
@@ -149,7 +153,8 @@ private fun MenuItem(
     )
 }
 
-/** 右下角的里程與坡度開關, 方向鍵與定位鍵. */
+/** 右下角的照片, 里程, 坡度與步道在上開關, 方向鍵與定位鍵. 高度不足時分為數欄, 定位鍵維持在最右下方. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun RightKeys(
     model: MapScreenModel,
@@ -158,10 +163,13 @@ internal fun RightKeys(
     modifier: Modifier = Modifier,
 ) {
     val isHeadingUp = model.orientation == MapOrientation.HEADING_UP
-    Column(modifier) {
+    FlowColumn(modifier, verticalArrangement = Arrangement.Bottom, horizontalArrangement = Arrangement.End) {
+        // 實心的照片圖示明暗相反而不易辨認, 因此開啟時仍為空心 (UX §3.8).
+        model.isPhotosOn?.let { SwitchKey(JiudgeIcons.IMAGE, Messages.Accessibility.PHOTOS, it, actions::onPhotosKey, isFilled = false) }
         model.switches?.let {
             SwitchKey(JiudgeIcons.LINEAR_SCALE, Messages.Accessibility.MILEAGE, it.isMileageOn, actions::onMileageKey)
             SwitchKey(JiudgeIcons.SLOPE, Messages.Accessibility.SLOPE, it.isSlopeOn, actions::onSlopeKey)
+            SwitchKey(JiudgeIcons.TRAILS_ON_TOP, Messages.Accessibility.TRAILS_ON_TOP, it.isTrailsOnTop, actions::onTrailsKey)
         }
         MapKey(
             JiudgeIcons.NAVIGATION,
@@ -177,12 +185,14 @@ internal fun RightKeys(
 /**
  * 卡片的容器. 位於按鍵列之上, 使按鍵列維持可見, 因此不使用 M3 的底部表單.
  *
- * 內容過多時只有內容捲動, [buttons] 固定在下方.
+ * 內容過多時只有內容捲動, [buttons] 固定在下方. 高度不足以固定時兩者一起捲動, [isButtonsFirst] 為 true 者這時
+ * 先排列按鍵, 使開啟時即看得到.
  */
 @Composable
 internal fun MapSheet(
     maxHeight: Dp,
     modifier: Modifier = Modifier,
+    isButtonsFirst: Boolean = false,
     buttons: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -201,6 +211,7 @@ internal fun MapSheet(
                 .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
         ) {
             if (isCompact) {
+                if (isButtonsFirst) SheetButtons(buttons)
                 content()
             } else {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(scroll), content = content)
@@ -208,7 +219,7 @@ internal fun MapSheet(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
             }
-            SheetButtons(buttons)
+            if (!isCompact || !isButtonsFirst) SheetButtons(buttons)
         }
     }
 }
@@ -222,24 +233,31 @@ private fun SheetButtons(buttons: @Composable () -> Unit) {
     ) { buttons() }
 }
 
+/** 卡片的按鍵. [isPrimary] 為填色的主要按鍵, 其圖示取填色上的文字色. */
 @Composable
 internal fun CardButton(
     icon: JiudgeIcons,
     label: String,
     isEnabled: Boolean = true,
     isRecord: Boolean = false,
+    isPrimary: Boolean = false,
     onClick: () -> Unit,
 ) {
-    TextButton(onClick = onClick, enabled = isEnabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)) {
+    val content: @Composable RowScope.() -> Unit = {
         JiudgeIcon(
             icon,
             contentDescription = null,
             filled = isRecord,
             size = IconSize.SMALL,
-            tint = if (isRecord && isEnabled) Jiudge.extendedColors.record else LocalContentColor.current,
+            tint = if (isRecord && isEnabled && !isPrimary) Jiudge.extendedColors.record else LocalContentColor.current,
         )
         Spacer(Modifier.width(6.dp))
         Text(label, style = Jiudge.textStyles.button)
+    }
+    if (isPrimary) {
+        Button(onClick, enabled = isEnabled, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), content = content)
+    } else {
+        TextButton(onClick, enabled = isEnabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), content = content)
     }
 }
 
@@ -249,7 +267,7 @@ internal fun hasRightKeys(
     ui: MapUi,
 ): Boolean = mode != MapMode.SYMBOL && !ui.isHidden
 
-/** 限時訊息的最小寬度. 橫式的卡片右側不足此寬度時, 限時訊息暫時蓋住卡片. */
+/** 限時訊息的最小寬度. 避開卡片或右下角的每一欄按鍵後不足此寬度時, 蓋住卡片或左側的欄. 定位鍵所在的一欄一律避開. */
 private val MIN_SNACKBAR_WIDTH = 240.dp
 
 /** 使限時訊息位於按鍵列與卡片之外, 並避開右下角的按鍵. */
@@ -262,7 +280,13 @@ internal fun Modifier.outsideMapControls(
     val density = LocalDensity.current
     val card = layout.card
     return with(density) {
-        val end = if (hasRightKeys(mode, ui)) 52.dp else 0.dp
+        val allKeys = layout.rightKeysWidth.toDp()
+        val end =
+            when {
+                !hasRightKeys(mode, ui) -> 0.dp
+                layout.width.toDp() - allKeys >= MIN_SNACKBAR_WIDTH -> max(allKeys, KEY_COLUMN_DP.dp)
+                else -> KEY_COLUMN_DP.dp
+            }
         val cardRight = card?.right?.toDp()?.takeIf { layout.isLandscape && layout.width.toDp() - it - end >= MIN_SNACKBAR_WIDTH }
         val top = if (!layout.isLandscape && card != null) card.top else layout.barTop
         val sides =

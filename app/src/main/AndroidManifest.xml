@@ -26,6 +26,19 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="29" />
 
+    <!-- 取得相機 App 的清單, 用於判定照片是否由相機 App 存入. Android 11 以上只列出已宣告的對象. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.STILL_IMAGE_CAMERA_SECURE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- allowBackup 為 false, 因為解除安裝時設定項與專屬空間的資料須隨之刪除, 不得由雲端備份還原. -->
     <application
         android:name=".JiudgeApp"
@@ -89,6 +102,11 @@
             android:name=".service.download.DownloadService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <service
+            android:name=".service.recording.RecordingService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <!-- 只把分享的檔案逐一授權給接收的 App. -->
         <provider

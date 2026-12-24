@@ -108,15 +108,12 @@ private fun thereAndBack(
 
 private fun editing(sketch: Sketch): List<PaintedPath> {
     val places = listOf(20.0 to 60.0, 70.0 to 100.0, 98.0 to 95.0, 135.0 to 130.0, 140.0 to 60.0)
-    val parts = listOf(places.map { sketch.at(it.first, it.second) })
     return listOf(
         PaintedPath(PathStyleKind.TRACK, listOf(sketch.curve(20.0, 160.0, 125.0, 170.0)), topPass = 1),
         PaintedPath(
             PathStyleKind.EDITING,
-            parts,
-            points =
-                places.mapIndexed { i, (x, y) -> PathPoint(sketch.at(x, y), isImported = i == 3, isMoving = i == 2) },
-            pendingM = PathLine.of(parts).meters.let { it[1]..it[3] },
+            listOf(places.map { sketch.at(it.first, it.second) }),
+            points = places.mapIndexed { i, (x, y) -> PathPoint(sketch.at(x, y), isImported = i == 3) },
         ),
     )
 }
@@ -127,7 +124,7 @@ private fun measure(sketch: Sketch): List<PaintedPath> {
         PaintedPath(
             PathStyleKind.MEASURE,
             listOf(places.map { sketch.at(it.first, it.second) }),
-            points = places.mapIndexed { i, (x, y) -> PathPoint(sketch.at(x, y), isAtCrosshair = i == 1) },
+            points = places.map { (x, y) -> PathPoint(sketch.at(x, y)) },
         ),
     )
 }
@@ -195,14 +192,15 @@ private fun Panel(
     }
 }
 
-/** 各種類, 坡度開關, 選擇中, 去回程, 編輯, 量測與全部的標記. 斜的虛線為假的標示層. */
-@Preview(widthDp = 412, heightDp = 1320, showBackground = true)
+/** 各種類, 步道在上開關, 坡度開關, 選擇中, 去回程, 編輯, 量測與全部的標記. 斜的虛線為假的標示層. */
+@Preview(widthDp = 412, heightDp = 1540, showBackground = true)
 @Composable
 internal fun PathOverlayPreview() {
     val halves = Arrangement.spacedBy(4.dp)
     Column(Modifier.background(Color.White)) {
         Panel("錄製軌跡, 導引中的規劃路線, 錄製中, 原路返回", provisional = true, paths = ::allKinds)
-        Panel("同上, 坡度開關開啟", options = PaintOptions(slope = true), provisional = true, paths = ::allKinds)
+        Panel("同上, 步道在上", options = PaintOptions(trailsOnTop = true), provisional = true, paths = ::allKinds)
+        Panel("同上, 步道在上, 坡度開啟", options = PaintOptions(slope = true, trailsOnTop = true), provisional = true, paths = ::allKinds)
         Row(horizontalArrangement = halves) {
             Panel("選擇中, 去程在上", Modifier.weight(1f)) { thereAndBack(it, 1) }
             Panel("選擇中, 回程在上", Modifier.weight(1f)) { thereAndBack(it, 2) }
@@ -212,7 +210,7 @@ internal fun PathOverlayPreview() {
             Panel("旋轉 40 度", Modifier.weight(1f), rotation = 40f) { thereAndBack(it, 2) }
         }
         Row(horizontalArrangement = halves) {
-            Panel("編輯中, 正在移動一點", Modifier.weight(1f), paths = ::editing)
+            Panel("編輯中", Modifier.weight(1f), paths = ::editing)
             Panel("量測", Modifier.weight(1f), paths = ::measure)
         }
         Panel("照片標記, 只有一點的路線", options = PaintOptions(photoMarkers = true), paths = ::photos)

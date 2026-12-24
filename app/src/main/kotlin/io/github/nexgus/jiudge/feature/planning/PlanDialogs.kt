@@ -61,7 +61,7 @@ internal fun PlanDialogContent(
                 fieldLabel = Messages.Common.NAME_FIELD,
                 initialName = dialog.name,
                 confirmLabel = Messages.Planning.SAVE,
-                dismissLabel = Messages.Planning.CANCEL,
+                dismissLabel = Messages.Common.CANCEL,
                 confirmEnabled = !dialog.isSaving,
                 isError = dialog.isNameTaken,
                 onConfirm = onSave,

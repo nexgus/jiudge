@@ -29,6 +29,7 @@ import org.mapsforge.core.model.Rotation
 import org.mapsforge.core.util.Parameters
 import org.mapsforge.map.android.view.MapView
 import org.mapsforge.map.rendertheme.XmlRenderTheme
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 底圖或地圖樣式無法開啟或讀取. */
 fun interface UnreadableListener {
@@ -49,7 +50,7 @@ interface CameraListener {
 
 /** 地圖上的單擊與長按. 座標為檢視的像素. */
 interface MapTapListener {
-    /** 單擊. 確認不是雙擊之後才呼叫 (PES §4.1). */
+    /** 單擊. 放開手指時立即呼叫 (PES §4.1). */
     fun onTap(
         x: Float,
         y: Float,
@@ -79,10 +80,14 @@ class RudyMapView(
     var cameraListener: CameraListener? = null
     var tapListener: MapTapListener? = null
 
+    /** 畫面內的地圖第一次全部繪出時呼叫一次. 在主執行緒呼叫. */
+    var drawnListener: (() -> Unit)? = null
+
     /** 使用者能否以手勢移動與縮放地圖. 為 false 時仍通知單擊與長按. */
     var gesturesEnabled = true
 
-    /** 目前的位置. 動畫期間為當下的位置. */
+    /** 目前的位置. 動畫期間為當下的位置. 繪製圖磚的執行緒亦讀取它. */
+    @Volatile
     var camera = MapCamera(LatLong(23.7, 121.0), INITIAL_ZOOM)
         private set
 
@@ -128,8 +133,9 @@ class RudyMapView(
     private var destination = camera
     private var onSized: (() -> Unit)? = null
     private var isDestroyed = false
+    private val isDrawn = AtomicBoolean()
 
-    private val files = MapTileFiles(context, model)
+    private val files = MapTileFiles(context, model, ::projection)
     private var opened: InstalledMap? = null
 
     // 開啟或讀取失敗時的清單版本. 清單再次寫入之前不重試.
@@ -263,13 +269,12 @@ class RudyMapView(
     private fun animateTo(
         to: MapCamera,
         anchor: LatLong,
-        byUser: Boolean = false,
     ) {
         stopMoving()
         onSized = null
         if (width == 0 || height == 0 || !ValueAnimator.areAnimatorsEnabled()) {
-            setCamera(to, byUser)
-            cameraListener?.onCameraIdle(byUser)
+            setCamera(to, byUser = false)
+            cameraListener?.onCameraIdle(byUser = false)
             return
         }
         destination = to
@@ -279,15 +284,15 @@ class RudyMapView(
             ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = MOVE_MS
                 interpolator = STANDARD
-                addUpdateListener { setCamera(interpolateCamera(from, target, anchor, it.animatedFraction.toDouble()), byUser) }
+                addUpdateListener { setCamera(interpolateCamera(from, target, anchor, it.animatedFraction.toDouble()), byUser = false) }
                 addListener(
                     object : AnimatorListenerAdapter() {
                         override fun onAnimationEnd(animation: Animator) {
                             // stopMoving 取消時已清除, 不視為抵達.
                             if (animator !== animation) return
                             animator = null
-                            setCamera(to, byUser)
-                            cameraListener?.onCameraIdle(byUser)
+                            setCamera(to, byUser = false)
+                            cameraListener?.onCameraIdle(byUser = false)
                         }
                     },
                 )
@@ -334,7 +339,7 @@ class RudyMapView(
             opened = installed
             failedGeneration = null
             reported.clear()
-            val layer = open { files.openBase(installed, it) }
+            val layer = open { report -> files.openBase(installed, report, ::onDrawn) }
             if (layer != null) {
                 labels.attach(layer)
                 layerManager.layers.add(0, layer)
@@ -370,6 +375,12 @@ class RudyMapView(
             throw e
         }
         return result
+    }
+
+    private fun onDrawn() {
+        // 更換地圖資料後的新圖層亦會呼叫.
+        if (isDrawn.getAndSet(true)) return
+        scope.launch { drawnListener?.invoke() }
     }
 
     /** 底圖在使用中無法讀取. 停止繪製新的圖磚, 已繪出的部分維持 (PES §3.1). */
@@ -413,17 +424,6 @@ class RudyMapView(
             x: Float,
             y: Float,
         ) = moveByUser { it.zoomed(levels, x, y) }
-
-        override fun onZoomStep(
-            levels: Int,
-            x: Float,
-            y: Float,
-        ) {
-            if (!gesturesEnabled) return
-            // 連續雙擊時由前一次的目的位置繼續, 不停在小數的縮放.
-            val from = projectionOf(destination)
-            animateTo(from.zoomed(levels.toDouble(), x, y), from.toLatLong(x.toDouble(), y.toDouble()), byUser = true)
-        }
 
         override fun onFling(
             velocityX: Float,

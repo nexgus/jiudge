@@ -22,7 +22,6 @@ data class SavedPath(
     val segments: List<PlanSegment> = emptyList(),
     val sections: List<TrackSection> = emptyList(),
     val photos: List<PhotoMark> = emptyList(),
-    val added: List<AddedPlace> = emptyList(),
     val hidden: List<HiddenPlace> = emptyList(),
     val unknown: List<String> = emptyList(),
 ) {
@@ -61,15 +60,7 @@ data class PhotoMark(
     val fromSource: Boolean = false,
 )
 
-/** 自行加入的地點. [distanceM] 為加入時沿路線的距離. */
-data class AddedPlace(
-    val id: String,
-    val name: String,
-    val at: LatLong,
-    val distanceM: Double,
-)
-
-/** 已移除的自動標示的地點. [kind] 為地點索引的類別代碼. */
+/** 使用者由剖面圖移除的地點. [kind] 為地點索引的類別代碼. */
 data class HiddenPlace(
     val name: String,
     val kind: String,

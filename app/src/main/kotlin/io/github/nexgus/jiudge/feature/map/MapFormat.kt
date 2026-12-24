@@ -3,7 +3,6 @@ package io.github.nexgus.jiudge.feature.map
 import io.github.nexgus.jiudge.core.geo.CoordFormat
 import io.github.nexgus.jiudge.core.geo.CoordinateFormat
 import io.github.nexgus.jiudge.core.geo.CoordinateReading
-import io.github.nexgus.jiudge.core.geo.GeoMath
 import io.github.nexgus.jiudge.core.geo.Twd97
 import io.github.nexgus.jiudge.core.map.MapCamera
 import io.github.nexgus.jiudge.core.map.MapProjection
@@ -13,30 +12,11 @@ import io.github.nexgus.jiudge.ui.Messages
 import org.mapsforge.core.model.LatLong
 import java.util.Locale
 import kotlin.math.log2
-import kotlin.math.roundToInt
 
 private const val METERS_PER_INCH = 0.0254
 
-/** 公尺, 取整數. */
-internal fun metersText(meters: Number?): String = meters?.let { "${it.toDouble().roundToInt()} m" } ?: Messages.Common.NO_DATA
-
-/** 未滿 1 km 以公尺, 其餘以公里顯示 (PES §8.1). */
-internal fun distanceText(meters: Double): String {
-    val rounded = meters.roundToInt()
-    return if (rounded < 1_000) "$rounded m" else String.format(Locale.ROOT, "%.2f km", meters / 1_000)
-}
-
 internal fun speedText(metersPerSecond: Float?): String =
     metersPerSecond?.let { String.format(Locale.ROOT, "%.1f km/h", it * 3.6) } ?: Messages.Common.NO_DATA
-
-/** 方位的名稱. 正北為 0 度, 每個方位涵蓋 45 度 (PES §11.9). */
-internal fun directionName(bearingDeg: Double): String = Messages.DIRECTIONS[((bearingDeg + 22.5) / 45).toInt() % Messages.DIRECTIONS.size]
-
-/** 地點卡中與現在位置的距離與方位. */
-internal fun distanceFrom(
-    here: LatLong,
-    place: LatLong,
-): String = Messages.Search.distance(distanceText(GeoMath.distance(here, place)), directionName(GeoMath.bearing(here, place)))
 
 /**
  * 座標卡與定位資訊的一列.

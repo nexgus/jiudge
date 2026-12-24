@@ -5,6 +5,8 @@ import io.github.nexgus.jiudge.core.places.PlaceIndexState
 import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.service.download.JobState
 import io.github.nexgus.jiudge.service.download.Phase
+import io.github.nexgus.jiudge.service.recording.RecAlert
+import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.ui.Messages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -55,6 +57,27 @@ class MapBannersTest {
         assertEquals(35, building.percent)
         assertEquals("正在更新地圖：下載底圖（40%）", banners(update = running(Phase.DOWNLOADING, 40)).single().text)
         assertEquals("正在更新地圖：下載底圖（100%）", banners(update = running(Phase.INSTALLING, 10)).single().text)
+    }
+
+    @Test
+    fun recordingAlerts() {
+        fun kinds(state: RecState) =
+            mapBanners(
+                LocationAccess.APPROXIMATE,
+                PlaceIndexState.Ready,
+                JobState.Idle,
+                false,
+                MapMode.MAP,
+                state,
+                setOf(RecAlert.NoFix(5), RecAlert.LocationOff, RecAlert.WriteFailed),
+                hasNotifications = false,
+            ).map { it.kind }
+        assertEquals(
+            listOf(MapBannerKind.LOCATION_OFF, MapBannerKind.NO_FIX, MapBannerKind.NOTIFICATIONS, MapBannerKind.LOCATION_ACCESS),
+            kinds(RecState.RECORDING),
+        )
+        assertEquals(listOf(MapBannerKind.NOTIFICATIONS, MapBannerKind.LOCATION_ACCESS), kinds(RecState.PAUSED))
+        assertEquals(listOf(MapBannerKind.LOCATION_ACCESS), kinds(RecState.IDLE))
     }
 
     /** 前一次的新版尚未套用而再次更新時, 只顯示進度. */

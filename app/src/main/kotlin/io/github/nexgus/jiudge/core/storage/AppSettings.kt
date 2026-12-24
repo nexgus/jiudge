@@ -81,6 +81,10 @@ class AppSettings internal constructor(
         get() = boolean("show_slope", false)
         set(value) = putBoolean("show_slope", value)
 
+    var showTrailsOnTop: Boolean
+        get() = boolean("show_trails_on_top", false)
+        set(value) = putBoolean("show_trails_on_top", value)
+
     var showDistanceMarkers: Boolean
         get() = boolean("show_distance_markers", true)
         set(value) = putBoolean("show_distance_markers", value)
@@ -110,19 +114,6 @@ class AppSettings internal constructor(
     var statsAxis: StatsAxis
         get() = choice("stats_axis", StatsAxis.DISTANCE)
         set(value) = putString("stats_axis", value.key)
-
-    /** 導引的 "偏離時提醒". */
-    var deviationAlert: Boolean
-        get() = boolean("deviation_alert", true)
-        set(value) = putBoolean("deviation_alert", value)
-
-    var hintSlopeShown: Boolean
-        get() = boolean("hint_slope_shown", false)
-        set(value) = putBoolean("hint_slope_shown", value)
-
-    var hintHideButtonsShown: Boolean
-        get() = boolean("hint_hide_buttons_shown", false)
-        set(value) = putBoolean("hint_hide_buttons_shown", value)
 
     var preflightAutoShown: Boolean
         get() = boolean("preflight_auto_shown", false)

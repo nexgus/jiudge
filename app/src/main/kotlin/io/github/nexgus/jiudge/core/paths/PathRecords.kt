@@ -33,7 +33,6 @@ fun Parsed.toSavedPath(
             origin = originOf(segments),
             waypoints = planWaypoints(segments),
             segments = segments,
-            added = added(),
             hidden = hidden(),
             unknown = unknown(),
         )
@@ -53,7 +52,6 @@ fun Parsed.toSavedPath(
                 .filter { it.file in photoFiles }
                 .map { PhotoMark(it.file, it.takenAt, photoPosition(sections, it.takenAt)!!) }
                 .sortedBy { it.takenAt },
-        added = added(),
         hidden = hidden(),
         unknown = unknown(),
     )
@@ -66,7 +64,7 @@ internal fun SavedPath.toHeader(name: String): Header =
 /** 全部的紀錄, 依 PIS §2.1.2 的順序. */
 fun SavedPath.toRecords(): List<Record> =
     (if (kind == PathKind.PLAN) planRecords(waypoints, segments) else trackRecords(sections, photos)) +
-        placeRecords(added, hidden, unknown)
+        placeRecords(hidden, unknown)
 
 /**
  * 規劃草稿的內容 (PIS §2.3).
@@ -81,7 +79,6 @@ data class PlanDraft(
     val origin: String,
     val waypoints: List<LatLong>,
     val segments: List<PlanSegment>,
-    val added: List<AddedPlace> = emptyList(),
     val hidden: List<HiddenPlace> = emptyList(),
     val unknown: List<String> = emptyList(),
 ) {
@@ -89,7 +86,7 @@ data class PlanDraft(
         TraceCodec.write(
             out,
             Header(name = name, origin = origin, source = source),
-            planRecords(waypoints, segments) + placeRecords(added, hidden, unknown),
+            planRecords(waypoints, segments) + placeRecords(hidden, unknown),
         )
 
     companion object {
@@ -104,7 +101,6 @@ data class PlanDraft(
                 origin = parsed.originOf(segments),
                 waypoints = parsed.planWaypoints(segments),
                 segments = segments,
-                added = parsed.added(),
                 hidden = parsed.hidden(),
                 unknown = parsed.unknown(),
             )
@@ -209,8 +205,6 @@ private fun Parsed.trackSections(): List<TrackSection> {
     return sections.filter { it.points.isNotEmpty() }.map { TrackSection(it.points, it.endedAt) }
 }
 
-private fun Parsed.added(): List<AddedPlace> = records.filterIsInstance<Record.Added>().map { it.place }
-
 private fun Parsed.hidden(): List<HiddenPlace> = records.filterIsInstance<Record.Hidden>().map { it.place }
 
 private fun Parsed.unknown(): List<String> = records.filterIsInstance<Record.Unknown>().map { it.text }
@@ -249,7 +243,6 @@ private fun trackRecords(
 private fun PhotoMark.toRecord() = Record.Photo(file, takenAt)
 
 private fun placeRecords(
-    added: List<AddedPlace>,
     hidden: List<HiddenPlace>,
     unknown: List<String>,
-): List<Record> = added.map(Record::Added) + hidden.map(Record::Hidden) + unknown.map(Record::Unknown)
+): List<Record> = hidden.map(Record::Hidden) + unknown.map(Record::Unknown)
