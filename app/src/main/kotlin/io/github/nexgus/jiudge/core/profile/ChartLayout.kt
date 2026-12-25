@@ -13,6 +13,9 @@ import kotlin.math.floor
 /** 圖形的尺寸, dp (PIS §5.10). */
 internal object ChartDp {
     const val CURVE = 4f
+
+    /** 曲線下方的底線在曲線每一側露出的寬度. */
+    const val CURVE_EDGE = 0.75f
     const val LINE = 1f
     const val CURSOR_RADIUS = 5f
     const val CURSOR_RING = 2f

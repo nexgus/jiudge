@@ -7,20 +7,7 @@ import org.mapsforge.core.model.Point
 import org.mapsforge.core.model.Rectangle
 
 class LinePatternTest {
-    private val plan = checkNotNull(PathStyleKind.PLAN.banding)
     private val screen = Rectangle(0.0, 0.0, 400.0, 800.0)
-
-    @Test
-    fun `dark bands are centred on every period`() {
-        assertEquals(listOf(0.0 to 11.0, 21.0 to 43.0, 53.0 to 75.0), darkRanges(0.0, 80.0, plan))
-    }
-
-    @Test
-    fun `dark bands do not shift when only a stretch is drawn`() {
-        assertEquals(listOf(30.0 to 43.0, 53.0 to 60.0), darkRanges(30.0, 60.0, plan))
-        assertEquals(emptyList<Pair<Double, Double>>(), darkRanges(44.0, 52.0, plan))
-        assertEquals(listOf(-2.0 to 11.0), darkRanges(-2.0, 12.0, plan))
-    }
 
     @Test
     fun `dots start at the recorded point`() {

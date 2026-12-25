@@ -29,9 +29,6 @@ internal class Sampling(
         private const val MIN_STEP_M = 2.0
         private const val SMOOTHING_DP = 8.0
 
-        /** 路線的總寬, dp. */
-        private const val WIDTH_DP = 16.0
-
         /** 涵蓋兩次定位的誤差. */
         private const val MIN_REACH_M = 15.0
         private const val GROUND_STEP_M = 5.0
@@ -46,7 +43,7 @@ internal class Sampling(
                 worldSize = worldDp,
                 stepM = stepM,
                 smoothing = (SMOOTHING_DP / 4 * metersPerDp / stepM).roundToInt(),
-                reach = maxOf(WIDTH_DP, MIN_REACH_M / metersPerDp),
+                reach = maxOf(LINE_WIDTH_DP, MIN_REACH_M / metersPerDp),
             )
         }
 

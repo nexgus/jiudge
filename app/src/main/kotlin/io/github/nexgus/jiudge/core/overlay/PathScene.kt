@@ -9,7 +9,7 @@ import kotlin.math.hypot
 import kotlin.math.pow
 
 /** 路線總寬的一半, dp. */
-internal const val HALF_WIDTH_DP = 8.0
+internal const val HALF_WIDTH_DP = LINE_WIDTH_DP / 2
 
 /** 第一個方向箭頭在 [ARROW_SPACING_DP] 的一半處. */
 private const val ARROW_SPACING_DP = 64.0

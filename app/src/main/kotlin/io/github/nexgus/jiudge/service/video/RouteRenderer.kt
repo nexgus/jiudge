@@ -12,7 +12,7 @@ internal class RouteRenderer(
     private val vertexArray = newVertexArray()
     private val runs = recordedRuns(route.samples.recorded)
     private val lastSegment = route.points.lastIndex
-    private val blue = rgbOf(OverlayColors.TRACK)
+    private val track = rgbOf(OverlayColors.TRACK)
     private val outline = rgbOf(OverlayColors.OUTLINE)
     private val points = newBuffer()
 
@@ -70,9 +70,9 @@ internal class RouteRenderer(
         GLES30.glUniform1f(program["uLift"], (distance * 0.028).toFloat())
         GLES30.glUniform1f(program["uReference"], (distance * 1.19).toFloat())
         GLES30.glUniform2f(program["uDepth"], ((far + near) / (far - near)).toFloat(), (-2 * far * near / (far - near)).toFloat())
-        drawPass(shown, blue, HIDDEN_ALPHA * alpha, 0f, isHidden = true)
+        drawPass(shown, track, HIDDEN_ALPHA * alpha, 0f, isHidden = true)
         drawPass(shown, outline, alpha, OUTLINE_PX, isHidden = false)
-        drawPass(shown, blue, alpha, 0f, isHidden = false)
+        drawPass(shown, track, alpha, 0f, isHidden = false)
         GLES30.glBindVertexArray(0)
         GLES30.glDisable(GLES30.GL_STENCIL_TEST)
         GLES30.glDisable(GLES30.GL_BLEND)

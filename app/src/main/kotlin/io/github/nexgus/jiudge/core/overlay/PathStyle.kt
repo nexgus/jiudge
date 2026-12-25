@@ -4,40 +4,23 @@ package io.github.nexgus.jiudge.core.overlay
 internal object OverlayColors {
     const val OUTLINE = 0xFFFFFFFF.toInt()
     const val BLACK = 0xFF212121.toInt()
-    const val RECORDING = 0xFFB90C55.toInt()
-    const val TRACK = 0xFF1565C0.toInt()
-    const val PLAN = 0xFF6A1B9A.toInt()
-    const val PLAN_LIGHT = 0xFFD9C3E6.toInt()
-    const val MEASURE_LIGHT = 0xFFD0D0D0.toInt()
+
+    /** 錄製軌跡, 錄製中與已開啟兩者相同. */
+    const val TRACK = 0xFFB90C55.toInt()
+
+    const val PLAN = 0xFF8E24FF.toInt()
     const val START = 0xFF2E7D32.toInt()
 }
 
-/** 深淺相間的色帶. 深色段的中心位於 [periodDp] 的整數倍處, 因此與方向箭頭重合 (PIS §5.9). */
-internal class Banding(
-    val lightColor: Int,
-    val darkDp: Double,
-    val periodDp: Double,
-)
-
-private val PLAN_BANDING = Banding(OverlayColors.PLAN_LIGHT, darkDp = 22.0, periodDp = 32.0)
-private val MEASURE_BANDING = Banding(OverlayColors.MEASURE_LIGHT, darkDp = 8.0, periodDp = 16.0)
+/** 路線的總寬, 即描邊或邊線的寬度, dp (PIS §5.9). */
+internal const val LINE_WIDTH_DP = 10.0
 
 internal val PathStyleKind.color: Int
     get() =
         when (this) {
-            PathStyleKind.RECORDING -> OverlayColors.RECORDING
-            PathStyleKind.TRACK -> OverlayColors.TRACK
+            PathStyleKind.RECORDING, PathStyleKind.TRACK -> OverlayColors.TRACK
             PathStyleKind.PLAN, PathStyleKind.EDITING -> OverlayColors.PLAN
             PathStyleKind.MEASURE -> OverlayColors.BLACK
-        }
-
-/** 單一顏色的種類為 null. */
-internal val PathStyleKind.banding: Banding?
-    get() =
-        when (this) {
-            PathStyleKind.PLAN, PathStyleKind.EDITING -> PLAN_BANDING
-            PathStyleKind.MEASURE -> MEASURE_BANDING
-            else -> null
         }
 
 internal val PathStyleKind.isOpened: Boolean

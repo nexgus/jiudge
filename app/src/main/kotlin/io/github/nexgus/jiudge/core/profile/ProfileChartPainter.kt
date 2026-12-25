@@ -10,6 +10,7 @@ import androidx.core.graphics.withClip
 import androidx.core.graphics.withTranslation
 import io.github.nexgus.jiudge.core.elevation.Profile
 import io.github.nexgus.jiudge.core.elevation.SlopeScale
+import io.github.nexgus.jiudge.core.overlay.OverlayColors
 import io.github.nexgus.jiudge.core.places.ProfileMark
 
 /** 標籤中的字元間距, 以字級的倍數表示. */
@@ -51,6 +52,12 @@ internal class ChartPens(
             pathEffect = DashPathEffect(floatArrayOf(dp(ChartDp.DASH), dp(ChartDp.DASH_GAP)), 0f)
         }
     private val curve = stroke(ChartDp.CURVE).apply { strokeJoin = Paint.Join.ROUND }
+    private val casing =
+        stroke(ChartDp.CURVE + ChartDp.CURVE_EDGE * 2).apply {
+            color = OverlayColors.BLACK
+            strokeJoin = Paint.Join.ROUND
+            strokeCap = Paint.Cap.ROUND
+        }
     private val halo =
         stroke(ChartDp.HALO * 2).apply {
             color = colors.halo
@@ -106,7 +113,10 @@ internal class ChartPens(
         }
     }
 
-    /** 先以圓頭畫一次, 補滿換色處的轉折, 再以平頭畫一次, 使換色落在實際的位置. */
+    /**
+     * 底線整條畫完後才畫各段的顏色, 使相鄰兩段之間沒有黑色的接縫. 顏色先以圓頭畫一次, 補滿換色處的轉折,
+     * 再以平頭畫一次, 使換色落在實際的位置.
+     */
     private fun Canvas.drawCurve(layout: ChartLayout) {
         val plot = layout.plot
         val runs =
@@ -118,6 +128,7 @@ internal class ChartPens(
                 path to SlopeScale.color(run.slope)
             }
         withClip(plot.left, 0f, plot.right, plot.bottom + dp(ChartDp.AXIS_GAP)) {
+            for ((path, _) in runs) drawPath(path, casing)
             for (cap in arrayOf(Paint.Cap.ROUND, Paint.Cap.BUTT)) {
                 curve.strokeCap = cap
                 for ((path, color) in runs) drawPath(path, curve.apply { this.color = color })

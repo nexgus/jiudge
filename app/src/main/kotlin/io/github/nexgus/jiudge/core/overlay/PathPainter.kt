@@ -11,28 +11,26 @@ import io.github.nexgus.jiudge.core.elevation.SlopeScale
 import io.github.nexgus.jiudge.core.map.MapProjection
 import org.mapsforge.core.model.Point
 import org.mapsforge.core.model.Rectangle
-import kotlin.math.ceil
-import kotlin.math.floor
 
 // 路線的斷面與兩端延長的長度 (PIS §5.9), dp.
-private const val FRAME_WIDTH = 20.0
+private const val FRAME_WIDTH = 14.0
 private const val FRAME_TIP = 3.5
-private const val OUTLINE_WIDTH = 16.0
+private const val OUTLINE_WIDTH = LINE_WIDTH_DP
 private const val OUTLINE_TIP = 1.5
-private const val KIND_WIDTH = 13.0
-private const val EDGE_WIDTH = 16.0
+private const val KIND_WIDTH = 7.5
+private const val EDGE_WIDTH = LINE_WIDTH_DP
 private const val EDGE_TIP = 2.0
-private const val SEPARATOR_WIDTH = 13.5
+private const val SEPARATOR_WIDTH = 7.5
 private const val SEPARATOR_TIP = 0.75
-private const val CORE_WIDTH = 12.0
+private const val CORE_WIDTH = 6.0
 
 /** 相接的兩段重疊的長度, dp. 平頭的線端經反鋸齒後會在相接處露出下層的顏色. */
 private const val JOINT = 0.5
 
-private const val ARROW_HALF_WIDTH = 3.6
-private const val ARROW_DEPTH = 3.8
-private const val ARROW_OUTLINE = 4.2
-private const val ARROW_FILL = 2.2
+private const val ARROW_HALF_WIDTH = 2.25
+private const val ARROW_DEPTH = 2.4
+private const val ARROW_OUTLINE = 2.9
+private const val ARROW_FILL = 1.5
 
 /** 箭頭含描邊的範圍的一半. */
 private const val ARROW_REACH = ARROW_HALF_WIDTH + ARROW_OUTLINE / 2
@@ -67,7 +65,7 @@ class PathPainter(
     private val dots = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val markingLayer = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
     private val path = Path()
-    private val darkPath = Path()
+    private val mutedPath = Path()
     private val corePaths = SlopeClass.entries.associateWith { Path() }
     private val point = DoubleArray(2)
     private val extent = RectF()
@@ -262,20 +260,9 @@ class PathPainter(
             tipDp: Double,
         ) {
             val shape = item.shape
-            val banding = item.path.kind.banding
             path.rewind()
-            darkPath.rewind()
-            for ((low, high) in ranges) {
-                path.addExtended(shape, part, low, high, tipDp)
-                if (banding == null) continue
-                darkRanges(
-                    shape.extended(part, low, -tipDp) - shape.startOf(part),
-                    shape.extended(part, high, tipDp) - shape.startOf(part),
-                    banding,
-                ).forEach { (start, end) -> darkPath.addLine(shape, part, shape.startOf(part) + start, shape.startOf(part) + end) }
-            }
-            stroke(path, banding?.lightColor ?: item.path.kind.color, widthDp)
-            if (banding != null) stroke(darkPath, item.path.kind.color, widthDp)
+            for ((low, high) in ranges) path.addExtended(shape, part, low, high, tipDp)
+            stroke(path, item.path.kind.color, widthDp)
         }
 
         /** 沒有海拔的路段不畫, 露出種類的顏色. */
@@ -337,7 +324,7 @@ class PathPainter(
             dots.color = OverlayColors.OUTLINE
             dots.strokeWidth = px(DOT_DIAMETER + 2 * DOT_OUTLINE)
             canvas.drawPoints(points, dots)
-            dots.color = OverlayColors.RECORDING
+            dots.color = OverlayColors.TRACK
             dots.strokeWidth = px(DOT_DIAMETER)
             canvas.drawPoints(points, dots)
         }
@@ -351,7 +338,7 @@ class PathPainter(
             val shift = Point(frame.shiftX, frame.shiftY)
             val occupied = marks.occupied.map { it.shift(shift) }.filter(screen::intersects)
             path.rewind()
-            darkPath.rewind()
+            mutedPath.rewind()
             for (item in items) {
                 for (spot in item.arrows) {
                     val x = frame.turnedX(spot.x, spot.y) + frame.shiftX
@@ -359,16 +346,16 @@ class PathPainter(
                     if (x < -reach || y < -reach || x > screen.right + reach || y > screen.bottom + reach) continue
                     val box = Rectangle(x - reach, y - reach, x + reach, y + reach)
                     if (occupied.any(box::intersects)) continue
-                    (if (item.isMuted) darkPath else path).addArrow(spot, x, y)
+                    (if (item.isMuted) mutedPath else path).addArrow(spot, x, y)
                 }
             }
             drawArrows(path)
-            if (darkPath.isEmpty) return
+            if (mutedPath.isEmpty) return
             // 取代它的函數須 Android 16 以上.
             @Suppress("DEPRECATION")
-            darkPath.computeBounds(extent, false)
+            mutedPath.computeBounds(extent, false)
             val area = Rectangle(extent.left.toDouble(), extent.top.toDouble(), extent.right.toDouble(), extent.bottom.toDouble())
-            muted(onScreen(area.envelope(reach))) { drawArrows(darkPath) }
+            muted(onScreen(area.envelope(reach))) { drawArrows(mutedPath) }
         }
 
         private fun drawArrows(arrows: Path) {
@@ -389,21 +376,5 @@ class PathPainter(
             lineTo((x + forwardX * ARROW_DEPTH / 2).toFloat(), (y + forwardY * ARROW_DEPTH / 2).toFloat())
             lineTo((backX + forwardY * ARROW_HALF_WIDTH).toFloat(), (backY - forwardX * ARROW_HALF_WIDTH).toFloat())
         }
-    }
-}
-
-/** 深淺相間的色帶中, 距部分的起點 [from] 至 [to] 之間的深色段. */
-internal fun darkRanges(
-    from: Double,
-    to: Double,
-    banding: Banding,
-): List<Pair<Double, Double>> {
-    val half = banding.darkDp / 2
-    val first = floor((from + half) / banding.periodDp).toInt().coerceAtLeast(0)
-    val last = ceil((to - half) / banding.periodDp).toInt()
-    return (first..last).mapNotNull { k ->
-        val start = maxOf(k * banding.periodDp - half, from)
-        val end = minOf(k * banding.periodDp + half, to)
-        if (start < end) start to end else null
     }
 }

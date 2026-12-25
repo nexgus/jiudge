@@ -22,7 +22,6 @@ import io.github.nexgus.jiudge.core.elevation.DemElevation
 import io.github.nexgus.jiudge.core.elevation.ElevationSource
 import io.github.nexgus.jiudge.core.elevation.SlopeClass
 import io.github.nexgus.jiudge.core.elevation.SlopeSampler
-import io.github.nexgus.jiudge.core.elevation.SlopeScale
 import io.github.nexgus.jiudge.core.elevation.TraceStats
 import io.github.nexgus.jiudge.core.map.MapImageRenderer
 import io.github.nexgus.jiudge.core.map.MapLayerKind
@@ -52,6 +51,7 @@ import io.github.nexgus.jiudge.feature.files.dateText
 import io.github.nexgus.jiudge.feature.stats.ProfileChartColors
 import io.github.nexgus.jiudge.feature.stats.StatGroup
 import io.github.nexgus.jiudge.feature.stats.StatItem
+import io.github.nexgus.jiudge.feature.stats.arrowColor
 import io.github.nexgus.jiudge.feature.stats.hasElevation
 import io.github.nexgus.jiudge.feature.stats.isElevationReadable
 import io.github.nexgus.jiudge.feature.stats.notice
@@ -339,7 +339,7 @@ class PathImage(
         if (slope != null) {
             arrowOf(slope).run {
                 setBounds(0, 0, arrowSize, arrowSize)
-                setTint(SlopeScale.color(slope))
+                setTint(slope.arrowColor)
                 draw(canvas)
             }
         }

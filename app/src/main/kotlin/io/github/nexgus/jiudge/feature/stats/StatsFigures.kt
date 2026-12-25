@@ -31,7 +31,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.core.elevation.SlopeClass
-import io.github.nexgus.jiudge.core.elevation.SlopeScale
 import io.github.nexgus.jiudge.core.profile.Axis
 import io.github.nexgus.jiudge.ui.IconSize
 import io.github.nexgus.jiudge.ui.Jiudge
@@ -185,7 +184,7 @@ internal fun Figure(
                     if (item.slope == SlopeClass.UP) JiudgeIcons.ARROW_UPWARD else JiudgeIcons.ARROW_DOWNWARD,
                     contentDescription = null,
                     size = IconSize.SMALL,
-                    tint = Color(SlopeScale.color(item.slope)),
+                    tint = Color(item.slope.arrowColor),
                 )
                 Spacer(Modifier.width(2.dp))
             }

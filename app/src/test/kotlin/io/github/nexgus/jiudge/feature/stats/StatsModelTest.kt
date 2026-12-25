@@ -109,6 +109,14 @@ class StatsModelTest {
     }
 
     @Test
+    fun `arrows take the colours of the steep grades`() {
+        val arrows = statGroups(stats(), zone).flatMap { it.items }.mapNotNull { item -> item.slope?.let { item.label to it.arrowColor } }
+        val up = 0xFFF2870C.toInt()
+        val down = 0xFF1565C0.toInt()
+        assertEquals(listOf("累計爬升" to up, "累計下降" to down, "上坡里程" to up, "下坡里程" to down), arrows)
+    }
+
+    @Test
     fun `durations are written as hours, minutes and seconds`() {
         assertEquals("0:00:00", durationText(999))
         assertEquals("0:01:05", durationText(65_000))

@@ -2,6 +2,7 @@ package io.github.nexgus.jiudge.feature.stats
 
 import io.github.nexgus.jiudge.core.elevation.ProfileSample
 import io.github.nexgus.jiudge.core.elevation.SlopeClass
+import io.github.nexgus.jiudge.core.elevation.SlopeScale
 import io.github.nexgus.jiudge.core.elevation.TraceStats
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.isReversed
@@ -17,6 +18,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
+
+/** 上坡與下坡項目的箭頭的顏色, 取陡上坡與陡下坡的坡度色 (UX 表 3-4). */
+internal val SlopeClass.arrowColor: Int
+    get() = SlopeScale.color(if (this == SlopeClass.UP) SlopeClass.STEEP_UP else SlopeClass.STEEP_DOWN)
 
 /** 路線的時刻的完整程度, 決定統計畫面是否顯示時間與速度 (PES §8.1). 它與路線的種類無關. */
 internal enum class TimeRecord {

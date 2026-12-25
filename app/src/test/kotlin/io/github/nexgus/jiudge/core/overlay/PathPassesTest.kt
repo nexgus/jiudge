@@ -71,9 +71,9 @@ class PathPassesTest {
         assertEquals(1, countPasses(listOf(walk(0.0 to 0.0, 600.0 to 0.0) + beside)))
         val near = walk(600.0 to 12.0, 0.0 to 12.0)
         assertEquals(2, countPasses(listOf(walk(0.0 to 0.0, 600.0 to 0.0) + near)))
-        // 縮小到 40 m 不足路線總寬時, 畫面上的兩段疊在一起.
+        // 縮小到 30 m 不足路線總寬時, 畫面上的兩段疊在一起.
         assertEquals(1, runsOf(1.0, walk(0.0 to 0.0, 600.0 to 0.0) + beside).maxOf { it.pass })
-        assertEquals(2, runsOf(4.0, walk(0.0 to 0.0, 1800.0 to 0.0) + walk(1800.0 to 40.0, 0.0 to 40.0)).maxOf { it.pass })
+        assertEquals(2, runsOf(4.0, walk(0.0 to 0.0, 1800.0 to 0.0) + walk(1800.0 to 30.0, 0.0 to 30.0)).maxOf { it.pass })
     }
 
     @Test

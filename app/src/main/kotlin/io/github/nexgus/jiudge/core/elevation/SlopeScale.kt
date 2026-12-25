@@ -20,10 +20,10 @@ object SlopeScale {
     /** UX 表 3-4 的色值, 不隨深色模式改變. */
     fun color(slope: SlopeClass): Int =
         when (slope) {
-            SlopeClass.STEEP_UP -> 0xFF8D2A0E
-            SlopeClass.UP -> 0xFFE65100
-            SlopeClass.GENTLE -> 0xFF8A8F94
-            SlopeClass.DOWN -> 0xFF2F6FDB
-            SlopeClass.STEEP_DOWN -> 0xFF1A237E
+            SlopeClass.STEEP_UP -> 0xFFF2870C
+            SlopeClass.UP -> 0xFFFFE14D
+            SlopeClass.GENTLE -> 0xFF487E24
+            SlopeClass.DOWN -> 0xFF29B6F6
+            SlopeClass.STEEP_DOWN -> 0xFF1565C0
         }.toInt()
 }

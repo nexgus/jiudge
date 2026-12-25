@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -34,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import io.github.nexgus.jiudge.core.overlay.OverlayColors
 import io.github.nexgus.jiudge.core.overlay.PathStyleKind
-import io.github.nexgus.jiudge.core.overlay.banding
 import io.github.nexgus.jiudge.core.overlay.color
 import io.github.nexgus.jiudge.core.storage.PathKind
 import io.github.nexgus.jiudge.ui.DialogTextButton
@@ -227,17 +225,13 @@ private fun KindLabel(
     }
 }
 
-/** 以 [kind] 在地圖上的顏色與線型畫出的一小段. */
+/** 以 [kind] 在地圖上的顏色畫出的一小段. */
 @Composable
 private fun LineLegend(kind: PathStyleKind) {
     Canvas(Modifier.size(width = 24.dp, height = 14.dp)) {
         val start = Offset(0f, center.y)
         val end = Offset(size.width, center.y)
         drawLine(Color(OverlayColors.OUTLINE), start, end, strokeWidth = 6.dp.toPx())
-        val banding = kind.banding
-        if (banding != null) drawLine(Color(banding.lightColor), start, end, strokeWidth = 4.dp.toPx())
-        // 地圖上的一段長於圖例, 因此縮短, 使圖例仍看得出深淺相間.
-        val dash = if (banding == null) null else PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 4.dp.toPx()))
-        drawLine(Color(kind.color), start, end, strokeWidth = 4.dp.toPx(), pathEffect = dash)
+        drawLine(Color(kind.color), start, end, strokeWidth = 4.dp.toPx())
     }
 }

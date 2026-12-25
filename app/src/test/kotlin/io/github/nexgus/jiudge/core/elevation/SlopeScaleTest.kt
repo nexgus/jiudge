@@ -23,7 +23,7 @@ class SlopeScaleTest {
 
     @Test
     fun `colors match UX table 3-4`() {
-        val expected = listOf(0xFF8D2A0E, 0xFFE65100, 0xFF8A8F94, 0xFF2F6FDB, 0xFF1A237E).map { it.toInt() }
+        val expected = listOf(0xFFF2870C, 0xFFFFE14D, 0xFF487E24, 0xFF29B6F6, 0xFF1565C0).map { it.toInt() }
         assertEquals(expected, SlopeClass.entries.map(SlopeScale::color))
     }
 }

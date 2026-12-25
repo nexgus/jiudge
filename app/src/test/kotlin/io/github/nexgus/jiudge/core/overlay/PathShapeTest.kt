@@ -34,7 +34,7 @@ class PathShapeTest {
         val wide = sampling(4.0)
         assertEquals(10.0, wide.stepM, 0.01)
         assertEquals(1, wide.smoothing)
-        assertEquals(16.0, wide.reach, 0.0)
+        assertEquals(10.0, wide.reach, 0.0)
         val close = sampling(0.25)
         assertEquals(2.0, close.stepM, 0.0)
         assertEquals(60.0, close.reach, 0.1)

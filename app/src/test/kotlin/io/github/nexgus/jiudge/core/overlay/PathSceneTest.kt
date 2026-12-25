@@ -80,10 +80,10 @@ class PathSceneTest {
         val under = track(walk(-300.0 to 0.0, 300.0 to 0.0))
         val alone = sceneOf(under).items.single()
         val at = alone.eastOf(alone.arrows[4]) - 300
-        val over = PaintedPath(PathStyleKind.PLAN, listOf(walk(at + 7 to -20.0, at + 7 to 20.0)))
+        val over = PaintedPath(PathStyleKind.PLAN, listOf(walk(at + 4 to -20.0, at + 4 to 20.0)))
         val scene = sceneOf(under, over)
         assertEquals(alone.arrows.size - 1, scene.items[0].arrows.size)
-        val clear = PaintedPath(PathStyleKind.PLAN, listOf(walk(at + 9 to -20.0, at + 9 to 20.0)))
+        val clear = PaintedPath(PathStyleKind.PLAN, listOf(walk(at + 6 to -20.0, at + 6 to 20.0)))
         assertEquals(alone.arrows.size, sceneOf(under, clear).items[0].arrows.size)
     }
 
@@ -96,6 +96,14 @@ class PathSceneTest {
         for ((i, a) in arrows.withIndex()) {
             for (b in arrows.drop(i + 1)) assertTrue(hypot(a.x - b.x, a.y - b.y) >= 14)
         }
+    }
+
+    @Test
+    fun `each kind has one colour and both recorded states share it`() {
+        val expected = listOf(0xFFB90C55, 0xFF8E24FF, 0xFF8E24FF, 0xFF212121, 0xFFB90C55).map { it.toInt() }
+        val kinds =
+            listOf(PathStyleKind.TRACK, PathStyleKind.PLAN, PathStyleKind.EDITING, PathStyleKind.MEASURE, PathStyleKind.RECORDING)
+        assertEquals(expected, kinds.map { it.color })
     }
 
     @Test
