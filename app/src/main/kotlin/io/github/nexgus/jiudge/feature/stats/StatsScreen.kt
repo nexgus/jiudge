@@ -231,7 +231,7 @@ private fun ChartArea(
                             cursor = ui.cursor,
                             colors = ProfileChartColors,
                             onCursor = actions.onCursor,
-                            onMarkTap = actions.onMark,
+                            onMark = actions.onMark,
                             markDescription = { Messages.Accessibility.placeMark(it.name) },
                             onInfoFits = onInfoFits,
                             modifier = Modifier.fillMaxSize(),

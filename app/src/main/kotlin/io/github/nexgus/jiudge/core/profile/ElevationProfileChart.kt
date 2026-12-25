@@ -44,9 +44,9 @@ import io.github.nexgus.jiudge.core.places.ProfileMark
  * 可操作的高程剖面圖 (PES §8.2). 單指點選或拖曳移動游標, 雙指縮放與平移橫軸. 改變 [stats] 或 [axis] 時,
  * 橫軸回到全程.
  *
- * @param cursor 游標所在的取樣點, 沒有游標時為 null. 由呼叫者依 [onCursor] 與 [onMarkTap] 更新.
+ * @param cursor 游標所在的取樣點, 沒有游標時為 null. 由呼叫者依 [onCursor] 與 [onMark] 更新.
  * @param onCursor 游標移到另一個取樣點. 拖曳途中改為雙指操作時, 以拖曳前的 [cursor] 呼叫.
- * @param onMarkTap 點選地點的標記, 游標應移到它的取樣點.
+ * @param onMark 點選地點的標記, 或拖曳到它的附近, 游標應移到該地點.
  * @param markDescription 地點的標記的無障礙名稱.
  * @param info 游標的資訊, 沿繪圖區的上緣或下緣, 放在不遮住曲線之處. 須攔截自己範圍內的點選.
  * @param onInfoFits 是否有放得下 [info] 之處. 為 false 時 [info] 不顯示, 由呼叫者顯示於剖面圖之外.
@@ -60,7 +60,7 @@ fun ElevationProfileChart(
     cursor: Int?,
     colors: ChartColors,
     onCursor: (Int?) -> Unit,
-    onMarkTap: (ProfileMark) -> Unit,
+    onMark: (ProfileMark) -> Unit,
     markDescription: (ProfileMark) -> String,
     onInfoFits: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -83,10 +83,12 @@ fun ElevationProfileChart(
                 override val cursor = cursor
 
                 override fun tap(position: Offset) {
-                    layout.markAt(position)?.let(onMarkTap) ?: moveCursor(layout.sampleAt(position.x))
+                    layout.markAt(position)?.let(onMark) ?: moveCursor(layout.sampleAt(position.x))
                 }
 
-                override fun drag(x: Float) = moveCursor(layout.sampleAt(x))
+                override fun drag(x: Float) {
+                    layout.markNear(x)?.let(onMark) ?: moveCursor(layout.sampleAt(x))
+                }
 
                 override fun moveCursor(sample: Int?) {
                     if (sample != cursor) onCursor(sample)
@@ -104,7 +106,7 @@ fun ElevationProfileChart(
         Canvas(Modifier.fillMaxSize().pointerInput(Unit) { detectChartGestures { gestures } }) {
             drawIntoCanvas { pens.draw(it.nativeCanvas, layout, cursor) }
         }
-        MarkSemantics(layout, markDescription, onMarkTap)
+        MarkSemantics(layout, markDescription, onMark)
         if (cursor != null) CursorInfo(layout, cursor, onInfoFits, info)
     }
 }

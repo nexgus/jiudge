@@ -147,6 +147,64 @@ class ChartLayoutTest {
     }
 
     @Test
+    fun `drag snaps to a mark within 8 dp horizontally`() {
+        // 取樣點 n 位於 x = 72 + 3n.
+        val layout = layout(flat, listOf(mark(50, "甲")))
+
+        val placed = layout.marks.single()
+        assertEquals(222f, placed.center.x, 0f)
+        val near = listOf(214f, 217f, 222f, 227f, 230f)
+        assertEquals(List(near.size) { "甲" }, near.map { layout.markNear(it)?.name })
+        assertNull(layout.markNear(213.5f))
+        assertNull(layout.markNear(230.5f))
+    }
+
+    @Test
+    fun `drag snaps to the horizontally nearest mark`() {
+        // 兩個標記在 x = 222 與 237, 高度不同. 距離相同時取名稱優先者, 即海拔高的山頭.
+        val marks = listOf(mark(50, "甲", elevationM = 2000), mark(55, "乙", elevationM = 3000))
+        val layout = layout(climb, marks)
+
+        assertEquals("甲", layout.markNear(229f)?.name)
+        assertEquals("乙", layout.markNear(230f)?.name)
+        assertEquals("乙", layout.markNear(229.5f)?.name)
+    }
+
+    @Test
+    fun `drag does not snap to a mark outside the visible range`() {
+        // 取樣點 20 位於繪圖區左緣之外 5 px.
+        val layout = layout(flat, listOf(mark(20, "甲")), viewport = Viewport(610.0, 1210.0))
+
+        assertNull(layout.markNear(layout.plot.left))
+    }
+
+    @Test
+    fun `drag snaps to a mark on the time axis`() {
+        val timed = profile(*Array(101) { sample(it * 30, 500, elapsedMin = it) })
+        val layout = layout(timed, listOf(mark(50, "甲")), axis = Axis.TIME, viewport = Viewport(0.0, 100 * 60_000.0))
+
+        assertEquals("甲", layout.markNear(230f)?.name)
+        assertNull(layout.markNear(230.5f))
+    }
+
+    @Test
+    fun `snapping leaves the neighbouring samples free at the zoom limit`() {
+        val timed = profile(*Array(101) { sample(it * 30, 500, elapsedMin = it) })
+        val zoomed =
+            listOf(
+                Axis.DISTANCE to Viewport(1350.0, 1350.0 + Axis.DISTANCE.minSpan),
+                Axis.TIME to Viewport(47.5 * 60_000, 47.5 * 60_000 + Axis.TIME.minSpan),
+            )
+        for ((axis, viewport) in zoomed) {
+            val layout = layout(timed, listOf(mark(50, "甲")), axis = axis, viewport = viewport)
+
+            assertEquals("甲", layout.markNear(layout.cursorX(50)!!)?.name)
+            assertNull(layout.markNear(layout.cursorX(49)!!))
+            assertNull(layout.markNear(layout.cursorX(51)!!))
+        }
+    }
+
+    @Test
     fun `cursor follows the finger in the visible range`() {
         val layout = layout(flat, viewport = Viewport(600.0, 1200.0))
 

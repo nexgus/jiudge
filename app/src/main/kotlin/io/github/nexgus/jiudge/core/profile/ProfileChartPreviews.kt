@@ -92,7 +92,7 @@ private fun ChartPreview(
             cursor = cursor,
             colors = colors,
             onCursor = {},
-            onMarkTap = {},
+            onMark = {},
             markDescription = { it.name },
             onInfoFits = {},
             modifier = Modifier.fillMaxSize(),

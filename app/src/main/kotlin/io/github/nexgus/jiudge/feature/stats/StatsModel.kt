@@ -75,7 +75,7 @@ internal data class StatsUi(
     val marks: List<ProfileMark> = emptyList(),
     /** 游標所在的取樣點. */
     val cursor: Int? = null,
-    /** 使用者點選的地點. 數個地點在同一個取樣點時, 用於決定游標在哪一個地點上. */
+    /** 使用者以點選或拖曳選定的地點. 數個地點在同一個取樣點時, 用於決定游標在哪一個地點上. */
     val picked: ProfileMark? = null,
     /** 檔案尚未定案的對象不能移除地點 (PES §8.4). */
     val canRemovePlaces: Boolean = false,

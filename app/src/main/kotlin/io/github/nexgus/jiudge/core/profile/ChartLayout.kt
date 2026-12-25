@@ -39,6 +39,9 @@ internal object ChartDp {
     /** 地點的標記的點選範圍的一半 (UX §4.10). */
     const val TOUCH_HALF = 24f
 
+    /** 拖曳時游標吸附到地點的水平距離 (PIS §5.10). */
+    const val DRAG_SNAP = 8f
+
     /** 游標的資訊的候選位置的間隔. */
     const val INFO_STEP = 8f
 
@@ -135,6 +138,13 @@ internal class ChartLayout(
             .minByOrNull { (it.center - position).getDistanceSquared() }
             ?.mark
     }
+
+    /** 拖曳到水平位置 [x] 時游標吸附的地點, 數個皆在範圍內時取水平距離最近者 (PIS §5.10). */
+    fun markNear(x: Float): ProfileMark? =
+        marks
+            .filter { abs(it.center.x - x) <= dp(ChartDp.DRAG_SNAP) }
+            .minByOrNull { abs(it.center.x - x) }
+            ?.mark
 
     /** 可見的錄製區段的相接處. */
     val junctions: List<Double> get() = series.junctions.filter(::isVisible)
