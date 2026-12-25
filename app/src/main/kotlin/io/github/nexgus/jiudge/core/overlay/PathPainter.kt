@@ -300,7 +300,7 @@ class PathPainter(
                 }
             }
             stroke(path, OverlayColors.OUTLINE, SEPARATOR_WIDTH)
-            for ((slope, core) in corePaths) if (!core.isEmpty) stroke(core, SlopeScale.lightColor(slope), CORE_WIDTH)
+            for ((slope, core) in corePaths) if (!core.isEmpty) stroke(core, SlopeScale.color(slope), CORE_WIDTH)
         }
 
         private fun Path.addExtended(

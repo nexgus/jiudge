@@ -43,32 +43,25 @@ class TraceCodecTest {
     fun `a version 3 track keeps sections, ends, sources and photos`() {
         val path =
             pathOf(
-                header.replace("\"rev\"", "\"recId\":\"$REC_ID\",\"rev\""),
+                header.replace("\"rev\"", "\"recId\":\"20251219-104000-ab12\",\"rev\""),
                 """{"k":"sec"}""",
                 pt(0),
                 """{"k":"pt","lat":24.1,"lon":121.0,"t":${at(10)},"src":"net"}""",
                 """{"k":"photo","file":"a.jpg","t":${at(5)}}""",
-                """{"k":"photo","file":"gone.jpg","t":${at(6)}}""",
+                """{"k":"photo","file":"b.HEIC","t":${at(6)}}""",
                 """{"k":"end","t":${at(12)}}""",
                 """{"k":"sec"}""",
                 """{"k":"sec"}""",
                 pt(60),
                 """{"k":"place","id":"0a1b2c3d","name":"涼亭","lat":24.05,"lon":121.0,"d":12.5}""",
                 """{"k":"hide","name":"大屯山","kind":"peak","lat":24.06,"lon":121.0}""",
-                photos = setOf("a.jpg", "other.jpg"),
             )!!
         assertEquals(PathKind.TRACK, path.kind)
-        assertEquals(REC_ID, path.recId)
+        // 用於連結照片複本的識別碼不再使用, 重新寫入時不寫出.
+        assertFalse("recId" in written(path).first())
         assertEquals(listOf(at(12), null), path.sections.map { it.endedAt })
         assertEquals(listOf(listOf(false, true), listOf(false)), path.sections.map { s -> s.points.map { it.network } })
-        assertEquals(listOf("a.jpg"), path.photos.map { it.file })
-        assertEquals(
-            24.05,
-            path.photos
-                .single()
-                .at.latitude,
-            1e-9,
-        )
+        assertEquals(listOf(photo("a.jpg", 5), photo("b.HEIC", 6)), path.photos)
         assertEquals(listOf(HiddenPlace("大屯山", "peak", ll(24.06, 121.0))), path.hidden)
         // 較早的版本寫入的自行加入的地點不再使用, 而照原樣保留.
         assertEquals(listOf("""{"k":"place","id":"0a1b2c3d","name":"涼亭","lat":24.05,"lon":121.0,"d":12.5}"""), path.unknown)
@@ -167,8 +160,9 @@ class TraceCodecTest {
                 """{"k":"seg","i":0,"pts":[[24.0,121.0],[24.0]]}""",
                 """{"k":"seg","i":0,"pts":[[24.0,121.0],[24.0,181.0]]}""",
                 """{"k":"wpt","i":0,"lat":95.0,"lon":121.0}""",
-                """{"k":"photo","file":"../a.jpg","t":1}""",
-                """{"k":"photo","file":".a.jpg","t":1}""",
+                """{"k":"photo","file":"","t":1}""",
+                """{"k":"photo","t":1,"desc":"x"}""",
+                """{"k":"photo","file":"a.jpg","desc":"x"}""",
                 """{"k":"hide","name":"n","lat":24.0,"lon":121.0}""",
                 """{"k":"hide","name":"n","kind":"peak","lat":-91.0,"lon":121.0}""",
             )
@@ -207,7 +201,7 @@ class TraceCodecTest {
     fun `invalid headers make the file unreadable`() {
         val invalid =
             listOf(
-                """{"v":5,"name":"a","createdAt":1}""",
+                """{"v":6,"name":"a","createdAt":1}""",
                 """{"v":0,"name":"a","createdAt":1}""",
                 """{"name":"a","createdAt":1}""",
                 """{"v":3,"createdAt":1}""",
@@ -226,18 +220,62 @@ class TraceCodecTest {
     }
 
     @Test
-    fun `a recording id that is not an id is ignored`() {
-        val path = pathOf(header.replace("\"rev\"", "\"recId\":\"../paths\",\"rev\""), pt(0))!!
-        assertNull(path.recId)
-        assertNull(TraceCodec.readRecordingId("""{"v":9,"recId":"../paths"}""".reader()))
-        assertEquals(REC_ID, TraceCodec.readRecordingId("""{"v":9,"recId":"$REC_ID"}""".reader()))
+    fun `photo records of versions 1 to 5 are read, with a description when there is one`() {
+        for (version in 1..5) {
+            val old = """{"v":$version,"name":"a","createdAt":$CREATED,"recId":"20251219-104000-ab12"}"""
+            val path =
+                pathOf(
+                    old,
+                    pt(0),
+                    """{"k":"photo","file":"a.jpg","t":${at(5)}}""",
+                    """{"k":"photo","file":"b.jpg","t":${at(6)},"desc":"三角點"}""",
+                )!!
+            assertEquals("v$version", listOf(photo("a.jpg", 5), photo("b.jpg", 6, "三角點")), path.photos)
+            val rewritten = written(path)
+            assertEquals(5, JSONObject(rewritten.first()).getInt("v"))
+            assertFalse(JSONObject(rewritten.first()).has("recId"))
+            assertEquals(path.photos, pathOf(*rewritten.toTypedArray())!!.photos)
+        }
     }
 
     @Test
-    fun `the written header is version 4 and omits absent fields`() {
+    fun `the last record of the same photo counts`() {
+        fun record(
+            second: Int,
+            description: String,
+        ) = """{"k":"photo","file":"a.jpg","t":${at(second)},"desc":"$description"}"""
+        val path = pathOf(header, pt(0), record(5, "舊"), record(6, "另一張"), record(5, "新"))!!
+        assertEquals(listOf(photo("a.jpg", 5, "新"), photo("a.jpg", 6, "另一張")), path.photos)
+        val cleared = pathOf(header, pt(0), record(5, "舊"), """{"k":"photo","file":"a.jpg","t":${at(5)}}""")!!
+        assertEquals(listOf(photo("a.jpg", 5)), cleared.photos)
+    }
+
+    @Test
+    fun `line breaks in a description become spaces and a long one is kept`() {
+        val long = "字".repeat(80)
+        for ((stored, shown) in listOf(" a\\nb\\u2028c " to "a b c", "\\n \\t" to null, "" to null, long to long)) {
+            val path = pathOf(header, pt(0), """{"k":"photo","file":"a.jpg","t":${at(5)},"desc":"$stored"}""")!!
+            assertEquals(listOf(photo("a.jpg", 5, shown)), path.photos)
+        }
+    }
+
+    @Test
+    fun `a removal in a journal cancels the records before it only`() {
+        val key = photo("a.jpg", 5).key
+        val removed = TraceCodec.line(TraceCodec.Record.PhotoRemoved(key))
+        assertEquals("unphoto", JSONObject(removed).getString("k"))
+        val added = TraceCodec.line(TraceCodec.Record.Photo(key))
+        assertEquals(emptyList<PathPhoto>(), pathOf(header, pt(0), added, added, removed)!!.photos)
+        val again = pathOf(header, pt(0), added, removed, added)!!
+        assertEquals(listOf(PathPhoto(key)), again.photos)
+        assertEquals(emptyList<String>(), again.unknown)
+    }
+
+    @Test
+    fun `the written header is version 5 and omits absent fields`() {
         val json = JSONObject(written(plan(), "山").first())
         assertEquals(setOf("v", "name", "createdAt", "origin"), json.keys().asSequence().toSet())
-        assertEquals(4, json.getInt("v"))
+        assertEquals(5, json.getInt("v"))
         assertEquals("山", json.getString("name"))
     }
 
@@ -288,8 +326,8 @@ class TraceCodecTest {
 
     @Test
     fun `photos are written in time order between the points`() {
-        val photos = listOf(15, 3, -1, 11, 99).map { PhotoMark("$it.jpg", at(it), ll(24.0, 121.0)) }
-        val base = track(listOf(0, 10), listOf(20, 30), recId = REC_ID, photos = photos)
+        val photos = listOf(15, 3, -1, 11, 99).map { photo("$it.jpg", it) }
+        val base = track(listOf(0, 10), listOf(20, 30), photos = photos)
         val path = base.copy(sections = base.sections.map { it.copy(endedAt = it.points.last().timeMs!! + 2_000) })
         val order =
             written(path).drop(1).map { line ->
@@ -304,12 +342,12 @@ class TraceCodecTest {
         val commit = TraceCodec.line(TraceCodec.Record.Commit("上山-1.jsonl", "0a1b2c3d"))
         val parsed = parse(header, pt(0), commit)!!
         assertEquals(TraceCodec.Record.Commit("上山-1.jsonl", "0a1b2c3d"), parsed.records.last())
-        assertEquals(emptyList<String>(), parsed.toSavedPath(PathKind.TRACK, CREATED, emptySet())!!.unknown)
+        assertEquals(emptyList<String>(), parsed.toSavedPath(PathKind.TRACK, CREATED)!!.unknown)
     }
 
     @Test
     fun `a journal header is readable only as an unfinished file`() {
-        val journal = TraceCodec.Header(name = "", recId = REC_ID, startedAt = 5, source = "a.jsonl", sourcePoints = 7)
+        val journal = TraceCodec.Header(name = "", startedAt = 5, source = "a.jsonl", sourcePoints = 7, sourcePhotos = 2)
         val text = StringWriter().also { TraceCodec.write(it, journal, listOf(TraceCodec.Record.Section)) }.toString()
         assertEquals(journal, TraceCodec.readUnfinished(text.reader())!!.header)
         assertNull(TraceCodec.read(text.reader()))
@@ -327,8 +365,7 @@ class TraceCodecTest {
         assertTrue(LegacyRecording.convert(dirs.jiudge, AppPaths.journal))
         val parsed = AppPaths.journal.bufferedReader().use(TraceCodec::readUnfinished)!!
         assertEquals(CREATED, parsed.header.startedAt)
-        assertNotNull(parsed.header.recId)
-        val path = parsed.toSavedPath(PathKind.TRACK, at(9), emptySet())!!
+        val path = parsed.toSavedPath(PathKind.TRACK, at(9))!!
         assertEquals("早", path.name)
         assertEquals(
             listOf(at(1) to false, at(2) to true),

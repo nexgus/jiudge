@@ -41,14 +41,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import io.github.nexgus.jiudge.core.places.ProfileMark
 import io.github.nexgus.jiudge.core.profile.Axis
-import io.github.nexgus.jiudge.core.profile.ChartColors
 import io.github.nexgus.jiudge.core.profile.ElevationProfileChart
+import io.github.nexgus.jiudge.feature.transfer.ExportCoordinator
 import io.github.nexgus.jiudge.ui.IconSize
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeIcon
@@ -79,26 +79,30 @@ internal class StatsActions(
     val onCursor: (Int?) -> Unit = {},
     val onMark: (ProfileMark) -> Unit = {},
     val onRemove: () -> Unit = {},
+    val onSaveImage: () -> Unit = {},
 )
 
 /** 統計畫面 (PES §11.6). 返回鍵由呼叫端的畫面堆疊處理. */
 @Composable
 internal fun StatsScreen(
     state: StatsScreenState,
+    exporter: ExportCoordinator,
     onClose: () -> Unit,
 ) {
     val ui by state.ui.collectAsState()
+    val isExporting by exporter.busy.collectAsState()
     val actions =
-        remember(state, onClose) {
+        remember(state, exporter, onClose) {
             StatsActions(
                 onClose = onClose,
                 onAxis = state::selectAxis,
                 onCursor = state::moveCursor,
                 onMark = state::moveCursorTo,
                 onRemove = state::removePlace,
+                onSaveImage = { state.savedTarget?.let(exporter::saveImage) },
             )
         }
-    StatsContent(ui, actions)
+    StatsContent(ui, actions, canSaveImage = ui.isSaved && !isExporting)
     StatsFailureDialog(ui, actions)
 }
 
@@ -106,6 +110,7 @@ internal fun StatsScreen(
 internal fun StatsContent(
     ui: StatsUi,
     actions: StatsActions,
+    canSaveImage: Boolean = ui.isSaved,
 ) {
     var infoFits by remember { mutableStateOf(true) }
     // 旋轉時移到另一個位置而不重建, 使剖面圖的縮放不變 (PES §11.2).
@@ -125,7 +130,7 @@ internal fun StatsContent(
             val isWide = maxWidth > maxHeight && maxWidth >= WIDE_WIDTH
             val isShort = maxHeight < SHORT_HEIGHT
             Column(Modifier.fillMaxSize()) {
-                StatsBar(actions, isShort, insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
+                StatsBar(actions, canSaveImage, isShort, insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top))
                 BoxWithConstraints(
                     Modifier
                         .weight(1f)
@@ -134,6 +139,10 @@ internal fun StatsContent(
                 ) {
                     val remaining = maxHeight - with(LocalDensity.current) { headerHeight.toDp() }
                     val height = maxOf(remaining, if (isWide) MIN_WIDE_HEIGHT else MIN_TALL_HEIGHT)
+                    val viewport = constraints.maxHeight
+                    val chartHeight = if (isWide) 0 else with(LocalDensity.current) { (height * TALL_CHART_SHARE).roundToPx() }
+                    // 資訊方塊的上緣至畫面下緣的高度. 整頁捲動時隨捲動的位置改變.
+                    val panelLimit = Modifier.maxVisibleHeight { viewport - (headerHeight + chartHeight - pageScroll.value) }
                     Column(Modifier.verticalScroll(pageScroll)) {
                         StatsHeader(ui, actions.onAxis, isWide, Modifier.onSizeChanged { headerHeight = it.height })
                         if (isWide) {
@@ -141,7 +150,7 @@ internal fun StatsContent(
                                 chart(ui, actions, Modifier.weight(WIDE_CHART_SHARE).fillMaxHeight())
                                 Box(Modifier.weight(1 - WIDE_CHART_SHARE).fillMaxHeight()) {
                                     StatsBody(ui, Modifier.verticalScroll(bodyScroll))
-                                    if (showPanel) CursorPanel(ui, actions, Modifier.align(Alignment.TopCenter), isScrollable = true)
+                                    if (showPanel) CursorPanel(ui, actions, Modifier.align(Alignment.TopCenter).then(panelLimit))
                                 }
                             }
                         } else {
@@ -149,7 +158,7 @@ internal fun StatsContent(
                             chart(ui, actions, Modifier.fillMaxWidth().height(height * TALL_CHART_SHARE))
                             Box(if (pageScrolls) Modifier else Modifier.height(height * (1 - TALL_CHART_SHARE))) {
                                 StatsBody(ui, if (pageScrolls) Modifier else Modifier.verticalScroll(bodyScroll))
-                                if (showPanel) CursorPanel(ui, actions, Modifier.align(Alignment.TopCenter), isScrollable = !pageScrolls)
+                                if (showPanel) CursorPanel(ui, actions, Modifier.align(Alignment.TopCenter).then(panelLimit))
                             }
                         }
                     }
@@ -159,10 +168,19 @@ internal fun StatsContent(
     }
 }
 
+/** 高度不超過 [visible] 像素與父層的限制, 使內容不超出畫面. [visible] 於版面計算時讀取. */
+private fun Modifier.maxVisibleHeight(visible: () -> Int): Modifier =
+    layout { measurable, constraints ->
+        val limit = visible().coerceIn(0, constraints.maxHeight)
+        val placeable = measurable.measure(constraints.copy(minHeight = minOf(constraints.minHeight, limit), maxHeight = limit))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StatsBar(
     actions: StatsActions,
+    canSaveImage: Boolean,
     isShort: Boolean,
     insets: WindowInsets,
 ) {
@@ -175,7 +193,7 @@ private fun StatsBar(
         },
         actions = {
             // 較低的頂端應用程式列放不下預設的上下間距與放大的文字.
-            TextButton(onClick = {}, enabled = false, contentPadding = PaddingValues(horizontal = 12.dp)) {
+            TextButton(onClick = actions.onSaveImage, enabled = canSaveImage, contentPadding = PaddingValues(horizontal = 12.dp)) {
                 JiudgeIcon(JiudgeIcons.IMAGE, contentDescription = null, size = IconSize.SMALL)
                 Spacer(Modifier.width(8.dp))
                 Text(Messages.Files.SAVE_IMAGE, style = Jiudge.textStyles.button)
@@ -203,18 +221,23 @@ private fun ChartArea(
             !ui.hasElevation -> NoElevation()
 
             else ->
-                ElevationProfileChart(
-                    stats = ui.stats,
-                    marks = ui.marks,
-                    axis = ui.axis,
-                    cursor = ui.cursor,
-                    colors = chartColors(),
-                    onCursor = actions.onCursor,
-                    onMarkTap = actions.onMark,
-                    markDescription = { Messages.Accessibility.placeMark(it.name) },
-                    onInfoFits = onInfoFits,
-                    modifier = Modifier.fillMaxSize(),
-                ) { CursorBox(ui, actions) }
+                ProfileTheme {
+                    // 圖面的底色與四角. 不加外框.
+                    Surface(Modifier.fillMaxSize(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surface) {
+                        ElevationProfileChart(
+                            stats = ui.stats,
+                            marks = ui.marks,
+                            axis = ui.axis,
+                            cursor = ui.cursor,
+                            colors = ProfileChartColors,
+                            onCursor = actions.onCursor,
+                            onMarkTap = actions.onMark,
+                            markDescription = { Messages.Accessibility.placeMark(it.name) },
+                            onInfoFits = onInfoFits,
+                            modifier = Modifier.fillMaxSize(),
+                        ) { CursorBox(ui, actions) }
+                    }
+                }
         }
     }
 }
@@ -228,22 +251,5 @@ private fun NoElevation() {
     ) {
         JiudgeIcon(JiudgeIcons.INFO, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(Messages.Stats.NO_DEM, style = Jiudge.textStyles.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** UX 第 6 章的顏色. */
-@Composable
-private fun chartColors(): ChartColors {
-    val scheme = MaterialTheme.colorScheme
-    val isDark = Jiudge.isDarkTheme
-    return remember(scheme, isDark) {
-        ChartColors(
-            grid = scheme.outlineVariant.toArgb(),
-            label = scheme.onSurfaceVariant.toArgb(),
-            cursor = scheme.onSurface.toArgb(),
-            halo = scheme.surface.toArgb(),
-            junction = scheme.outline.toArgb(),
-            dark = isDark,
-        )
     }
 }

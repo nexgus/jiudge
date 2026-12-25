@@ -48,11 +48,13 @@ import java.io.File
  * @property elevationM 座標卡的海拔.
  * @property settlement 座標結果的地點卡中, 鄰近的行政區.
  * @property ascentM 路線卡的累計爬升.
+ * @property photoCount 路線卡的照片張數, 只計在相簿中找到者.
  */
 internal data class CardDetails(
     val elevationM: Float? = null,
     val settlement: String? = null,
     val ascentM: Double? = null,
+    val photoCount: Int = 0,
 )
 
 /** 地點卡 (PES 表 11-4). */

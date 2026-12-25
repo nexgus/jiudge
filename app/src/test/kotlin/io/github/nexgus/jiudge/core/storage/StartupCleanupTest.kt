@@ -30,6 +30,7 @@ class StartupCleanupTest {
                 "exports/上山.gpx",
                 "exports/x.migrating",
                 "photos/20251219-104000-abcd/a.jpg",
+                "photos/20251219-104000-abcd/.a.jpg.1a2b3c4d.tmp",
                 "plans/x.jsonl.tmp",
                 "other/.x.jsonl.1a2b3c4d.tmp",
                 ".outside.tmp",
@@ -43,7 +44,6 @@ class StartupCleanupTest {
                 "plans/.上山-1.jsonl.1a2b3c4d.tmp",
                 "tracks/.上山-1.jsonl.1a2b3c4d.tmp",
                 "exports/.上山.gpx.1a2b3c4d.tmp",
-                "photos/20251219-104000-abcd/.a.jpg.1a2b3c4d.tmp",
             )
         (kept + removed).forEach { dirs.jiudge.put(it) }
         StartupCleanup.cleanJiudge(dirs.jiudge)

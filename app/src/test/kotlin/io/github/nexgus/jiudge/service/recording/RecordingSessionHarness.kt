@@ -4,7 +4,6 @@ import io.github.nexgus.jiudge.core.elevation.Elevation
 import io.github.nexgus.jiudge.core.elevation.RunningTotals
 import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.paths.PathStore
-import io.github.nexgus.jiudge.core.paths.PhotoFiles
 import io.github.nexgus.jiudge.core.storage.AppPaths
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeDirs
@@ -34,7 +33,6 @@ internal class RecordingSessionHarness {
     /** 取代錄製暫存檔的寫入. */
     var writing: ((RandomAccessFile, ByteArray) -> Unit)? = null
     var writeFailures = 0
-    var photosReadable = true
     val store = PathStore()
 
     init {
@@ -48,8 +46,6 @@ internal class RecordingSessionHarness {
         RecordingSession(
             store = store,
             newTotals = { RunningTotals(::hills) },
-            listPhotos = { if (photosReadable) PhotoFiles.list(it) else throw JiudgeException(ErrorCode.NO_ACCESS) },
-            removePhoto = PhotoFiles::remove,
             onWriteFailed = { writeFailures++ },
             journal = RecordingJournal { file, bytes -> writing?.invoke(file, bytes) ?: file.write(bytes) },
             clock = { T0 + second * 1000L },
@@ -102,7 +98,6 @@ internal class RecordingSessionHarness {
 
         fun resetStatus() {
             RecordingStatus.mutableState.value = RecState.IDLE
-            RecordingStatus.mutableRecId.value = null
             RecordingStatus.mutableName.value = ""
             RecordingStatus.mutableSourceFile.value = null
             RecordingStatus.mutableParts.value = emptyList()
@@ -114,6 +109,7 @@ internal class RecordingSessionHarness {
             RecordingStatus.mutableIsJournalBroken.value = false
             RecordingStatus.mutableInfo.value = RecInfo()
             RecordingStatus.mutablePhotos.value = emptyList()
+            RecordingStatus.mutablePhotoEdit.value = null
             RecordingStatus.mutableRecovered.value = null
             RecordingStatus.mutableOutcome.value = null
         }

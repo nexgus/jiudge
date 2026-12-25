@@ -43,6 +43,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import kotlin.math.min
 
 /** M3 停用的文字的不透明度. */
@@ -153,6 +154,7 @@ fun DialogDangerButton(
  * 各對話框的基礎. 標題與內容放在同一個可捲動的區域, 字級放大或橫式時長標題也不被截斷.
  *
  * @param dismissButtons 數個按鍵時直接並列, 不以 Row 包住, M3 才能在放不下時改為上下排列.
+ * @param canDismiss 按返回鍵與點選對話框外是否有作用.
  */
 @Composable
 fun JiudgeDialog(
@@ -162,6 +164,7 @@ fun JiudgeDialog(
     title: String? = null,
     icon: (@Composable () -> Unit)? = null,
     dismissButtons: (@Composable () -> Unit)? = null,
+    canDismiss: Boolean = true,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     AlertDialog(
@@ -170,6 +173,7 @@ fun JiudgeDialog(
         confirmButton = confirmButton,
         dismissButton = dismissButtons,
         icon = icon,
+        properties = DialogProperties(dismissOnBackPress = canDismiss, dismissOnClickOutside = canDismiss),
         text = {
             val scroll = rememberScrollState()
             Column {

@@ -1,6 +1,5 @@
 package io.github.nexgus.jiudge.service.recording
 
-import io.github.nexgus.jiudge.core.paths.PhotoMark
 import io.github.nexgus.jiudge.core.paths.TrackPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,7 +12,6 @@ object RecordingStatus {
     internal val mutableRecoveryChecked = MutableStateFlow(false)
     internal val mutableForeground = MutableStateFlow(false)
     internal val mutableName = MutableStateFlow("")
-    internal val mutableRecId = MutableStateFlow<String?>(null)
     internal val mutableSourceFile = MutableStateFlow<String?>(null)
     internal val mutableParts = MutableStateFlow<List<List<TrackPoint>>>(emptyList())
     internal val mutableEnds = MutableStateFlow<List<Long?>>(emptyList())
@@ -22,7 +20,8 @@ object RecordingStatus {
     internal val mutableAccuracyM = MutableStateFlow<Float?>(null)
     internal val mutableIsLocating = MutableStateFlow(false)
     internal val mutableInfo = MutableStateFlow(RecInfo())
-    internal val mutablePhotos = MutableStateFlow<List<PhotoMark>>(emptyList())
+    internal val mutablePhotos = MutableStateFlow<List<RecordedPhoto>>(emptyList())
+    internal val mutablePhotoEdit = MutableStateFlow<PhotoEdit?>(null)
     internal val mutableAlerts = MutableStateFlow<Set<RecAlert>>(emptySet())
     internal val mutableRecovered = MutableStateFlow<RecoveryInfo?>(null)
     internal val mutableIsJournalBroken = MutableStateFlow(false)
@@ -38,9 +37,6 @@ object RecordingStatus {
 
     /** "結束錄製" 對話框預填的名稱, 接續錄製時為原名 (PES §9.3). 未錄製時為空字串. */
     val name: StateFlow<String> = mutableName.asStateFlow()
-
-    /** 本次錄製的錄製識別碼, 用於讀取照片複本. 未錄製時為 null. */
-    val recId: StateFlow<String?> = mutableRecId.asStateFlow()
 
     /** 接續錄製的原檔的指稱. */
     val sourceFile: StateFlow<String?> = mutableSourceFile.asStateFlow()
@@ -68,8 +64,11 @@ object RecordingStatus {
 
     val info: StateFlow<RecInfo> = mutableInfo.asStateFlow()
 
-    /** 依拍攝時刻排列. */
-    val photos: StateFlow<List<PhotoMark>> = mutablePhotos.asStateFlow()
+    /** 全部的照片紀錄, 不論照片是否仍在相簿中. 依拍攝時刻排列. */
+    val photos: StateFlow<List<RecordedPhoto>> = mutablePhotos.asStateFlow()
+
+    /** 編輯描述或移除照片的命令的結果, 尚未處理時不為 null. */
+    val photoEdit: StateFlow<PhotoEdit?> = mutablePhotoEdit.asStateFlow()
 
     val alerts: StateFlow<Set<RecAlert>> = mutableAlerts.asStateFlow()
 
@@ -93,5 +92,9 @@ object RecordingStatus {
 
     fun consumeJournalBroken() {
         mutableIsJournalBroken.value = false
+    }
+
+    fun consumePhotoEdit() {
+        mutablePhotoEdit.value = null
     }
 }

@@ -15,7 +15,6 @@ internal object StartupCleanup {
         for (dir in listOf(JiudgeDirs.plansIn(jiudge), JiudgeDirs.tracksIn(jiudge), JiudgeDirs.exportsIn(jiudge))) {
             deleteFiles(dir, SafeWrite::isTempName)
         }
-        for (dir in children(JiudgeDirs.photosIn(jiudge))) deleteFiles(dir, SafeWrite::isTempName)
     }
 
     /**

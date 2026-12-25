@@ -1,5 +1,6 @@
 package io.github.nexgus.jiudge.app
 
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -67,22 +68,37 @@ class ScreenNavigatorTest {
     @Test
     fun removingPhotosMovesToTheNextOneAndFinallyCloses() {
         navigator.reset(Screen.Map)
-        navigator.open(Screen.Photos("a-1.jsonl", listOf("1.jpg", "2.jpg", "3.jpg"), "2.jpg"))
-        navigator.photoRemoved("2.jpg")
-        assertEquals("3.jpg", (navigator.current as Screen.Photos).current)
-        navigator.photoRemoved("3.jpg")
-        assertEquals("1.jpg", (navigator.current as Screen.Photos).current)
-        navigator.photoRemoved("1.jpg")
+        navigator.open(Screen.Photos("a-1.jsonl", listOf(photo(1), photo(2), photo(3)), photo(2)))
+        navigator.photoRemoved(photo(2))
+        assertEquals(photo(3), (navigator.current as Screen.Photos).current)
+        navigator.photoRemoved(photo(3))
+        assertEquals(photo(1), (navigator.current as Screen.Photos).current)
+        navigator.photoRemoved(photo(1))
         assertEquals(Screen.Map, navigator.current)
     }
 
     @Test
     fun showPhotoIgnoresPhotosOutsideTheGroup() {
         navigator.reset(Screen.Map)
-        navigator.open(Screen.Photos(null, listOf("1.jpg", "2.jpg"), "1.jpg"))
-        navigator.showPhoto("9.jpg")
-        assertEquals("1.jpg", (navigator.current as Screen.Photos).current)
-        navigator.showPhoto("2.jpg")
-        assertEquals("2.jpg", (navigator.current as Screen.Photos).current)
+        navigator.open(Screen.Photos(null, listOf(photo(1), photo(2)), photo(1)))
+        navigator.showPhoto(photo(9))
+        assertEquals(photo(1), (navigator.current as Screen.Photos).current)
+        navigator.showPhoto(photo(2))
+        assertEquals(photo(2), (navigator.current as Screen.Photos).current)
     }
+
+    @Test
+    fun renamingAFileUpdatesEveryScreenThatShowsIt() {
+        navigator.reset(Screen.Map)
+        val photos = Screen.Photos("a-1.jsonl", listOf(photo(1), photo(2)), photo(2))
+        navigator.open(saved)
+        navigator.open(photos)
+        navigator.renamed("x.jsonl", "y.jsonl")
+        assertEquals(listOf(Screen.Map, saved, photos), navigator.stack.value)
+        navigator.renamed("a-1.jsonl", "b-1.jsonl")
+        val renamed = listOf(Screen.Map, Screen.Stats(StatsTarget.Saved("b-1.jsonl")), photos.copy(file = "b-1.jsonl"))
+        assertEquals(renamed, navigator.stack.value)
+    }
+
+    private fun photo(number: Int) = PhotoKey("$number.jpg", number * 1_000L)
 }

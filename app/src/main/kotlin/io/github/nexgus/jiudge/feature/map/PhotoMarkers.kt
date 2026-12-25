@@ -5,7 +5,8 @@ import io.github.nexgus.jiudge.core.map.MapProjection
 import io.github.nexgus.jiudge.core.overlay.MarkerSize
 import io.github.nexgus.jiudge.core.overlay.PhotoGroup
 import io.github.nexgus.jiudge.core.overlay.groupPhotos
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.photos.AlbumPhoto
+import io.github.nexgus.jiudge.core.photos.PhotoMark
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,12 +26,11 @@ private const val THUMBNAIL_READERS = 2
 /**
  * 一條路線的照片.
  *
- * @property file 路線檔案的指稱, 本次錄製時為 null. 兩個檔案可以使用同一個 [recId], 因此以此區分路線.
- * @property photos 依拍攝時刻排列.
+ * @property file 路線檔案的指稱, 本次錄製時為 null.
+ * @property photos 在相簿中找到的照片, 依拍攝時刻排列.
  */
 data class PhotoTrack(
     val file: String?,
-    val recId: String,
     val photos: List<PhotoMark>,
 )
 
@@ -41,21 +41,22 @@ data class PhotoHit(
 )
 
 /**
- * 地圖上的照片標記: 依畫面距離合一, 讀取並保存縮圖, 判定點選 (PIS §5.4). 只在負責畫面的執行緒上呼叫.
+ * 地圖上的照片標記: 依畫面距離合一, 讀取並保存縮圖, 判定點選 (PIS §5.4.4). 只在負責畫面的執行緒上呼叫.
  *
- * @param thumbnail 讀取邊長為指定像素的縮圖, 於 [io] 呼叫.
+ * @param thumbnail 讀取邊長為指定像素的縮圖, 於 [io] 呼叫. 無法讀取時拋出例外.
  * @param onThumbnail 有縮圖讀取完成. 呼叫者須再次呼叫 [update] 取得含縮圖的結果並重繪.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class PhotoMarkers(
     private val scope: CoroutineScope,
-    private val thumbnail: (recId: String, file: String, px: Int) -> Bitmap?,
+    private val thumbnail: (photo: AlbumPhoto, px: Int) -> Bitmap,
     private val onThumbnail: () -> Unit,
     private val io: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(THUMBNAIL_READERS),
 ) {
+    /** 照片被改寫時修改時刻不同, 因此重新讀取. */
     private data class Key(
-        val recId: String,
-        val file: String,
+        val id: Long,
+        val modifiedAt: Long,
     )
 
     /** 決定合一結果的條件. 平移不在其中. */
@@ -100,10 +101,10 @@ class PhotoMarkers(
             layout = next
             grouped = tracks.map { groupPhotos(it.photos, projection, density) }
             result = null
-            val present = tracks.flatMapTo(mutableSetOf()) { track -> track.photos.map { Key(track.recId, it.file) } }
+            val present = tracks.flatMapTo(mutableSetOf()) { track -> track.photos.map { keyOf(it.album) } }
             slots.keys.retainAll(present)
         }
-        return result ?: build(tracks).also { result = it }
+        return result ?: build().also { result = it }
     }
 
     /**
@@ -143,19 +144,20 @@ class PhotoMarkers(
         result = null
     }
 
-    private fun build(tracks: List<PhotoTrack>): List<List<PhotoGroup>> =
-        tracks.zip(grouped).map { (track, groups) ->
-            groups.map { photos -> PhotoGroup(photos, imageOf(Key(track.recId, photos.first().file))) }
-        }
+    private fun build(): List<List<PhotoGroup>> =
+        grouped.map { groups -> groups.map { photos -> PhotoGroup(photos, imageOf(photos.first().album)) } }
+
+    private fun keyOf(photo: AlbumPhoto) = Key(photo.id, photo.modifiedAt)
 
     /** 已讀取的縮圖. 尚未讀取時開始讀取並回傳 null. 無法讀取者不重試. */
-    private fun imageOf(key: Key): Bitmap? {
+    private fun imageOf(photo: AlbumPhoto): Bitmap? {
+        val key = keyOf(photo)
         slots[key]?.let { return it.image }
         val slot = Slot()
         slots[key] = slot
         val size = px
         scope.launch {
-            val image = withContext(io) { runCatching { thumbnail(key.recId, key.file, size) }.getOrNull() }
+            val image = withContext(io) { runCatching { thumbnail(photo, size) }.getOrNull() }
             // 讀取期間照片已移除或軌跡已移出地圖時, 結果捨棄.
             if (image != null && slots[key] === slot) {
                 slot.image = image

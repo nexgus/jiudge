@@ -3,7 +3,9 @@ package io.github.nexgus.jiudge.feature.map
 import android.graphics.Bitmap
 import io.github.nexgus.jiudge.core.map.MapCamera
 import io.github.nexgus.jiudge.core.map.MapProjection
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.photos.photoMark
+import io.github.nexgus.jiudge.core.storage.ErrorCode
+import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.feature.transfer.QueuedDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,7 +32,7 @@ private fun mark(
     file: String,
     dx: Double,
     takenAt: Long = dx.toLong(),
-) = PhotoMark(file, takenAt, projection().toLatLong(500 + dx, 1000.0))
+) = photoMark(file, takenAt, projection().toLatLong(500 + dx, 1000.0))
 
 /** android.jar 的 Bitmap 沒有可以呼叫的建構子. */
 private fun bitmap(): Bitmap {
@@ -48,16 +50,17 @@ class PhotoMarkersTest {
     private val markers =
         PhotoMarkers(
             scope,
-            thumbnail = { recId, file, px ->
-                reads += "$recId/$file" to px
-                if (file in unreadable) null else bitmap()
+            thumbnail = { photo, px ->
+                reads += photo.key.file to px
+                if (photo.key.file in unreadable) throw JiudgeException(ErrorCode.SOURCE_UNREADABLE)
+                bitmap()
             },
             onThumbnail = { notified++ },
             io = io,
         )
 
     // 46 dp 為 92 像素: a 與 b 合一, c 另立.
-    private val track = PhotoTrack("t.jsonl", "rec", listOf(mark("a.jpg", 0.0), mark("b.jpg", 80.0), mark("c.jpg", 300.0)))
+    private val track = PhotoTrack("t.jsonl", listOf(mark("a.jpg", 0.0), mark("b.jpg", 80.0), mark("c.jpg", 300.0)))
 
     @After
     fun tearDown() = scope.cancel()
@@ -68,7 +71,7 @@ class PhotoMarkersTest {
     ) = markers.update(tracks.toList(), projection, DENSITY)
 
     private fun names(groups: List<List<io.github.nexgus.jiudge.core.overlay.PhotoGroup>>) =
-        groups.map { track -> track.map { group -> group.photos.map { it.file } } }
+        groups.map { track -> track.map { group -> group.photos.map { it.photo.key.file } } }
 
     @Test
     fun nearbyPhotosAreMergedAndSplitWhenZoomedIn() {
@@ -87,7 +90,7 @@ class PhotoMarkersTest {
         io.isPaused = true
         assertNull(update().single().first().thumbnail)
         io.runAll()
-        assertEquals(listOf("rec/a.jpg" to 72, "rec/c.jpg" to 72), reads)
+        assertEquals(listOf("a.jpg" to 72, "c.jpg" to 72), reads)
         assertEquals(2, notified)
         assertNotNull(update().single().first().thumbnail)
     }
@@ -100,7 +103,7 @@ class PhotoMarkersTest {
         io.runAll()
         update(projection = projection(zoom = 17.0))
         update()
-        assertEquals(listOf("rec/a.jpg", "rec/c.jpg", "rec/b.jpg"), reads.map { it.first })
+        assertEquals(listOf("a.jpg", "c.jpg", "b.jpg"), reads.map { it.first })
     }
 
     @Test
@@ -108,7 +111,7 @@ class PhotoMarkersTest {
         unreadable = setOf("a.jpg")
         update()
         update(projection = projection(rotation = 10f))
-        assertEquals(1, reads.count { it.first == "rec/a.jpg" })
+        assertEquals(1, reads.count { it.first == "a.jpg" })
     }
 
     @Test
@@ -117,11 +120,20 @@ class PhotoMarkersTest {
         reads.clear()
         update(track.copy(photos = track.photos.drop(2)))
         update()
-        assertEquals(listOf("rec/a.jpg"), reads.map { it.first })
+        assertEquals(listOf("a.jpg"), reads.map { it.first })
         reads.clear()
         update(*emptyArray<PhotoTrack>())
         update()
-        assertEquals(listOf("rec/a.jpg", "rec/c.jpg"), reads.map { it.first })
+        assertEquals(listOf("a.jpg", "c.jpg"), reads.map { it.first })
+    }
+
+    @Test
+    fun aPhotoRewrittenInTheAlbumIsReadAgain() {
+        update()
+        reads.clear()
+        val changed = track.photos.first().let { it.copy(album = it.album.copy(modifiedAt = 99)) }
+        update(track.copy(photos = listOf(changed) + track.photos.drop(1)))
+        assertEquals(listOf("a.jpg"), reads.map { it.first })
     }
 
     @Test
@@ -140,7 +152,7 @@ class PhotoMarkersTest {
         // 半邊 24 dp 為 48 像素, 正方形的角也算在內.
         val hit = markers.hit(500.0 - 47, 1000.0 - 47, projection, DENSITY)
         assertEquals("t.jsonl", hit?.file)
-        assertEquals(listOf("a.jpg", "b.jpg"), hit?.photos?.map { it.file })
+        assertEquals(listOf("a.jpg", "b.jpg"), hit?.photos?.map { it.photo.key.file })
         assertNull(markers.hit(500.0 - 50, 1000.0, projection, DENSITY))
     }
 
@@ -154,11 +166,11 @@ class PhotoMarkersTest {
 
     @Test
     fun hitPicksTheNearestMarkerAcrossTracks() {
-        val other = PhotoTrack(null, "live", listOf(mark("d.jpg", 60.0)))
+        val other = PhotoTrack(null, listOf(mark("d.jpg", 60.0)))
         update(track, other)
         assertEquals("t.jsonl", markers.hit(520.0, 1000.0, projection(), DENSITY)?.file)
         val hit = markers.hit(545.0, 1000.0, projection(), DENSITY)
         assertNull(hit?.file)
-        assertEquals(listOf("d.jpg"), hit?.photos?.map { it.file })
+        assertEquals(listOf("d.jpg"), hit?.photos?.map { it.photo.key.file })
     }
 }

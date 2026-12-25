@@ -1,5 +1,6 @@
 package io.github.nexgus.jiudge.service.recording
 
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import io.github.nexgus.jiudge.core.paths.TraceCodec.Header
 import io.github.nexgus.jiudge.core.paths.TraceCodec.Record
 import io.github.nexgus.jiudge.core.paths.TrackPoint
@@ -22,8 +23,8 @@ class RecordingJournalTest {
     val dirs = StorageRule()
 
     private var writing: ((RandomAccessFile, ByteArray) -> Unit)? = null
-    private val header = Header(name = "a", origin = "jiudge", recId = "20251219-104000-ab12", startedAt = T0)
-    private val headerLine = """{"v":3,"name":"a","recId":"20251219-104000-ab12","startedAt":$T0}"""
+    private val header = Header(name = "a", origin = "jiudge", startedAt = T0)
+    private val headerLine = """{"v":3,"name":"a","startedAt":$T0}"""
 
     private fun journal() = RecordingJournal { file, bytes -> writing?.invoke(file, bytes) ?: file.write(bytes) }
 
@@ -78,12 +79,27 @@ class RecordingJournalTest {
             assertThrows(JiudgeException::class.java) { journal.append(Record.SectionEnd(T0 + 3)) }
             assertThrows(JiudgeException::class.java) { journal.beginSection() }
             assertThrows(JiudgeException::class.java) { journal.commit("x.jsonl", "00000000") }
+            assertThrows(JiudgeException::class.java) { journal.changePhoto(Record.PhotoRemoved(PhotoKey("a.jpg", T0))) }
             writing = null
             journal.beginSection()
             journal.append(point(4))
             assertEquals(listOf("sec", "pt", "pt", "end", "sec", "pt"), kinds())
             assertEquals(listOf(point(1), point(2), point(4)), records().filterIsInstance<Record.Point>())
         }
+    }
+
+    @Test
+    fun `a change of a photo is written after the lines that failed before it`() {
+        val photo = PhotoKey("a.jpg", T0)
+        val journal = journal()
+        journal.create(header, listOf(Record.Section))
+        writing = { _, _ -> throw JiudgeException(ErrorCode.NO_SPACE) }
+        assertThrows(JiudgeException::class.java) { journal.append(listOf(point(1), Record.Photo(photo))) }
+        writing = null
+        journal.changePhoto(Record.Photo(photo, "描述"))
+        journal.changePhoto(Record.PhotoRemoved(photo))
+        val expected = listOf(Record.Section, point(1), Record.Photo(photo), Record.Photo(photo, "描述"), Record.PhotoRemoved(photo))
+        assertEquals(expected, records())
     }
 
     @Test
@@ -135,7 +151,7 @@ class RecordingJournalTest {
 
     @Test
     fun `optional header fields may be missing`() {
-        install("""{"v":3,"name":"","recId":"20251219-104000-ab12","startedAt":$T0}""")
+        install("""{"v":3,"name":"","startedAt":$T0}""")
         assertEquals(emptyList<Record>(), records())
     }
 
@@ -144,9 +160,8 @@ class RecordingJournalTest {
         for (bad in listOf(
             "",
             "garbage",
-            headerLine.replace("\"v\":3", "\"v\":5"),
+            headerLine.replace("\"v\":3", "\"v\":6"),
             headerLine.replace("startedAt", "x"),
-            headerLine.replace("recId", "x"),
         )) {
             install(bad)
             assertEquals(RecordingJournal.Restored.Broken, restore())
@@ -168,7 +183,7 @@ class RecordingJournalTest {
         } finally {
             dir.setWritable(true)
         }
-        // 之後以同一個錄製識別碼接續錄製者仍可恢復.
+        // 之後以相同的時刻開始的錄製仍可恢復.
         journal().create(header, listOf(Record.Section))
         assertEquals(listOf(Record.Section), records())
     }

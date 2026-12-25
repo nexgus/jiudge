@@ -3,7 +3,8 @@ package io.github.nexgus.jiudge.service.recording
 import io.github.nexgus.jiudge.core.elevation.TraceStatsCalculator
 import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.paths.HiddenPlace
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.paths.PathPhoto
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.TrackPoint
 import io.github.nexgus.jiudge.core.paths.TrackSection
@@ -15,13 +16,9 @@ import io.github.nexgus.jiudge.core.storage.AppPaths
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.PathKind
-import io.github.nexgus.jiudge.core.storage.RecordingId
 import io.github.nexgus.jiudge.core.storage.StorageRule
-import io.github.nexgus.jiudge.core.storage.has
 import io.github.nexgus.jiudge.core.storage.put
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -58,47 +55,46 @@ class RecordingSessionTest {
 
     private fun seconds(path: SavedPath) = path.sections.map { section -> section.points.map { ((it.timeMs!! - T0) / 1000).toInt() } }
 
+    private fun key(
+        file: String,
+        second: Int,
+    ) = PhotoKey(file, time(second))
+
     private fun photo(
         file: String,
         second: Int,
-        recId: String = session.recId!!,
-    ) {
-        dirs.jiudge.put("photos/$recId/$file")
-        session.addPhoto(file, time(second))
-    }
+    ) = session.addPhotos(listOf(key(file, second)))
 
-    private fun photoFiles() = RecordingStatus.photos.value.map { it.file }
+    private fun photoFiles() = RecordingStatus.photos.value.map { it.photo.key.file }
+
+    private fun descriptions() = RecordingStatus.photos.value.associate { it.photo.key.file to it.photo.description }
+
+    /** 最近一次編輯或移除的結果, 取得後清除. */
+    private fun edit(): PhotoEdit? = RecordingStatus.photoEdit.value.also { RecordingStatus.consumePhotoEdit() }
 
     /** 自 -100 與 -50 秒起各 10 秒的兩個區段, 含一張照片與一個已移除的地點. */
-    private fun installSource(
-        name: String = "原檔",
-        recId: String? = REC_ID,
-    ): String {
-        if (recId != null) dirs.jiudge.put("photos/$recId/old.jpg")
-        return h.store.saveNew(
+    private fun installSource(name: String = "原檔"): String =
+        h.store.saveNew(
             SavedPath(
                 name = name,
                 kind = PathKind.TRACK,
                 createdAt = time(-500),
                 origin = SavedPath.ORIGIN_IMPORT,
-                recId = recId,
                 sections =
                     listOf(-100, -50).map { start ->
                         TrackSection(listOf(start, start + 10).map { TrackPoint(24 + it * 2e-5, 121.0, time(it)) }, time(start + 20))
                     },
-                photos = if (recId != null) listOf(PhotoMark("old.jpg", time(-45), LatLong(24.0, 121.0))) else emptyList(),
+                photos = listOf(PathPhoto(key("old.jpg", -45), "舊描述")),
                 hidden = listOf(HiddenPlace("某山", "peak", LatLong(24.0, 121.0))),
                 unknown = listOf("""{"k":"future","x":1}"""),
             ),
             name,
         )
-    }
 
     private fun assertIdle() {
         assertEquals(RecState.IDLE, state)
         assertFalse(AppPaths.journal.exists())
-        assertNull(session.recId)
-        assertNull(RecordingStatus.recId.value)
+        assertFalse(session.isActive)
         assertEquals(listOf("", null, 0), RecordingStatus.run { listOf(name.value, sourceFile.value, sourcePoints.value) })
         assertEquals(List(3) { emptyList<Any>() }, RecordingStatus.run { listOf(parts.value, ends.value, photos.value) })
         assertEquals(RecInfo(), info)
@@ -111,8 +107,7 @@ class RecordingSessionTest {
         assertEquals(RecState.RECORDING, state)
         val started = LocalDateTime.parse(RecordingStatus.name.value.replace(NAME, "$1T$2:$3:$4"))
         assertEquals(T0, started.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
-        assertTrue(RecordingId.isValid(session.recId!!))
-        assertEquals(session.recId, RecordingStatus.recId.value)
+        assertTrue(session.isActive)
         assertEquals(emptyList<List<Int>>(), h.seconds())
 
         h.walk(0, 10)
@@ -131,14 +126,13 @@ class RecordingSessionTest {
         assertEquals(listOf(time(20), null), RecordingStatus.ends.value)
 
         h.second = 130
-        val recId = session.recId
         session.save(" 上山 ")
         assertIdle()
         val path = saved()
         assertEquals(RecOutcome.Saved("tracks/上山-${time(130)}.jsonl", "上山", null), outcome)
         assertEquals(listOf(listOf(0, 10), listOf(110)), seconds(path))
         assertEquals(listOf(time(20), time(130)), path.sections.map { it.endedAt })
-        assertEquals(listOf("上山", time(130), "jiudge", recId), listOf(path.name, path.createdAt, path.origin, path.recId))
+        assertEquals(listOf("上山", time(130), "jiudge"), listOf(path.name, path.createdAt, path.origin))
         assertEquals(40_000, totalMs(path))
     }
 
@@ -149,12 +143,10 @@ class RecordingSessionTest {
         assertEquals(listOf("原檔", source, 4), RecordingStatus.run { listOf(name.value, sourceFile.value, sourcePoints.value) })
         assertEquals(listOf(listOf(-100, -90), listOf(-50, -40)), h.seconds())
         assertEquals(40_000, info.finishedMs)
-        assertEquals(REC_ID, session.recId)
-        assertEquals(REC_ID, RecordingStatus.recId.value)
         assertEquals(ErrorCode.LOCKED, assertThrows(JiudgeException::class.java) { h.store.delete(source) }.code)
         h.walk(0, 10)
         photo("new.jpg", 5)
-        assertEquals(listOf(true, false), RecordingStatus.photos.value.map { it.fromSource })
+        assertEquals(listOf(true, false), RecordingStatus.photos.value.map { it.photo.fromSource })
         val old = h.store.load(source)
 
         session.save("改名")
@@ -164,7 +156,7 @@ class RecordingSessionTest {
         assertEquals(listOf("tracks/改名-${time(-500)}.jsonl"), h.files())
         assertEquals(old.sections, path.sections.take(2))
         assertEquals(listOf(0, 10), seconds(path).last())
-        assertEquals(listOf("old.jpg", "new.jpg"), path.photos.map { it.file })
+        assertEquals(listOf(PathPhoto(key("old.jpg", -45), "舊描述"), PathPhoto(key("new.jpg", 5))), path.photos)
         assertEquals(
             old.copy(name = "", sections = emptyList(), photos = emptyList()),
             path.copy(name = "", sections = emptyList(), photos = emptyList()),
@@ -193,7 +185,6 @@ class RecordingSessionTest {
         for (isInterrupted in listOf(false, true)) {
             dirs.reset()
             h.restart()
-            dirs.jiudge.put("photos/$REC_ID/a.jpg")
             val source = h.store.saveNew(everything(PathKind.TRACK), "全部")
             val before = h.store.load(source)
             session.startContinuation(source)
@@ -226,17 +217,6 @@ class RecordingSessionTest {
     }
 
     @Test
-    fun `an imported track without an id gets one`() {
-        val source = installSource(recId = null)
-        session.startContinuation(source)
-        val recId = session.recId!!
-        assertTrue(RecordingId.isValid(recId))
-        h.walk(0)
-        session.save("原檔")
-        assertEquals(recId, saved().recId)
-    }
-
-    @Test
     fun `starting fails without leaving anything behind`() {
         val source = installSource()
         session.startContinuation("tracks/none.jsonl")
@@ -252,7 +232,7 @@ class RecordingSessionTest {
         session.startNew()
         assertEquals(RecOutcome.StartFailed(ErrorCode.DIR_CREATE_FAILED), outcome)
         assertEquals(RecState.IDLE, state)
-        assertNull(session.recId)
+        assertFalse(session.isActive)
     }
 
     @Test
@@ -261,8 +241,10 @@ class RecordingSessionTest {
         session.resume()
         session.save("x")
         session.discard()
-        session.addPhoto("a.jpg", T0)
-        session.photoRemoved("a.jpg")
+        photo("a.jpg", 0)
+        session.describePhoto(key("a.jpg", 0), "x")
+        session.removePhoto(key("a.jpg", 0))
+        assertNull(edit())
         session.onFix(RecordingSessionHarness.fixAt(0))
         assertIdle()
         assertNull(outcome)
@@ -400,12 +382,15 @@ class RecordingSessionTest {
         session.startNew()
         val photos = listOf(-5, 3, 12, 15, 40, 95, 130, 500)
         for (second in listOf(3, 500, -5, 15)) photo("$second.jpg", second)
-        assertEquals(emptyList<PhotoMark>(), RecordingStatus.photos.value)
+        // 尚未寫入任何點時已列出, 但沒有位置.
+        assertEquals(List(4) { null }, RecordingStatus.photos.value.map { it.at })
         assertEquals(4, h.journal().count { "photo" in it })
 
         fun assertPlaced() {
             val sections = RecordingStatus.parts.value.map { TrackSection(it) }
-            for (mark in RecordingStatus.photos.value) assertEquals(mark.file, photoPosition(sections, mark.takenAt), mark.at)
+            for ((photo, at) in RecordingStatus.photos.value) {
+                assertEquals(photo.key.file, photoPosition(sections, photo.key.takenAt), at)
+            }
         }
         for ((i, t) in listOf(0, 10, 20, 14, 30, 60, 100, 110, 140, 300).withIndex()) {
             if (t == 100) {
@@ -424,24 +409,133 @@ class RecordingSessionTest {
         assertEquals(photos.map { "$it.jpg" }, photoFiles())
         assertPlaced()
 
-        session.photoRemoved("12.jpg")
+        session.removePhoto(key("12.jpg", 12))
         assertFalse("12.jpg" in photoFiles())
+        assertPlaced()
     }
 
     @Test
-    fun `the id is known whenever photos are shown`() {
-        val source = installSource()
-        val seen = mutableListOf<Pair<String?, Int>>()
-        // 不經派送的收集者在寫入的當下即執行, 因此可以看到寫入的順序.
-        val collector =
-            CoroutineScope(Dispatchers.Unconfined).launch {
-                RecordingStatus.photos.collect { seen += RecordingStatus.recId.value to it.size }
-            }
-        session.startContinuation(source)
+    fun `the same photo is added once`() {
+        session.startNew()
+        h.walk(0, 10)
+        session.addPhotos(listOf(key("a.jpg", 1), key("a.jpg", 1), key("a.jpg", 2)))
+        session.describePhoto(key("a.jpg", 1), "描述")
+        photo("a.jpg", 1)
+        assertEquals(2, photoFiles().size)
+        assertEquals(
+            "描述",
+            RecordingStatus.photos.value
+                .first()
+                .photo.description,
+        )
         h.restart()
-        session.discard()
-        collector.cancel()
-        assertEquals(listOf(REC_ID, REC_ID), seen.filter { it.second > 0 }.map { it.first })
+        assertEquals(2, photoFiles().size)
+    }
+
+    @Test
+    fun `descriptions and removals survive a restart and are saved`() {
+        session.startNew()
+        h.walk(0, 10)
+        for (i in 1..4) photo("$i.jpg", i)
+        session.describePhoto(key("1.jpg", 1), " 登山口\n ")
+        assertEquals(PhotoEdit(key("1.jpg", 1), isRemoval = false, null), edit())
+        session.describePhoto(key("2.jpg", 2), "會清除")
+        session.describePhoto(key("2.jpg", 2), null)
+        session.describePhoto(key("3.jpg", 3), "會移除")
+        session.removePhoto(key("3.jpg", 3))
+        assertEquals(PhotoEdit(key("3.jpg", 3), isRemoval = true, null), edit())
+        val expected = mapOf("1.jpg" to "登山口", "2.jpg" to null, "4.jpg" to null)
+        assertEquals(expected, descriptions())
+        h.restart()
+        assertEquals(expected, descriptions())
+
+        session.describePhoto(key("4.jpg", 4), "恢復後")
+        session.save("a")
+        val path = saved()
+        assertEquals(expected + ("4.jpg" to "恢復後"), path.photos.associate { it.key.file to it.description })
+        assertFalse("unphoto" in File(dirs.jiudge, h.files().single()).readText())
+    }
+
+    @Test
+    fun `removing a photo that is not listed succeeds and describing it does not`() {
+        session.startNew()
+        h.walk(0)
+        val journal = h.journal()
+        session.removePhoto(key("a.jpg", 1))
+        assertNull(edit()!!.error)
+        session.describePhoto(key("a.jpg", 1), "x")
+        assertEquals(ErrorCode.NOT_FOUND, edit()!!.error)
+        assertEquals(journal, h.journal())
+    }
+
+    @Test
+    fun `photos of the source can be neither described nor removed, also after a restart`() {
+        session.startContinuation(installSource())
+        h.walk(0, 10)
+        photo("new.jpg", 5)
+        for (isRestarted in listOf(false, true)) {
+            if (isRestarted) h.restart()
+            val journal = h.journal()
+            session.describePhoto(key("old.jpg", -45), "x")
+            assertEquals(ErrorCode.LOCKED, edit()!!.error)
+            session.removePhoto(key("old.jpg", -45))
+            assertEquals(ErrorCode.LOCKED, edit()!!.error)
+            assertEquals(journal, h.journal())
+            assertEquals("舊描述", descriptions()["old.jpg"])
+            session.describePhoto(key("new.jpg", 5), "新 $isRestarted")
+            assertNull(edit()!!.error)
+        }
+        assertEquals("新 true", descriptions()["new.jpg"])
+    }
+
+    @Test
+    fun `a failed edit changes neither the photo nor the recording`() {
+        session.startNew()
+        h.walk(0, 10)
+        photo("a.jpg", 5)
+        session.describePhoto(key("a.jpg", 5), "原本")
+        val journal = h.journal()
+        h.failWrites()
+        session.describePhoto(key("a.jpg", 5), "新的")
+        assertEquals(PhotoEdit(key("a.jpg", 5), isRemoval = false, ErrorCode.NO_SPACE), edit())
+        session.removePhoto(key("a.jpg", 5))
+        assertEquals(PhotoEdit(key("a.jpg", 5), isRemoval = true, ErrorCode.NO_SPACE), edit())
+        assertEquals(mapOf("a.jpg" to "原本"), descriptions())
+        assertEquals(RecState.RECORDING, state)
+        assertNull(outcome)
+        assertEquals(0, h.writeFailures)
+        h.writing = null
+        // 失敗的編輯不於之後補寫.
+        h.walk(20)
+        assertEquals(journal.size + 1, h.journal().size)
+        h.restart()
+        assertEquals(mapOf("a.jpg" to "原本"), descriptions())
+    }
+
+    @Test
+    fun `an edit writes the retained records first`() {
+        session.startNew()
+        h.walk(0, 10)
+        h.failWrites()
+        photo("a.jpg", 5)
+        assertEquals(RecState.PAUSED, state)
+        assertEquals(RecOutcome.WriteFailed(ErrorCode.NO_SPACE), outcome)
+        session.describePhoto(key("a.jpg", 5), "x")
+        assertEquals(ErrorCode.NO_SPACE, edit()!!.error)
+
+        // 不完整的寫入先截去, 再依序寫入保留的紀錄與本次的描述.
+        h.writing = { file, bytes ->
+            file.write(bytes, 0, bytes.size / 2)
+            throw JiudgeException(ErrorCode.NO_SPACE)
+        }
+        session.describePhoto(key("a.jpg", 5), "y")
+        h.writing = null
+        session.describePhoto(key("a.jpg", 5), "描述")
+        val kinds = h.journal().drop(1).map { it.substringAfter("\"k\":\"").substringBefore('"') }
+        assertEquals(listOf("sec", "pt", "pt", "photo", "end", "photo"), kinds)
+        assertEquals(RecState.PAUSED, state)
+        h.restart()
+        assertEquals(mapOf("a.jpg" to "描述"), descriptions())
     }
 
     @Test
@@ -455,14 +549,12 @@ class RecordingSessionTest {
     }
 
     @Test
-    fun `discarding a new recording deletes its photos`() {
+    fun `discarding a new recording leaves nothing`() {
         session.startNew()
-        val recId = session.recId!!
         photo("a.jpg", 0)
         session.discard()
         assertIdle()
         assertEquals(RecOutcome.Discarded(null), outcome)
-        assertFalse(dirs.jiudge.has("photos/$recId/a.jpg"))
     }
 
     @Test
@@ -476,33 +568,44 @@ class RecordingSessionTest {
         h.restart()
         assertEquals(listOf("old.jpg" to true, "before.jpg" to false, "new.jpg" to false), marks())
         assertEquals(source, RecordingStatus.sourceFile.value)
-        assertEquals(REC_ID, RecordingStatus.recId.value)
         assertThrows(JiudgeException::class.java) { h.store.delete(source) }
 
         session.discard()
         assertIdle()
         assertEquals(RecOutcome.Discarded(source), outcome)
-        assertEquals(listOf("old.jpg"), File(dirs.jiudge, "photos/$REC_ID").list()!!.toList())
         assertEquals(before, File(dirs.jiudge, source).readText())
         h.store.rename(source, "未鎖定")
     }
 
-    private fun marks() = RecordingStatus.photos.value.map { it.file to it.fromSource }
+    private fun marks() = RecordingStatus.photos.value.map { it.photo.key.file to it.photo.fromSource }
 
     @Test
-    fun `recovery drops removed photos but keeps all when they cannot be listed`() {
-        session.startNew()
-        h.walk(0, 10)
-        photo("a.jpg", 1)
-        photo("b.jpg", 2)
-        File(dirs.jiudge, "photos/${session.recId}/a.jpg").delete()
+    fun `a journal of the previous version keeps every photo and tells the source apart by the sections`() {
+        val source = installSource()
+        val point = { second: Int -> """{"k":"pt","lat":24.0,"lon":121.0,"t":${time(second)}}""" }
+        val photo = { file: String, second: Int -> """{"k":"photo","file":"$file","t":${time(second)}}""" }
+        val header =
+            """{"v":4,"name":"原檔","createdAt":${time(-500)},"origin":"import","recId":"20251219-104000-ab12",""" +
+                """"startedAt":$T0,"source":"$source","sourcePoints":2}"""
+        val lines =
+            listOf(header, """{"k":"sec"}""", point(-100), photo("old.jpg", -95), point(-90), photo("late.jpg", -89)) +
+                listOf("""{"k":"sec"}""", point(0), photo("new.jpg", 5), point(10))
+        dirs.app.put("recording/journal.jsonl", lines.joinToString("\n", postfix = "\n"))
         h.restart()
-        assertEquals(listOf("b.jpg"), photoFiles())
-        h.photosReadable = false
+
+        assertEquals(RecState.PAUSED, state)
+        assertEquals(listOf("old.jpg" to true, "late.jpg" to true, "new.jpg" to false), marks())
+        // 檔頭不改寫, 附加的紀錄依本版的規則.
+        session.describePhoto(key("new.jpg", 5), "描述")
+        session.removePhoto(key("late.jpg", -89))
+        assertEquals(header, h.journal().first())
+        session.resume()
+        h.walk(20)
         h.restart()
-        assertEquals(listOf("a.jpg", "b.jpg"), photoFiles())
-        session.save("a")
-        assertEquals(listOf("b.jpg"), saved().photos.map { it.file })
+        assertEquals(mapOf("old.jpg" to null, "late.jpg" to null, "new.jpg" to "描述"), descriptions())
+        session.save("原檔")
+        assertEquals(listOf("old.jpg", "late.jpg", "new.jpg"), saved().photos.map { it.key.file })
+        assertEquals(5, JSONObject(File(dirs.jiudge, source).readLines().first()).getInt("v"))
     }
 
     @Test
@@ -514,11 +617,19 @@ class RecordingSessionTest {
         assertEquals(RecState.PAUSED, state)
         assertEquals(RecoveryInfo(T0, 0.0), RecordingStatus.recovered.value)
         assertEquals(name, RecordingStatus.name.value)
-        assertEquals(emptyList<String>(), photoFiles())
+        assertNull(
+            RecordingStatus.photos.value
+                .single()
+                .at,
+        )
         session.resume()
         assertNull(RecordingStatus.recovered.value)
         h.walk(10)
-        assertEquals(listOf("a.jpg"), photoFiles())
+        assertNotNull(
+            RecordingStatus.photos.value
+                .single()
+                .at,
+        )
     }
 
     @Test
@@ -526,7 +637,7 @@ class RecordingSessionTest {
         session.recover()
         dirs.app.put(
             "recording/journal.jsonl",
-            """{"v":3,"name":"舊","origin":"jiudge","recId":"$REC_ID","startedAt":$T0}""" + "\n" + """{"k":"sec"}""" + "\n",
+            """{"v":3,"name":"舊","origin":"jiudge","recId":"20251219-104000-ab12","startedAt":$T0}""" + "\n" + """{"k":"sec"}""" + "\n",
         )
         session.recover()
         assertEquals(RecState.PAUSED, state)
@@ -662,7 +773,6 @@ class RecordingSessionTest {
         assertEquals(RecOutcome.SaveFailed(ErrorCode.IO_ERROR, "改名"), outcome)
         assertEquals(RecState.RECORDING, state)
         assertEquals(listOf(source), h.files())
-        assertTrue(dirs.jiudge.has("photos/$REC_ID/new.jpg"))
         assertEquals(ErrorCode.LOCKED, assertThrows(JiudgeException::class.java) { h.store.delete(source) }.code)
         h.restart()
         assertEquals(RecState.PAUSED, state)
@@ -719,7 +829,7 @@ class RecordingSessionTest {
                     val path = h.store.load(h.files().single())
                     assertEquals(message, name ?: "新的", path.name)
                     assertEquals(message, before, seconds(path))
-                    assertEquals(message, listOfNotNull(name?.let { "old.jpg" }, "new.jpg"), path.photos.map { it.file })
+                    assertEquals(message, listOfNotNull(name?.let { "old.jpg" }, "new.jpg"), path.photos.map { it.key.file })
                     assertNull(message, outcome)
                     continue
                 }
@@ -775,7 +885,6 @@ class RecordingSessionTest {
 
             assertIdle()
             assertEquals(name, h.store.load(h.files().single()).name)
-            assertTrue(dirs.jiudge.has("photos/$REC_ID/old.jpg"))
         }
     }
 
@@ -802,7 +911,6 @@ class RecordingSessionTest {
     private fun totalMs(path: SavedPath) = stats(path).time!!.totalMs
 
     private companion object {
-        const val REC_ID = "20251219-104000-ab12"
         val NAME = Regex("""(\d{4}-\d\d-\d\d)_(\d\d)(\d\d)(\d\d)""")
     }
 }

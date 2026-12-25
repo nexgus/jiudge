@@ -102,6 +102,8 @@ internal data class MapSwitches(
  * @property plan 不在編輯或量測中時為 null.
  * @property isStarting 正在準備進入編輯或量測.
  * @property isPhotosOn 照片開關的狀態. 地圖上沒有照片時為 null.
+ * @property canExport 可以存成圖片. 同一時間只能進行一項匯出.
+ * @property canMakeVideo 可以製作影片. 同一時間只能製作一部 (PES §10.4).
  */
 internal data class MapScreenModel(
     val ui: MapUi,
@@ -116,6 +118,8 @@ internal data class MapScreenModel(
     val isStarting: Boolean = false,
     val recordingState: RecState = RecState.IDLE,
     val isPhotosOn: Boolean? = null,
+    val canExport: Boolean = true,
+    val canMakeVideo: Boolean = true,
 ) {
     /** 錄製期間, 包括已暫停. */
     val isRecording: Boolean get() = recordingState != RecState.IDLE
@@ -464,10 +468,10 @@ private fun Banners(
                 text = banner.text,
                 onClick = if (isClickable) ({ actions.onBanner(banner.kind) }) else null,
                 action =
-                    if (banner.kind == MapBannerKind.UPDATE_PROGRESS) {
-                        BannerAction(Messages.MapUpdate.CANCEL, actions::cancelUpdate)
-                    } else {
-                        null
+                    when (banner.kind) {
+                        MapBannerKind.UPDATE_PROGRESS -> BannerAction(Messages.MapUpdate.CANCEL, actions::cancelUpdate)
+                        MapBannerKind.VIDEO_PROGRESS -> BannerAction(Messages.MakeVideo.CANCEL, actions::cancelVideo)
+                        else -> null
                     },
                 progress = banner.percent?.let { it / 100f },
                 icon = if (banner.kind == MapBannerKind.IDENTIFY_HINT) JiudgeIcons.HELP else banner.level.icon,
@@ -497,9 +501,9 @@ private fun CardSheet(
                 MapSheet(
                     maxHeight,
                     modifier,
-                    buttons = { RouteCardButtons(route, canEdit = !model.isStarting, model.isRecording, actions) },
+                    buttons = { RouteCardButtons(route, model, actions) },
                 ) {
-                    RouteCardContent(route, model.card.ascentM)
+                    RouteCardContent(route, model.card)
                 }
             }
         MapCard.RouteList ->

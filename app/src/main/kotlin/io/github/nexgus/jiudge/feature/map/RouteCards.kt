@@ -41,16 +41,18 @@ import io.github.nexgus.jiudge.ui.DialogTextButton
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeDialog
 import io.github.nexgus.jiudge.ui.JiudgeIcons
+import io.github.nexgus.jiudge.ui.MenuItem
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.MoreMenu
 import io.github.nexgus.jiudge.ui.distanceText
 import io.github.nexgus.jiudge.ui.metersText
 
-/** 路線卡 (PES 表 11-4). [ascentM] 計算完成之前與沒有高程資料時為 null. */
+/** 路線卡 (PES 表 11-4). 累計爬升計算完成之前與沒有高程資料時為 null. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ColumnScope.RouteCardContent(
     route: OpenedPath,
-    ascentM: Double?,
+    details: CardDetails,
 ) {
     // 名稱可能為區分路線的唯一依據, 因此完整顯示, 過長時卡片的內容可捲動.
     CardTitle(route.path.name, maxLines = Int.MAX_VALUE)
@@ -61,9 +63,10 @@ internal fun ColumnScope.RouteCardContent(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Metric(Messages.MapRoutes.DISTANCE, AnnotatedString(distanceText(route.distanceM)))
-        Metric(Messages.MapRoutes.ASCENT, AnnotatedString(metersText(ascentM)))
-        val photos = route.path.photos.size
-        if (photos > 0) Metric(Messages.MapRoutes.PHOTOS, photoCountText(Messages.MapRoutes.photoCount(photos)))
+        Metric(Messages.MapRoutes.ASCENT, AnnotatedString(metersText(details.ascentM)))
+        if (details.photoCount > 0) {
+            Metric(Messages.MapRoutes.PHOTOS, photoCountText(Messages.MapRoutes.photoCount(details.photoCount)))
+        }
     }
 }
 
@@ -86,29 +89,55 @@ internal fun Metric(
     }
 }
 
-/** [isRecording] 為錄製期間, 包括已暫停. 這時不能接續錄製. */
+/** 路線卡的按鍵. 不常用的操作與名稱較長者收入 "更多" 選單, 使按鍵維持為一列 (PIS §6.7). */
 @Composable
 internal fun RouteCardButtons(
     route: OpenedPath,
-    canEdit: Boolean,
-    isRecording: Boolean,
+    model: MapScreenModel,
     actions: MapActions,
 ) {
-    CardButton(JiudgeIcons.ELEVATION, Messages.MapRoutes.STATS, onClick = actions::openRouteStats)
-    if (route.passCount > 1) CardButton(JiudgeIcons.SWAP_VERT, Messages.MapRoutes.SWITCH_PASS, onClick = actions::nextPass)
-    when (route.path.kind) {
-        PathKind.PLAN -> CardButton(JiudgeIcons.EDIT_ROAD, Messages.MapRoutes.EDIT, canEdit, onClick = actions::editRoute)
-        PathKind.TRACK ->
-            if (!isRecording) {
-                CardButton(
-                    JiudgeIcons.FIBER_MANUAL_RECORD,
-                    Messages.MapRoutes.CONTINUE_RECORDING,
-                    isRecord = true,
-                    onClick = actions::continueRoute,
-                )
-            }
+    val (icon, label) =
+        when (route.path.kind) {
+            PathKind.PLAN -> JiudgeIcons.EDIT_ROAD to Messages.MapRoutes.EDIT
+            PathKind.TRACK -> JiudgeIcons.FIBER_MANUAL_RECORD to Messages.MapRoutes.CONTINUE_RECORDING
+        }
+    val isTrack = route.path.kind == PathKind.TRACK
+    // 錄製期間, 包括已暫停時, 不能接續錄製.
+    val hasMain = !isTrack || !model.isRecording
+    ButtonsWithMore(
+        labels = listOfNotNull(Messages.MapRoutes.STATS, label.takeIf { hasMain }, Messages.MapRoutes.CLOSE),
+        more = { MoreMenu { onChoose -> RouteMenuItems(route, model, actions, onChoose) } },
+    ) { hasIcon ->
+        CardButton(JiudgeIcons.ELEVATION, Messages.MapRoutes.STATS, hasIcon = hasIcon, onClick = actions::openRouteStats)
+        if (hasMain) {
+            CardButton(
+                icon,
+                label,
+                isEnabled = isTrack || !model.isStarting,
+                isRecord = isTrack,
+                hasIcon = hasIcon,
+                onClick = if (isTrack) actions::continueRoute else actions::editRoute,
+            )
+        }
+        CardButton(JiudgeIcons.CLOSE, Messages.MapRoutes.CLOSE, hasIcon = hasIcon, onClick = actions::closeRoute)
     }
-    CardButton(JiudgeIcons.CLOSE, Messages.MapRoutes.CLOSE, onClick = actions::closeRoute)
+}
+
+/** 路線卡 "更多" 選單的各項 (PES 表 11-4). */
+@Composable
+internal fun RouteMenuItems(
+    route: OpenedPath,
+    model: MapScreenModel,
+    actions: MapActions,
+    onChoose: (() -> Unit) -> Unit,
+) {
+    if (route.passCount > 1) {
+        MenuItem(Messages.MapRoutes.SWITCH_PASS, JiudgeIcons.SWAP_VERT) { onChoose(actions::nextPass) }
+    }
+    MenuItem(Messages.Files.SAVE_IMAGE, JiudgeIcons.IMAGE, enabled = model.canExport) { onChoose(actions::saveRouteImage) }
+    if (route.path.kind == PathKind.TRACK) {
+        MenuItem(Messages.Files.MAKE_VIDEO, JiudgeIcons.MOVIE, enabled = model.canMakeVideo) { onChoose(actions::makeRouteVideo) }
+    }
 }
 
 /** 路線清單 (PES 表 11-4). [routes] 由下層到上層, 最後開啟者列在最上. */

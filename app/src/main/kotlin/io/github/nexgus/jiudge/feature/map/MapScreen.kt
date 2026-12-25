@@ -25,6 +25,8 @@ import io.github.nexgus.jiudge.core.places.PlaceIndexState
 import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.feature.planning.PlanKey
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
+import io.github.nexgus.jiudge.service.video.VideoState
+import io.github.nexgus.jiudge.service.video.VideoStatus
 import io.github.nexgus.jiudge.ui.FailureDialog
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.StateFlow
 /**
  * 地圖畫面 (PES §11.4). 返回鍵由呼叫端以 [MapScreenState.back] 處理.
  *
+ * @param exporting 正在匯出或分享, 這時不能存成圖片.
  * @param onScreenOrientation 使用者變更畫面方向的設定後呼叫.
  * @param onKeepScreenOn 使用者變更 "錄製時螢幕保持開啟" 的設定後呼叫.
  */
@@ -44,9 +47,11 @@ internal fun MapScreen(
     permissions: StateFlow<PermissionStatus>,
     placeIndex: StateFlow<PlaceIndexState>,
     settings: AppSettings,
+    exporting: StateFlow<Boolean>,
     onScreenOrientation: () -> Unit,
     onKeepScreenOn: () -> Unit,
     onOpenPreflight: () -> Unit,
+    onCancelVideo: () -> Unit,
 ) {
     val ui by state.ui.collectAsState()
     val mode by state.mode.collectAsState()
@@ -72,15 +77,23 @@ internal fun MapScreen(
     val showPhotos by state.showPhotos.collectAsState()
     val hasPhotos by state.hasPhotos.collectAsState()
     val photoSpots = state.photoSpots.collectAsState()
+    val photos by state.photos.opened.collectAsState()
+    val shownRoute = (ui.card as? MapCard.RouteCard)?.let { card -> routes.firstOrNull { it.id == card.id } }
     val recordingState by RecordingStatus.state.collectAsState()
     val alerts by RecordingStatus.alerts.collectAsState()
+    val videoState by VideoStatus.state.collectAsState()
+    val isExporting by exporting.collectAsState()
     // 每寫入一點即改變, 因此只由顯示它的元件讀取.
-    val recording = remember { recordingViews() }.collectAsState(currentRecordingView())
+    val recording =
+        remember(state) {
+            recordingViews(state.photos.recording)
+        }.collectAsState(currentRecordingView(state.photos.recording.value))
 
-    val actions = remember(state, update, onOpenPreflight) { ScreenActions(state, update, onOpenPreflight) }
+    val actions =
+        remember(state, update, onOpenPreflight, onCancelVideo) { ScreenActions(state, update, onOpenPreflight, onCancelVideo) }
     val banners =
-        remember(access, index, updateJob, isUpdateReady, mode, recordingState, alerts, permission.notifications) {
-            mapBanners(access, index, updateJob, isUpdateReady, mode, recordingState, alerts, permission.notifications)
+        remember(access, index, updateJob, isUpdateReady, mode, recordingState, alerts, permission.notifications, videoState) {
+            mapBanners(access, index, updateJob, isUpdateReady, mode, recordingState, alerts, permission.notifications, videoState)
         }
     MapScreenContent(
         model =
@@ -97,11 +110,13 @@ internal fun MapScreen(
                     },
                 switches = if (hasPaths) MapSwitches(showMileage, showSlope, showTrailsOnTop) else null,
                 routes = routes,
-                card = cardDetails(state, ui.card).copy(ascentM = ascent),
+                card = cardDetails(state, ui.card).copy(ascentM = ascent, photoCount = photos[shownRoute?.file]?.size ?: 0),
                 plan = plan,
                 isStarting = isStarting,
                 recordingState = recordingState,
                 isPhotosOn = showPhotos.takeIf { hasPhotos },
+                canExport = !isExporting,
+                canMakeVideo = videoState !is VideoState.Running,
             ),
         recording = { recording.value },
         rotation = { rotation.value },
@@ -271,6 +286,7 @@ private class ScreenActions(
     private val state: MapScreenState,
     private val update: MapUpdateState,
     private val onOpenPreflight: () -> Unit,
+    private val onCancelVideo: () -> Unit,
 ) : MapActions {
     override fun openMenu() = state.openMenu()
 
@@ -344,6 +360,10 @@ private class ScreenActions(
 
     override fun nextPass() = state.nextPass()
 
+    override fun saveRouteImage() = state.saveRouteImage()
+
+    override fun makeRouteVideo() = state.makeRouteVideo()
+
     override fun editRoute() = state.editRoute()
 
     override fun continueRoute() = state.continueRoute()
@@ -367,4 +387,6 @@ private class ScreenActions(
     }
 
     override fun cancelUpdate() = update.cancel()
+
+    override fun cancelVideo() = onCancelVideo()
 }

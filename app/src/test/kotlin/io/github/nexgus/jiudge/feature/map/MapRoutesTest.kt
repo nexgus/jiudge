@@ -223,7 +223,10 @@ internal class MapRoutesTest : MapScreenFixture() {
             assertEquals(card, ui.card)
             assertTrue(painted(renamed).isSelected)
             state.openRouteStats()
+            state.saveRouteImage()
+            state.makeRouteVideo()
             assertEquals(listOf<StatsTarget>(StatsTarget.Saved(renamed)), host.stats)
+            assertEquals(listOf(renamed) to listOf(renamed), host.images to host.videos)
 
             opened.replaced(renamed, store.replace(renamed, store.load(renamed), "c"))
             assertNull("取代後為另一條路線", ui.card)
@@ -266,7 +269,10 @@ internal class MapRoutesTest : MapScreenFixture() {
         host.filesGranted = false
         state.openFiles()
         state.openRouteStats()
+        state.saveRouteImage()
+        state.makeRouteVideo()
         assertEquals(0 to 0, host.filesOpened to host.stats.size)
+        assertEquals(0 to 0, host.images.size to host.videos.size)
         host.filesGranted = true
         state.openFiles()
         assertEquals(1, host.filesOpened)

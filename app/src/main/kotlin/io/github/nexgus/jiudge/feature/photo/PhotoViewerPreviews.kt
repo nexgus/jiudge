@@ -8,6 +8,10 @@ import android.graphics.Path
 import android.graphics.Shader
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.AlbumPhoto
+import io.github.nexgus.jiudge.core.storage.ErrorCode
+import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.ui.JiudgeTheme
 import io.github.nexgus.jiudge.ui.LightDarkPreview
 
@@ -44,13 +48,19 @@ private fun sample(): Bitmap {
 private fun Shown(
     count: Int = 3,
     index: Int = 1,
-    removable: Boolean = true,
+    isEditable: Boolean = true,
     isReadable: Boolean = true,
+    description: String? = "大屯主峰前的草坡，遠處是淡水河口。",
 ) {
-    val photos = List(count) { ViewedPhoto("$it.jpg", TAKEN_AT + it * 60_000L, removable) }
-    val actions = PhotoViewerActions({}, {}, {}, {}, {}, {})
+    val photos =
+        List(count) {
+            ViewedPhoto(AlbumPhoto(PhotoKey("$it.jpg", TAKEN_AT + it * 60_000L), id = it.toLong(), modifiedAt = 0), description, isEditable)
+        }
+    val actions = PhotoViewerActions({}, {}, {}, {}, {}, {}, {})
     JiudgeTheme {
-        PhotoViewerContent(PhotoViewerUi("preview", photos, index), actions) { _, _, _ -> if (isReadable) sample() else null }
+        PhotoViewerContent(PhotoViewerUi(photos, index), actions) { _, _ ->
+            if (isReadable) sample() else throw JiudgeException(ErrorCode.SOURCE_UNREADABLE)
+        }
     }
 }
 
@@ -63,7 +73,7 @@ private fun PhotoViewerPreview() {
 @Preview(name = "只有一張, 停用", widthDp = 412, heightDp = 860)
 @Composable
 private fun PhotoViewerDisabledPreview() {
-    Shown(count = 1, index = 0, removable = false)
+    Shown(count = 1, index = 0, isEditable = false)
 }
 
 @Preview(name = "無法讀取", widthDp = 412, heightDp = 860)

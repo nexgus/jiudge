@@ -1,6 +1,7 @@
 package io.github.nexgus.jiudge.service.recording
 
 import io.github.nexgus.jiudge.core.location.LocationFix
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -32,8 +33,14 @@ internal sealed interface RecordingServiceCommand {
 
     data object Recover : RecordingServiceCommand
 
-    data class PhotoRemoved(
-        val file: String,
+    /** [text] 為 null 時沒有描述. */
+    data class DescribePhoto(
+        val photo: PhotoKey,
+        val text: String?,
+    ) : RecordingServiceCommand
+
+    data class RemovePhoto(
+        val photo: PhotoKey,
     ) : RecordingServiceCommand
 
     data object CheckPhotos : RecordingServiceCommand
@@ -68,7 +75,7 @@ internal class RecordingServiceFixes(
  *
  * @param scope 專用執行緒. 除 [submit] 與 [close] 以外, 全部的工作皆在其上執行.
  * @param newSession 參數為寫入失敗的回呼.
- * @param newPhotos 參數為照片複本已寫入的回呼.
+ * @param newPhotos 參數為查得照片的回呼.
  * @param awaitStartup 等待行程啟動的資料轉換完成. 它完成之前收到的命令保留到那時處理.
  */
 internal class RecordingServiceWork(
@@ -76,7 +83,7 @@ internal class RecordingServiceWork(
     private val host: RecordingServiceHost,
     private val fixes: RecordingServiceFixes,
     newSession: (onWriteFailed: () -> Unit) -> RecordingSession,
-    newPhotos: (onAdded: (file: String, takenAt: Long) -> Unit) -> PhotoWatcher,
+    newPhotos: (onAdded: (List<PhotoKey>) -> Unit) -> PhotoWatcher,
     awaitStartup: suspend () -> Unit,
     newAlerts: (onStarted: (RecAlert) -> Unit) -> RecordingAlerts = { RecordingAlerts(scope, onStarted = it) },
 ) {
@@ -88,12 +95,12 @@ internal class RecordingServiceWork(
     private val requests = Channel<Request>(Channel.UNLIMITED)
     private val alerts = newAlerts(::onAlertStarted)
     private val session = newSession(alerts::onWriteFailed)
-    private val photos = newPhotos(::addPhoto)
+    private val photos = newPhotos(::addPhotos)
 
     /** 異常與照片的監看目前所依的狀態. */
     private var applied = RecState.IDLE
 
-    /** 等待照片處理完成的儲存. */
+    /** 等待照片的最後一次查詢的儲存. */
     private var saving: Job? = null
     private var shownAlert: RecAlert? = null
 
@@ -149,18 +156,35 @@ internal class RecordingServiceWork(
             is RecordingServiceCommand.Save -> return save(command)
             RecordingServiceCommand.Discard -> discard()
             RecordingServiceCommand.Recover -> recover()
-            is RecordingServiceCommand.PhotoRemoved -> session.photoRemoved(command.file)
+            is RecordingServiceCommand.DescribePhoto ->
+                editPhoto(command.photo, isRemoval = false) { session.describePhoto(command.photo, command.text) }
+            is RecordingServiceCommand.RemovePhoto ->
+                editPhoto(command.photo, isRemoval = true) { session.removePhoto(command.photo) }
             RecordingServiceCommand.CheckPhotos -> scope.launch { guarded { photos.checkNow() } }
         }
         return null
     }
 
     private suspend fun begin(start: () -> Unit) {
-        if (session.recId != null) return
+        if (session.isActive) return
         // 先取得識別碼, 使開始之後立即拍攝的照片不被排除.
         val latest = photos.latestPhotoId()
         start()
-        session.recId?.let { photos.start(it, latest) }
+        if (session.isActive) photos.start(latest)
+    }
+
+    /** 畫面等待編輯的結果, 因此非預期的例外同樣須回報. */
+    private fun editPhoto(
+        photo: PhotoKey,
+        isRemoval: Boolean,
+        edit: () -> Unit,
+    ) {
+        try {
+            edit()
+        } catch (e: RuntimeException) {
+            host.report(e)
+            RecordingStatus.mutablePhotoEdit.value = PhotoEdit(photo, isRemoval, ErrorCode.IO_ERROR)
+        }
     }
 
     private suspend fun resume() {
@@ -173,7 +197,7 @@ internal class RecordingServiceWork(
     }
 
     private fun save(command: RecordingServiceCommand.Save): Job? {
-        if (session.recId == null || saving != null) return null
+        if (!session.isActive || saving != null) return null
         return scope
             .launch {
                 guarded { photos.checkNow() }
@@ -185,25 +209,25 @@ internal class RecordingServiceWork(
 
     /** 等待照片的儲存由使用者較晚確認的不儲存取代. */
     private suspend fun discard() {
-        if (session.recId == null) return
+        if (!session.isActive) return
         // 停止監看會使儲存不再等待照片, 因此先取消儲存.
         saving?.cancelAndJoin()
         saving = null
-        photos.stop()?.join()
+        photos.stop()
         session.discard()
     }
 
     private suspend fun recover() {
-        if (session.recId == null) {
+        if (!session.isActive) {
             try {
                 session.recover()
             } finally {
                 // 主 Activity 等待這個值, 因此失敗時同樣須設定.
                 RecordingStatus.mutableRecoveryChecked.value = true
             }
-            session.recId?.let { photos.start(it, photos.latestPhotoId()) }
+            if (session.isActive) photos.start(photos.latestPhotoId())
         }
-        if (session.recId != null) host.enterForeground()
+        if (session.isActive) host.enterForeground()
     }
 
     private fun onFix(fix: LocationFix) {
@@ -214,16 +238,13 @@ internal class RecordingServiceWork(
         applyState()
     }
 
-    private fun addPhoto(
-        file: String,
-        takenAt: Long,
-    ) {
-        guarded { session.addPhoto(file, takenAt) }
+    private fun addPhotos(found: List<PhotoKey>) {
+        guarded { session.addPhotos(found) }
         applyState()
     }
 
     /** 服務重新建立而前一個服務的錄製尚未恢復時, 共享狀態仍為先前的值, 因此以 [session] 為準. */
-    private fun currentState(): RecState = if (session.recId == null) RecState.IDLE else RecordingStatus.state.value
+    private fun currentState(): RecState = if (!session.isActive) RecState.IDLE else RecordingStatus.state.value
 
     /** 狀態也會因寫入失敗而改變, 因此每次呼叫 [session] 之後皆須呼叫. */
     private fun applyState() {

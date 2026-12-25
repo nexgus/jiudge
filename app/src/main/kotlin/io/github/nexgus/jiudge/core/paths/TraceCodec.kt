@@ -1,6 +1,5 @@
 package io.github.nexgus.jiudge.core.paths
 
-import io.github.nexgus.jiudge.core.storage.RecordingId
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -15,22 +14,22 @@ import java.io.Writer
  * 不能解析的行一律捨棄. 只有底層串流的讀寫錯誤會拋出.
  */
 object TraceCodec {
-    const val VERSION = 4
+    const val VERSION = 5
 
     /**
      * 檔頭 (PIS 表 2-1). 檔案中沒有的欄位為 null.
      *
-     * [startedAt] 與 [sourcePoints] 只用於錄製暫存檔 (表 2-3), [source] 另用於規劃草稿 (表 2-4).
+     * [startedAt], [sourcePoints] 與 [sourcePhotos] 只用於錄製暫存檔 (表 2-3), [source] 另用於規劃草稿 (表 2-4).
      */
     data class Header(
         val name: String?,
         val createdAt: Long? = null,
         val origin: String? = null,
-        val recId: String? = null,
         val rev: String? = null,
         val startedAt: Long? = null,
         val source: String? = null,
         val sourcePoints: Int? = null,
+        val sourcePhotos: Int? = null,
         val version: Int = VERSION,
     )
 
@@ -60,9 +59,15 @@ object TraceCodec {
             val timeMs: Long,
         ) : Record
 
+        /** [description] 在沒有描述時為 null. */
         data class Photo(
-            val file: String,
-            val takenAt: Long,
+            val key: PhotoKey,
+            val description: String? = null,
+        ) : Record
+
+        /** 錄製中移除一張照片 (PIS §2.2). 與 [Commit] 相同, 只見於錄製暫存檔. */
+        data class PhotoRemoved(
+            val key: PhotoKey,
         ) : Record
 
         data class Hidden(
@@ -99,10 +104,6 @@ object TraceCodec {
     /** 只讀取檔頭. 格式版本無效時為 null. */
     internal fun readHeader(input: Reader): Header? = firstObject(BufferedReader(input).lineSequence().iterator())?.let(::headerOf)
 
-    /** 檔頭的錄製識別碼, 不論檔案的其餘部分能否讀取. */
-    internal fun readRecordingId(input: Reader): String? =
-        firstObject(BufferedReader(input).lineSequence().iterator())?.let(::recordingIdOf)
-
     fun write(
         out: Writer,
         header: Header,
@@ -120,7 +121,8 @@ object TraceCodec {
             is Record.Point -> pointLine(record.point)
             Record.Section -> json("sec").toString()
             is Record.SectionEnd -> json("end").put("t", record.timeMs).toString()
-            is Record.Photo -> json("photo").put("file", record.file).put("t", record.takenAt).toString()
+            is Record.Photo -> json("photo").putKey(record.key).putOpt("desc", record.description).toString()
+            is Record.PhotoRemoved -> json("unphoto").putKey(record.key).toString()
             is Record.Hidden -> hiddenLine(record.place)
             is Record.Commit -> json("commit").put("file", record.file).put("rev", record.rev).toString()
             is Record.Unknown -> record.text
@@ -144,17 +146,14 @@ object TraceCodec {
             name = json.text("name"),
             createdAt = json.long("createdAt")?.takeIf { it > 0 },
             origin = json.text("origin"),
-            recId = recordingIdOf(json),
             rev = json.text("rev"),
             startedAt = json.long("startedAt"),
             source = json.text("source"),
             sourcePoints = json.int("sourcePoints"),
+            sourcePhotos = json.int("sourcePhotos"),
             version = version,
         )
     }
-
-    // 識別碼用於組成要刪除的資料夾的路徑, 因此不接受其他格式的文字.
-    private fun recordingIdOf(json: JSONObject): String? = json.text("recId")?.takeIf(RecordingId::isValid)
 
     private fun headerLine(header: Header): String =
         JSONObject()
@@ -162,11 +161,11 @@ object TraceCodec {
             .putOpt("name", header.name)
             .putOpt("createdAt", header.createdAt)
             .putOpt("origin", header.origin)
-            .putOpt("recId", header.recId)
             .putOpt("rev", header.rev)
             .putOpt("startedAt", header.startedAt)
             .putOpt("source", header.source)
             .putOpt("sourcePoints", header.sourcePoints)
+            .putOpt("sourcePhotos", header.sourcePhotos)
             .toString()
 
     private fun recordOf(line: String): Record? {
@@ -177,7 +176,8 @@ object TraceCodec {
             "pt" -> pointOf(json)
             "sec" -> Record.Section
             "end" -> Record.SectionEnd(json.long("t") ?: return null)
-            "photo" -> Record.Photo(json.text("file")?.takeIf(::isPlainName) ?: return null, json.long("t") ?: return null)
+            "photo" -> Record.Photo(json.photoKey() ?: return null, descriptionOf(json.text("desc")))
+            "unphoto" -> Record.PhotoRemoved(json.photoKey() ?: return null)
             "hide" ->
                 Record.Hidden(
                     HiddenPlace(json.text("name") ?: return null, json.text("kind") ?: return null, json.at() ?: return null),
@@ -234,6 +234,13 @@ object TraceCodec {
 
     private fun JSONObject.putAt(at: LatLong): JSONObject = put("lat", rounded(at.latitude)).put("lon", rounded(at.longitude))
 
+    private fun JSONObject.putKey(photo: PhotoKey): JSONObject = put("file", photo.file).put("t", photo.takenAt)
+
+    private fun JSONObject.photoKey(): PhotoKey? {
+        val file = text("file")?.takeIf { it.isNotEmpty() } ?: return null
+        return PhotoKey(file, long("t") ?: return null)
+    }
+
     private fun JSONObject.at(): LatLong? = latLong(opt("lat").finite(), opt("lon").finite())
 
     /** 超出值域的座標視為缺少, 因為 [LatLong] 不接受它們. */
@@ -251,9 +258,6 @@ object TraceCodec {
     private fun JSONObject.index(): Int? = int("i")?.takeIf { it >= 0 }
 
     private fun Any?.finite(): Double? = (this as? Number)?.toDouble()?.takeIf { it.isFinite() }
-
-    /** 檔名用於組成要讀取與刪除的路徑, 因此不得指向其他資料夾. */
-    private fun isPlainName(name: String): Boolean = name.isNotEmpty() && '/' !in name && !name.startsWith(".")
 
     private fun rounded(degrees: Double): Double = Math.round(degrees * COORDINATE_SCALE) / COORDINATE_SCALE
 

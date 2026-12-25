@@ -6,7 +6,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.concurrent.thread
 
 class AppSettingsTest {
     private fun assertDefaults(settings: AppSettings) {
@@ -27,7 +26,6 @@ class AppSettingsTest {
         assertEquals(emptySet<String>(), settings.permAsked)
         assertEquals("", settings.videoActive)
         assertNull(settings.videoResult)
-        assertEquals(0 to null, settings.takePhotoFailures())
     }
 
     private val booleanKeys =
@@ -50,7 +48,6 @@ class AppSettingsTest {
             "manager_kind",
             "manager_sort",
             "stats_axis",
-            "photo_failed_reason",
             "video_result",
         )
 
@@ -62,7 +59,7 @@ class AppSettingsTest {
         assertDefaults(
             AppSettings(
                 FakePreferences(
-                    stringKeys.associateWith { "sideways" } + mapOf("map_lat" to "90.5", "map_lon" to "NaN", "photo_failed_count" to -3),
+                    stringKeys.associateWith { "sideways" } + mapOf("map_lat" to "90.5", "map_lon" to "NaN"),
                 ),
             ),
         )
@@ -73,7 +70,7 @@ class AppSettingsTest {
             AppSettings(
                 FakePreferences(
                     booleanKeys.associateWith { "x" } + stringKeys.associateWith { 1 } +
-                        mapOf("perm_asked" to "x", "photo_failed_count" to "x", "video_active" to 1),
+                        mapOf("perm_asked" to "x", "video_active" to 1),
                 ),
             ),
         )
@@ -147,27 +144,12 @@ class AppSettingsTest {
     }
 
     @Test
-    fun `photo failures are counted until taken`() {
-        val prefs = FakePreferences()
-        AppSettings(prefs).addPhotoFailure(ErrorCode.IO_ERROR)
-        AppSettings(prefs).addPhotoFailure(ErrorCode.NO_SPACE)
-        assertEquals(2, prefs.disk["photo_failed_count"])
-        assertEquals(2 to ErrorCode.NO_SPACE, AppSettings(prefs).takePhotoFailures())
-        assertEquals(0 to null, AppSettings(prefs).takePhotoFailures())
-        assertEquals(emptyMap<String, Any>(), prefs.disk)
-    }
-
-    @Test
-    fun `photo failures are neither lost nor repeated across instances`() {
-        val prefs = FakePreferences()
-        val perThread = 2_000
-        val adders = List(4) { thread { AppSettings(prefs).run { repeat(perThread) { addPhotoFailure(ErrorCode.IO_ERROR) } } } }
-        var taken = 0
-        val taker = AppSettings(prefs)
-        while (adders.any { it.isAlive }) taken += taker.takePhotoFailures().first
-        adders.forEach { it.join() }
-        taken += taker.takePhotoFailures().first
-        assertEquals(4 * perThread, taken)
+    fun `keys of previous versions are neither read nor deleted`() {
+        val prefs = FakePreferences(mapOf("photo_failed_count" to 2, "photo_failed_reason" to "IO_ERROR"))
+        val settings = AppSettings(prefs)
+        assertDefaults(settings)
+        settings.showSlope = true
+        assertEquals(2, prefs.all["photo_failed_count"])
     }
 
     @Test

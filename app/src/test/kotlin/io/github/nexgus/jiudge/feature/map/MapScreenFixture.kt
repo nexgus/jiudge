@@ -11,6 +11,9 @@ import io.github.nexgus.jiudge.core.map.SymbolCandidate
 import io.github.nexgus.jiudge.core.overlay.PaintOptions
 import io.github.nexgus.jiudge.core.overlay.PaintedPath
 import io.github.nexgus.jiudge.core.paths.PathStore
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.FakeMedia
+import io.github.nexgus.jiudge.core.photos.PhotoAlbum
 import io.github.nexgus.jiudge.core.places.SearchResult
 import io.github.nexgus.jiudge.core.routing.RouteResult
 import io.github.nexgus.jiudge.core.storage.AppSettings
@@ -160,12 +163,14 @@ internal abstract class MapScreenFixture {
         var filesGranted = true
         var filesOpened = 0
         val stats = mutableListOf<StatsTarget>()
-        val photos = mutableListOf<Pair<String?, List<String>>>()
+        val images = mutableListOf<String>()
+        val videos = mutableListOf<String>()
+        val photos = mutableListOf<Pair<String?, List<PhotoKey>>>()
         var notificationSettingsOpened = 0
 
         override fun openPhotos(
             file: String?,
-            photos: List<String>,
+            photos: List<PhotoKey>,
         ) {
             this.photos += file to photos
         }
@@ -182,6 +187,14 @@ internal abstract class MapScreenFixture {
 
         override fun openStats(target: StatsTarget) {
             stats += target
+        }
+
+        override fun saveImage(file: String) {
+            images += file
+        }
+
+        override fun askVideo(file: String) {
+            videos += file
         }
 
         override suspend fun requestLocation() {
@@ -267,6 +280,7 @@ internal abstract class MapScreenFixture {
     protected var opened = OpenedPaths(scope, store, { true }, Dispatchers.Unconfined)
     protected val commands = FakeRecordingCommands()
     protected var noticeClaimed = false
+    protected val media = FakeMedia()
     private var stateScope: CoroutineScope? = null
     protected var state = newState()
     protected val map = FakeMap()
@@ -286,7 +300,8 @@ internal abstract class MapScreenFixture {
             recording,
             host,
             xdpi = 400f,
-            thumbnail = { _, _, _ -> null },
+            photos = PhotoLookup(own, PhotoAlbum(media), opened, Dispatchers.Unconfined),
+            thumbnail = { _, _ -> error("沒有照片檔") },
         ) { !noticeClaimed.also { noticeClaimed = true } }
     }
 

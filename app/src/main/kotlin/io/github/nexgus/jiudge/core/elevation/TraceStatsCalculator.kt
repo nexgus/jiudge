@@ -36,10 +36,21 @@ object TraceStatsCalculator {
                 times?.let { all ->
                     used.mapIndexed { i, part -> clockOf(sampled[i], all[part], sectionEnds?.get(part)) }
                 }
-            summarize(sampled, clocks?.takeIf { all -> all.any { it != null } })
+            val periods = times?.let { all -> recordedPeriods(used.map(all::get), used.map { sectionEnds?.get(it) }) }.orEmpty()
+            summarize(sampled, clocks?.takeIf { periods.isNotEmpty() }, periods.sumOf { it.last - it.first })
         } catch (e: RuntimeException) {
             throw JiudgeException(ErrorCode.STATS_FAILED, e)
         }
+
+    /**
+     * 各部分的時間, 自第一個時刻至該部分結束的時刻 (PIS §5.2). 沒有任何時刻的部分不列入.
+     *
+     * [times] 為各部分各點的時刻, [sectionEnds] 與它平行. 總時間亦由它計算, 使製作影片前搜尋照片的期間與統計一致.
+     */
+    fun recordedPeriods(
+        times: List<List<Long?>>,
+        sectionEnds: List<Long?>,
+    ): List<LongRange> = times.mapIndexedNotNull { i, part -> timedRange(part, sectionEnds.getOrNull(i)) }
 
     private fun clockOf(
         part: SampledPart,
@@ -50,10 +61,14 @@ object TraceStatsCalculator {
         return timedRange(times, endedAt)?.let { SectionClock(part, times, it) }
     }
 
-    /** @param clocks 各部分的時間, 沒有任何時刻的部分為 null. */
+    /**
+     * @param clocks 各部分的時間, 沒有任何時刻的部分為 null.
+     * @param totalMs 總時間.
+     */
     private fun summarize(
         parts: List<SampledPart>,
         clocks: List<SectionClock?>?,
+        totalMs: Long,
     ): TraceStats {
         val climb = ClimbCounter()
         for (part in parts) {
@@ -72,7 +87,7 @@ object TraceStatsCalculator {
             maxElevationM = meters.maxOrNull(),
             minElevationM = meters.minOrNull(),
             profile = profile(parts, clocks),
-            time = clocks?.let { timeStats(it.filterNotNull()) },
+            time = clocks?.let { timeStats(it.filterNotNull(), totalMs) },
         )
     }
 
@@ -110,7 +125,10 @@ object TraceStatsCalculator {
         return Profile(samples, breaks, recorded)
     }
 
-    private fun timeStats(clocks: List<SectionClock>): TimeStats {
+    private fun timeStats(
+        clocks: List<SectionClock>,
+        totalMs: Long,
+    ): TimeStats {
         var movingMs = 0L
         var maxMps: Double? = null
         for (clock in clocks) {
@@ -123,7 +141,6 @@ object TraceStatsCalculator {
             }
         }
         val distanceM = clocks.sumOf { it.distanceM }
-        val totalMs = clocks.sumOf { it.durationMs }
         // 時刻倒退的檔案, 移動時間的總和可能大於總時間.
         movingMs = movingMs.coerceAtMost(totalMs)
         return TimeStats(

@@ -46,16 +46,18 @@ import io.github.nexgus.jiudge.app.openSettings
 import io.github.nexgus.jiudge.core.elevation.DemElevation
 import io.github.nexgus.jiudge.core.location.GpsSource
 import io.github.nexgus.jiudge.core.paths.PathStore
-import io.github.nexgus.jiudge.core.paths.PhotoStore
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.PhotoAlbum
+import io.github.nexgus.jiudge.core.photos.PhotoReader
 import io.github.nexgus.jiudge.core.places.PlaceIndex
 import io.github.nexgus.jiudge.core.storage.AppSettings
-import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.ProcessStartup
 import io.github.nexgus.jiudge.core.storage.ScreenOrientation
 import io.github.nexgus.jiudge.core.storage.openFolder
 import io.github.nexgus.jiudge.feature.download.DownloadScreen
 import io.github.nexgus.jiudge.feature.download.DownloadScreenState
 import io.github.nexgus.jiudge.feature.download.ServiceDownloadCommands
+import io.github.nexgus.jiudge.feature.files.FileDialog
 import io.github.nexgus.jiudge.feature.files.FileManagerDialogs
 import io.github.nexgus.jiudge.feature.files.FileManagerScreen
 import io.github.nexgus.jiudge.feature.files.FileManagerState
@@ -68,16 +70,17 @@ import io.github.nexgus.jiudge.feature.map.MapUpdateDialogs
 import io.github.nexgus.jiudge.feature.map.MapUpdateState
 import io.github.nexgus.jiudge.feature.map.OpenedPaths
 import io.github.nexgus.jiudge.feature.map.PhoneMapDevice
+import io.github.nexgus.jiudge.feature.map.PhotoLookup
 import io.github.nexgus.jiudge.feature.map.PlaceSearchState
 import io.github.nexgus.jiudge.feature.map.RecordingControl
 import io.github.nexgus.jiudge.feature.map.RecordingDialogHost
 import io.github.nexgus.jiudge.feature.map.RecordingHost
 import io.github.nexgus.jiudge.feature.map.ServiceRecordingCommands
 import io.github.nexgus.jiudge.feature.map.outsideMapControls
+import io.github.nexgus.jiudge.feature.photo.PhotoDescriptionDialogs
+import io.github.nexgus.jiudge.feature.photo.PhotoDescriptionEditor
 import io.github.nexgus.jiudge.feature.photo.PhotoViewerScreen
 import io.github.nexgus.jiudge.feature.photo.PhotoViewerState
-import io.github.nexgus.jiudge.feature.photo.RecordingPhotos
-import io.github.nexgus.jiudge.feature.photo.StoredPhotos
 import io.github.nexgus.jiudge.feature.planning.InstalledPlanRouting
 import io.github.nexgus.jiudge.feature.planning.PlanDialogHost
 import io.github.nexgus.jiudge.feature.planning.PlanEditor
@@ -98,17 +101,23 @@ import io.github.nexgus.jiudge.feature.transfer.ImportCoordinator
 import io.github.nexgus.jiudge.feature.transfer.ImportDialogs
 import io.github.nexgus.jiudge.feature.transfer.ImportHost
 import io.github.nexgus.jiudge.feature.transfer.MapStatus
+import io.github.nexgus.jiudge.feature.transfer.PathImage
 import io.github.nexgus.jiudge.feature.transfer.UriGpxSource
 import io.github.nexgus.jiudge.feature.transfer.gpxUriOf
 import io.github.nexgus.jiudge.feature.transfer.shareGpxFile
 import io.github.nexgus.jiudge.service.recording.RecState
+import io.github.nexgus.jiudge.service.recording.RecordingService
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
+import io.github.nexgus.jiudge.service.video.VideoService
+import io.github.nexgus.jiudge.service.video.VideoState
+import io.github.nexgus.jiudge.service.video.VideoStatus
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeSnackbarHost
 import io.github.nexgus.jiudge.ui.JiudgeTheme
 import io.github.nexgus.jiudge.ui.Messages
 import io.github.nexgus.jiudge.ui.SnackbarAction
 import io.github.nexgus.jiudge.ui.SnackbarQueue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -166,34 +175,75 @@ class MainActivity : ComponentActivity() {
                 recordingControl,
                 MapHost(),
                 resources.displayMetrics.xdpi,
-                thumbnail = photoStore::thumbnail,
+                photoLookup,
+                thumbnail = photoReader::thumbnail,
             )
         }
     private val mapScreen by mapScreenHolder
 
     // 路線檔案的各個模組, 共用同一個 PathStore 與 OpenedPaths.
     private val store = PathStore()
-    private val photoStore by lazy { PhotoStore(this) }
+    private val photoAlbum by lazy { PhotoAlbum(this) }
+    private val photoReader by lazy { PhotoReader(this) }
     private val opened by lazy {
         OpenedPaths(lifecycleScope, store, { permissions.status.value.files })
     }
+    private val photoLookup by lazy { PhotoLookup(lifecycleScope, photoAlbum, opened) }
     private val recordingControl: RecordingControl by lazy {
         RecordingControl(lifecycleScope, ServiceRecordingCommands(this), opened, RecordingScreens())
+    }
+    private val descriptions by lazy {
+        PhotoDescriptionEditor(
+            lifecycleScope,
+            store,
+            opened,
+            onRenamed = ::onPhotosRenamed,
+            describeRecorded = { photo, text -> RecordingService.describePhoto(this, photo, text) },
+        )
     }
     private val photoViewer by lazy {
         PhotoViewerState(
             lifecycleScope,
             navigator,
-            StoredPhotos(store, opened),
-            RecordingPhotos(this, photoStore),
+            photoLookup,
+            descriptions,
+            store,
+            opened,
+            removeRecorded = { RecordingService.removePhoto(this, it) },
+            onRenamed = ::onPhotosRenamed,
         )
     }
     private val files by lazy {
-        FileManagerState(lifecycleScope, navigator, settings, store, opened, snackbars::show) { old, new -> stats.renamed(old, new) }
+        FileManagerState(
+            lifecycleScope,
+            navigator,
+            settings,
+            store,
+            opened,
+            snackbars::show,
+            onRenamed = { old, new -> stats.renamed(old, new) },
+            descriptions,
+            photoReader,
+            videoPhotos = exporter::videoPhotos,
+            searchPhotos = exporter::searchPhotos,
+            makeVideo = exporter::makeVideo,
+        )
     }
     private val stats by lazy { StatsScreenState(lifecycleScope, settings, StatsFiles(), snackbars::show) }
     private val importer by lazy { ImportCoordinator(lifecycleScope, navigator, store, opened, GpxImportHost()) }
-    private val exporter by lazy { ExportCoordinator(lifecycleScope, store, GpxExportHost()) }
+    private val exporter by lazy {
+        ExportCoordinator(
+            lifecycleScope,
+            store,
+            opened,
+            photoAlbum,
+            photoReader,
+            PathImage(this)::create,
+            PathExportHost(),
+            settings,
+            onRenamed = ::onPhotosRenamed,
+        )
+    }
     private val gpxPicker =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) importer.receive(UriGpxSource(contentResolver, uri), isPicked = true)
@@ -213,8 +263,9 @@ class MainActivity : ComponentActivity() {
                     combine(hasDialog, navigator.stack) { hasDialog, stack -> !hasDialog && stack.lastOrNull() == Screen.Map }.first { it }
                     recordingControl.offerRecovered()
                 },
-                tellPhotoFailures = ::tellPhotoFailures,
+                tellVideoResult = ::tellVideoResult,
                 convertLegacyRecording = { ProcessStartup.convertLegacyRecording(this) },
+                deletePhotoCopies = { ProcessStartup.deletePhotoCopies(this) },
                 restorePaths = { opened.restore() },
                 offerDraft = { mapScreen.plan.offerDraft() },
                 importPending = { importer.importPending() },
@@ -252,6 +303,9 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch { launchCoordinator.followMap() }
         lifecycleScope.launch { launchCoordinator.followRecovered() }
         lifecycleScope.launch { launchCoordinator.holdRecording() }
+        lifecycleScope.launch {
+            VideoStatus.state.collect { if (it is VideoState.Done || it is VideoState.Failed) launchCoordinator.onVideoFinished() }
+        }
         lifecycleScope.launch { RecordingStatus.state.collect { updateKeepScreenOn() } }
         lifecycleScope.launch { navigator.stack.collect { updateMapVisibility() } }
         // 重建時 intent 與先前相同, 其中的檔案已處理過.
@@ -267,6 +321,7 @@ class MainActivity : ComponentActivity() {
         // 由最近使用的 App 再次開啟時, intent 為先前已處理的那一個.
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (intent.action == ACTION_RESUME_RECORDING && !isFromHistory) resumeRecording()
+        if (intent.action == VideoService.ACTION_SHOW_EXPORTS && !isFromHistory) exporter.showExports()
         gpxUriOf(intent)?.let { importer.receive(UriGpxSource(contentResolver, it)) }
     }
 
@@ -294,6 +349,15 @@ class MainActivity : ComponentActivity() {
         isMapConnected = true
         val plan = mapScreen.plan
         recordingControl.setStarted(isStarted)
+        if (isStarted) photoLookup.start()
+        // Android 10 以下以對話框授予檔案存取權, 主 Activity 不重新進入 onStart.
+        lifecycleScope.launch {
+            permissions.status
+                .map { it.files }
+                .distinctUntilChanged()
+                .filter { it }
+                .collect { photoLookup.refresh() }
+        }
         lifecycleScope.launch {
             merge<Any?>(
                 mapScreen.ui,
@@ -308,11 +372,13 @@ class MainActivity : ComponentActivity() {
                 files.dialog,
                 exporter.failure,
                 exporter.dialog,
+                exporter.videoFailure,
                 stats.placeFailure,
                 recordingControl.dialog,
                 recordingControl.failure,
                 recordingControl.isRequesting,
                 photoViewer.ui,
+                descriptions.dialog,
             ).collect {
                 val status = mapStatus()
                 hasDialog.value = status.hasDialog
@@ -339,11 +405,13 @@ class MainActivity : ComponentActivity() {
                 files.dialog.value != null ||
                 exporter.failure.value != null ||
                 exporter.dialog.value != null ||
+                exporter.videoFailure.value != null ||
                 stats.placeFailure.value != null ||
                 recordingControl.dialog.value != null ||
                 recordingControl.failure.value != null ||
                 recordingControl.isRequesting.value ||
-                photoViewer.ui.value.let { it.confirming != null || it.failure != null }
+                photoViewer.ui.value.let { it.confirming != null || it.failure != null } ||
+                descriptions.dialog.value != null
         return MapStatus(mapScreen.mode.value, hasDialog, plan.isStarting.value || plan.state.value?.isComputing == true)
     }
 
@@ -356,7 +424,10 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         isStarted = true
         updateMapVisibility()
-        if (isMapConnected) recordingControl.setStarted(true)
+        if (isMapConnected) {
+            recordingControl.setStarted(true)
+            photoLookup.start()
+        }
         launchCoordinator.onStart()
     }
 
@@ -381,7 +452,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         isStarted = false
-        if (isMapConnected) recordingControl.setStarted(false)
+        if (isMapConnected) {
+            recordingControl.setStarted(false)
+            photoLookup.stop()
+        }
         updateMapVisibility()
         if (mapScreenHolder.isInitialized()) mapScreen.savePosition()
     }
@@ -395,9 +469,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun tellPhotoFailures() {
-        val (count, reason) = settings.takePhotoFailures()
-        if (count > 0) snackbars.show(Messages.Photos.notAdded(count, reason?.reason ?: ErrorCode.DEFAULT_REASON))
+    /**
+     * 照片的寫入使路線檔案的指稱改變 (PIS §4.2.7). 畫面堆疊先於已開啟的路線更新, 使照片檢視畫面不被誤判為路線已移出地圖.
+     */
+    private suspend fun onPhotosRenamed(
+        old: String,
+        new: String,
+    ) {
+        navigator.renamed(old, new)
+        files.renamed(old, new)
+        stats.renamed(old, new)
+        opened.renamed(old, new)
+    }
+
+    /**
+     * 延到主執行緒的下一則訊息: 通知的 intent 可能在 `onStart` 之後才送達, 它清空結果後就不再告知.
+     */
+    private fun tellVideoResult() {
+        lifecycleScope.launch(Dispatchers.Main) { if (isStarted) exporter.tellVideoResult() }
     }
 
     /** 只在看得到地圖畫面時取得定位. 地圖在其他畫面之下時不算 (PES §4.2). */
@@ -413,7 +502,13 @@ class MainActivity : ComponentActivity() {
         // Android 11 以下的系統預設行為是結束 Activity, 因此一律在此處理.
         BackHandler { if (!goBack()) moveTaskToBack(true) }
         SystemBars(current)
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        // 全螢幕的 "製作影片" 對話框蓋住整個畫面, 其下的內容不供螢幕朗讀程式讀取.
+        val fileDialog = if (Screen.Map in stack) files.dialog.collectAsState().value else null
+        val isCovered = fileDialog is FileDialog.Video && fileDialog.photos.isNotEmpty()
+        Surface(
+            Modifier.fillMaxSize().then(if (isCovered) Modifier.clearAndSetSemantics {} else Modifier),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
             Box(Modifier.fillMaxSize()) {
                 // 開啟其他畫面時地圖留在下層, 回來時位置, 角度與卡片不變, 也不必重新載入地圖.
                 if (Screen.Map in stack) {
@@ -431,8 +526,8 @@ class MainActivity : ComponentActivity() {
                             onContinue = { recordingControl.askContinue(it.file, it.name) },
                             onClose = { navigator.close() },
                         )
-                    is Screen.Stats -> StatsScreen(stats, onClose = { navigator.close() })
-                    is Screen.Photos -> PhotoViewerScreen(photoViewer, onClose = { navigator.close() })
+                    is Screen.Stats -> StatsScreen(stats, exporter, onClose = { navigator.close() })
+                    is Screen.Photos -> PhotoViewerScreen(photoViewer, photoReader, onClose = { navigator.close() })
                     Screen.Map, null -> Unit
                 }
                 JiudgeSnackbarHost(snackbars, Modifier.align(Alignment.BottomCenter).then(snackbarPadding(current == Screen.Map)))
@@ -444,6 +539,7 @@ class MainActivity : ComponentActivity() {
             RecordingDialogHost(recordingControl)
             FileManagerDialogs(files)
             ExportDialogs(exporter)
+            PhotoDescriptionDialogs(descriptions)
             PlaceFailureDialog(stats)
         }
         ImportDialogs(importer)
@@ -464,9 +560,11 @@ class MainActivity : ComponentActivity() {
             permissions = permissions.status,
             placeIndex = PlaceIndex.state,
             settings = settings,
+            exporting = exporter.busy,
             onScreenOrientation = ::applyScreenOrientation,
             onKeepScreenOn = ::updateKeepScreenOn,
             onOpenPreflight = { navigator.open(Screen.Preflight) },
+            onCancelVideo = { VideoService.cancel(this) },
         )
     }
 
@@ -556,9 +654,13 @@ class MainActivity : ComponentActivity() {
 
         override fun openStats(target: StatsTarget) = navigator.open(Screen.Stats(target))
 
+        override fun saveImage(file: String) = exporter.saveImage(StatsTarget.Saved(file))
+
+        override fun askVideo(file: String) = files.askVideo(file)
+
         override fun openPhotos(
             file: String?,
-            photos: List<String>,
+            photos: List<PhotoKey>,
         ) = navigator.open(Screen.Photos(file, photos, photos.first()))
 
         override fun openLocationSettings() {
@@ -607,12 +709,19 @@ class MainActivity : ComponentActivity() {
         override fun showMessage(text: String) = snackbars.show(text)
     }
 
-    private inner class GpxExportHost : ExportHost {
+    private inner class PathExportHost : ExportHost {
         override suspend fun requireFileAccess(): Boolean = permissions.requireFiles()
 
         override fun shareGpx(file: File) = shareGpxFile(this@MainActivity, file)
 
         override fun openFolder(dir: File): Boolean = openFolder(this@MainActivity, dir)
+
+        override fun startVideo(
+            file: String,
+            target: String,
+            lengthSec: Int,
+            photos: List<PhotoKey>,
+        ) = VideoService.start(this@MainActivity, file, target, lengthSec, photos)
 
         override fun showMessage(
             text: String,

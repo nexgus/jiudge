@@ -1,5 +1,6 @@
 # Gradle / Android build
 .gradle/
+.kotlin/
 build/
 captures/
 .cxx/

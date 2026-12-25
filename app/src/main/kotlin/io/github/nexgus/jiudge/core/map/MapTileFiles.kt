@@ -8,6 +8,7 @@ import org.mapsforge.map.layer.cache.TileCache
 import org.mapsforge.map.layer.hills.DemFolderFS
 import org.mapsforge.map.layer.hills.HillsRenderConfig
 import org.mapsforge.map.layer.hills.MemoryCachingHgtReaderTileSource
+import org.mapsforge.map.model.DisplayModel
 import org.mapsforge.map.model.Model
 import org.mapsforge.map.reader.header.MapFileException
 import org.mapsforge.map.rendertheme.ExternalRenderTheme
@@ -23,6 +24,49 @@ internal class UnreadableMapException(
     val item: String,
     cause: Throwable?,
 ) : Exception(cause)
+
+private fun themeFile(installed: InstalledMap): File = installed.theme ?: throw UnreadableMapException(MapDataManifest.THEME, null)
+
+internal fun openTheme(installed: InstalledMap): XmlRenderTheme =
+    try {
+        ExternalRenderTheme(themeFile(installed), ThemeStyle)
+    } catch (e: FileNotFoundException) {
+        throw UnreadableMapException(MapDataManifest.THEME, e)
+    }
+
+/** 完成 [theme] 的解析. 交由圖層在背景解析時, 失敗只使每個圖磚反覆重試. 線寬與字級依 [model]. */
+internal fun compileTheme(
+    theme: XmlRenderTheme,
+    model: DisplayModel,
+): RenderThemeFuture =
+    RenderThemeFuture(AndroidGraphicFactory.INSTANCE, theme, model).apply {
+        run()
+        try {
+            get()
+        } catch (e: ExecutionException) {
+            throw UnreadableMapException(MapDataManifest.THEME, e)
+        }
+    }
+
+/** 失敗時一併釋放 [theme]. */
+internal fun openBasemap(
+    installed: InstalledMap,
+    theme: RenderThemeFuture,
+    onUnreadable: () -> Unit,
+): OpenBasemap =
+    try {
+        OpenBasemap(installed.basemap ?: throw MapFileException("no basemap"), onUnreadable)
+    } catch (e: MapFileException) {
+        theme.decrementRefCount()
+        throw UnreadableMapException(MapDataManifest.BASEMAP, e)
+    }
+
+/** 地形陰影. 沒有高程資料時為 null, 地圖仍可顯示. */
+internal fun openHills(installed: InstalledMap): HillsRenderConfig? =
+    installed.dem?.let {
+        val source = MemoryCachingHgtReaderTileSource(DemFolderFS(it), ParallelShading(), AndroidGraphicFactory.INSTANCE)
+        HillsRenderConfig(source).indexOnThread()
+    }
 
 /**
  * 開啟 [InstalledMap] 的檔案並建立地圖檢視的圖層. 失敗時拋出 [UnreadableMapException]. 不可在主執行緒使用.
@@ -43,15 +87,9 @@ internal class MapTileFiles(
         onBasemapUnreadable: () -> Unit,
         onDrawn: () -> Unit,
     ): MapTileLayer {
-        val theme = compile(themeFile(installed).let(::externalTheme))
+        val theme = compileTheme(openTheme(installed), model.displayModel)
         val basemap = openBasemap(installed, theme, onBasemapUnreadable)
         val cache = createCache()
-        // 沒有高程資料時, 地圖仍可顯示, 只是沒有地形陰影.
-        val hills =
-            installed.dem?.let {
-                val source = MemoryCachingHgtReaderTileSource(DemFolderFS(it), ParallelShading(), AndroidGraphicFactory.INSTANCE)
-                HillsRenderConfig(source).indexOnThread()
-            }
         return MapTileLayer(
             basemap = basemap,
             theme = theme,
@@ -60,7 +98,7 @@ internal class MapTileFiles(
             projection = projection,
             isTransparent = false,
             labels = LabelStore(cache.capacityFirstLevel),
-            hills = hills,
+            hills = openHills(installed),
             onDrawn = onDrawn,
         )
     }
@@ -73,42 +111,9 @@ internal class MapTileFiles(
         markings: XmlRenderTheme,
         onBasemapUnreadable: () -> Unit,
     ): MarkingLayer {
-        val theme = compile(markings)
+        val theme = compileTheme(markings, model.displayModel)
         return MarkingLayer(openBasemap(installed, theme, onBasemapUnreadable), theme, createCache(), model.mapViewPosition, projection)
     }
-
-    private fun themeFile(installed: InstalledMap): File = installed.theme ?: throw UnreadableMapException(MapDataManifest.THEME, null)
-
-    private fun externalTheme(file: File): XmlRenderTheme =
-        try {
-            ExternalRenderTheme(file, ThemeStyle)
-        } catch (e: FileNotFoundException) {
-            throw UnreadableMapException(MapDataManifest.THEME, e)
-        }
-
-    // 先完成解析. 交由圖層在背景解析時, 失敗只使每個圖磚反覆重試.
-    private fun compile(theme: XmlRenderTheme): RenderThemeFuture =
-        RenderThemeFuture(AndroidGraphicFactory.INSTANCE, theme, model.displayModel).apply {
-            run()
-            try {
-                get()
-            } catch (e: ExecutionException) {
-                throw UnreadableMapException(MapDataManifest.THEME, e)
-            }
-        }
-
-    /** 失敗時一併釋放 [theme]. */
-    private fun openBasemap(
-        installed: InstalledMap,
-        theme: RenderThemeFuture,
-        onUnreadable: () -> Unit,
-    ): OpenBasemap =
-        try {
-            OpenBasemap(installed.basemap ?: throw MapFileException("no basemap"), onUnreadable)
-        } catch (e: MapFileException) {
-            theme.decrementRefCount()
-            throw UnreadableMapException(MapDataManifest.BASEMAP, e)
-        }
 
     /** 每次皆為新的快取, 因為圖磚只以座標識別, 沿用時會顯示前一版的圖磚. */
     private fun createCache(): TileCache =

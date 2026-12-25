@@ -1,7 +1,7 @@
 package io.github.nexgus.jiudge.core.overlay
 
 import io.github.nexgus.jiudge.core.map.MapProjection
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.photos.PhotoMark
 import org.mapsforge.core.model.Point
 import kotlin.math.abs
 
@@ -9,7 +9,7 @@ import kotlin.math.abs
 private const val GAP_DP = 2.0
 
 /**
- * 依畫面上的距離把一條路線的照片合為標記 (PIS §5.4). [photos] 依拍攝時刻排列, [density] 為每 dp 的像素數.
+ * 依畫面上的距離把一條路線的照片合為標記 (PIS §5.4.4). [photos] 依拍攝時刻排列, [density] 為每 dp 的像素數.
  *
  * 結果的每一項為一個標記代表的照片, 標記位於第一張的位置. 平移地圖不改變結果, 縮放或旋轉改變後須重新計算.
  */

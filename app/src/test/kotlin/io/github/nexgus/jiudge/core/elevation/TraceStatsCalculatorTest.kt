@@ -204,6 +204,20 @@ class TraceStatsCalculatorTest {
     }
 
     @Test
+    fun `the recorded periods run to the end of each part and add up to the total time`() {
+        val part = listOf(LatLong(24.0, 121.0), LatLong(24.001, 121.0))
+        val times =
+            listOf(listOf(1_500L, 11_500L), listOf(null, null), listOf(null, 30_000L), listOf(50_000L, null), listOf(60_000L, 61_000L))
+        val ends = listOf(20_000L, 25_000L, 40_000L, 55_000L, null)
+        val periods = TraceStatsCalculator.recordedPeriods(times, ends)
+        // 停留到暫停為止的時間列入. 最後一點沒有時刻時, 止於最後一個時刻.
+        assertEquals(listOf(1_500L..20_000L, 30_000L..40_000L, 50_000L..50_000L, 60_000L..61_000L), periods)
+        val stats = TraceStatsCalculator.compute(List(5) { part }, times, ends) { _, _ -> Elevation.OutOfCoverage }
+        assertEquals(periods.sumOf { it.last - it.first }, stats.time!!.totalMs)
+        assertEquals(emptyList<LongRange>(), TraceStatsCalculator.recordedPeriods(listOf(listOf(null)), listOf(5L)))
+    }
+
+    @Test
     fun `a line without any time has no time statistics`() {
         val stats = track(listOf(north(0, 60), north(60, 90)), List(2) { listOf(null, null) }, listOf(100, null))
 

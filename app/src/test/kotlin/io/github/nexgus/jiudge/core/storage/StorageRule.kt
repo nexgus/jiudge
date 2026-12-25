@@ -32,17 +32,13 @@ class StorageRule : TemporaryFolder() {
         JiudgeDirs.setRoot(jiudge)
     }
 
-    /** 專屬空間與 Jiudge 資料夾中全部的檔案與資料夾. 資料夾的內容為 null, 隨機的錄製識別碼以固定的文字取代. */
+    /** 專屬空間與 Jiudge 資料夾中全部的檔案與資料夾. 資料夾的內容為 null. */
     fun snapshot(): Map<String, String?> =
         listOf(app, jiudge)
             .flatMap { root -> root.walk().map { "${root.name}/${it.relativeTo(root).path}" to it } }
             .associate { (path, file) ->
-                path to if (file.isFile) file.readText().replace(RECORDING_ID, "RECID") else null
+                path to if (file.isFile) file.readText() else null
             }
-
-    private companion object {
-        val RECORDING_ID = Regex("""\d{8}-\d{6}-[0-9a-f]{4}""")
-    }
 }
 
 fun File.put(

@@ -50,14 +50,13 @@ data class Viewport(
 }
 
 /**
- * 剖面圖的顏色 (UX 第 6 章), 為 ARGB 的色值.
+ * 剖面圖的顏色 (UX 第 6 章), 為 ARGB 的色值, 一律傳入淺色值 (PIS §5.10).
  *
  * @property grid 格線, 外框變體色.
  * @property label 座標軸的文字與地點的標記, 表面變體上的文字色.
  * @property cursor 游標與地點的名稱, 表面上的文字色.
  * @property halo 標記的外圈與名稱的描邊, 表面色.
  * @property junction 錄製區段的相接處, 外框色.
- * @property dark 曲線是否使用深色畫面的坡度色.
  */
 @Immutable
 data class ChartColors(
@@ -66,7 +65,6 @@ data class ChartColors(
     val cursor: Int,
     val halo: Int,
     val junction: Int,
-    val dark: Boolean,
 )
 
 /** 尺寸的倍率. [density] 為 1 dp 的像素數, [textPx] 為文字的字級 (UX 表 3-5 的標籤中) 的像素數. */

@@ -1,4 +1,4 @@
-package io.github.nexgus.jiudge.service.recording
+package io.github.nexgus.jiudge.core.photos
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,7 +16,7 @@ class PhotoRulesTest {
         owner: String? = null,
         folder: String = "DCIM/Camera/",
         dateTaken: Long? = null,
-    ) = AlbumPhoto(1, owner, folder, dateTaken, addedAt = 9_000)
+    ) = MediaPhoto(1, "a.jpg", owner, folder, dateTaken, addedAt = 9_000, modifiedAt = 9)
 
     private fun exif(
         time: String? = null,
@@ -56,7 +56,6 @@ class PhotoRulesTest {
         assertEquals(5_000, photo(dateTaken = 5_000).takenAt(taipei) { error("不需要讀取 EXIF") })
         assertEquals(epoch("2026-12-05T01:02:03Z"), photo().takenAt(taipei) { exif("2026:12:05 09:02:03") })
         assertEquals(9_000, photo().takenAt(taipei) { exif() })
-        assertEquals(9_000, photo().takenAt(taipei) { null })
     }
 
     @Test
@@ -87,6 +86,7 @@ class PhotoRulesTest {
         assertEquals("DCIM/", folderOf("$root/DCIM/a.jpg", root))
         assertEquals("DCIM/100/", folderOf("/storage/1234-ABCD/DCIM/100/a.jpg", root))
         assertEquals("Pictures/DCIM/", folderOf("$root/Pictures/DCIM/a.jpg", root))
+        assertEquals("Documents/Jiudge/", folderOf("$root/Documents/Jiudge/", root))
         assertFalse(photo(folder = folderOf("$root/a.jpg", root)).mayBeFromCamera(cameras))
     }
 }

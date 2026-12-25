@@ -125,28 +125,6 @@ class AppSettings internal constructor(
         get() = read { prefs.getStringSet("perm_asked", null)?.toSet() }.orEmpty()
         set(value) = prefs.edit().putStringSet("perm_asked", value.toSet()).apply()
 
-    /** 未能加入的照片數加 1, 並記錄最近一次的原因. */
-    fun addPhotoFailure(reason: ErrorCode) =
-        synchronized(PHOTO_LOCK) {
-            commit {
-                putInt(KEY_PHOTO_COUNT, photoFailedCount() + 1)
-                putString(KEY_PHOTO_REASON, reason.name)
-            }
-        }
-
-    /** 讀出尚未告知的未能加入的照片數與最近一次的原因, 並歸零. */
-    fun takePhotoFailures(): Pair<Int, ErrorCode?> =
-        synchronized(PHOTO_LOCK) {
-            val count = photoFailedCount()
-            if (count == 0) return 0 to null
-            val reason = ErrorCode.fromName(string(KEY_PHOTO_REASON))
-            commit {
-                remove(KEY_PHOTO_COUNT)
-                remove(KEY_PHOTO_REASON)
-            }
-            count to reason
-        }
-
     /** 製作中的錄製軌跡的指稱. 沒有製作中的影片時為空字串. */
     val videoActive: String get() = string(KEY_VIDEO_ACTIVE).orEmpty()
 
@@ -170,8 +148,6 @@ class AppSettings internal constructor(
     internal fun failInterruptedVideo() {
         if (videoActive.isNotEmpty()) endVideo(VideoResult.Failed(ErrorCode.INTERRUPTED))
     }
-
-    private fun photoFailedCount(): Int = (read { prefs.getInt(KEY_PHOTO_COUNT, 0) } ?: 0).coerceAtLeast(0)
 
     private fun toJson(result: VideoResult): String {
         val json = JSONObject().put("v", 1)
@@ -256,13 +232,8 @@ class AppSettings internal constructor(
         /** 與先前版本相同, 使更新安裝後各項設定維持不變. */
         internal const val FILE_NAME = "display_prefs"
 
-        private const val KEY_PHOTO_COUNT = "photo_failed_count"
-        private const val KEY_PHOTO_REASON = "photo_failed_reason"
         private const val KEY_VIDEO_ACTIVE = "video_active"
         private const val KEY_VIDEO_RESULT = "video_result"
         private const val MAX_ZOOM = 30.0
-
-        /** 錄製服務與主 Activity 各有自己的實例, 因此鎖由全部的實例共用. */
-        private val PHOTO_LOCK = Any()
     }
 }

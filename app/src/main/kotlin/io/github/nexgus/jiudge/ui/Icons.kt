@@ -115,7 +115,7 @@ enum class JiudgeIcons(
         outlined(R.drawable.ms_elevation, R.drawable.ms_elevation_dark) +
             small(R.drawable.ms_elevation_20, R.drawable.ms_elevation_20_dark),
     ),
-    SWAP_VERT(small(R.drawable.ms_swap_vert_20, R.drawable.ms_swap_vert_20_dark)),
+    SWAP_VERT(outlined(R.drawable.ms_swap_vert, R.drawable.ms_swap_vert_dark)),
     ADD_LOCATION(outlined(R.drawable.ms_add_location, R.drawable.ms_add_location_dark)),
     UNDO(outlined(R.drawable.ms_undo, R.drawable.ms_undo_dark)),
     SAVE(outlined(R.drawable.ms_save, R.drawable.ms_save_dark)),
@@ -125,6 +125,7 @@ enum class JiudgeIcons(
     MOVIE(outlined(R.drawable.ms_movie, R.drawable.ms_movie_dark)),
     RENAME(outlined(R.drawable.ms_drive_file_rename_outline, R.drawable.ms_drive_file_rename_outline_dark)),
     DELETE(outlined(R.drawable.ms_delete, R.drawable.ms_delete_dark)),
+    EDIT_NOTE(outlined(R.drawable.ms_edit_note, R.drawable.ms_edit_note_dark)),
     SORT(outlined(R.drawable.ms_sort, R.drawable.ms_sort_dark)),
     ARROW_UPWARD(small(R.drawable.ms_arrow_upward_20, R.drawable.ms_arrow_upward_20_dark)),
     ARROW_DOWNWARD(small(R.drawable.ms_arrow_downward_20, R.drawable.ms_arrow_downward_20_dark)),

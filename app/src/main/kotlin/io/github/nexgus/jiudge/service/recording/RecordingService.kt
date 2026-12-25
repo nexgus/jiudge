@@ -20,10 +20,9 @@ import io.github.nexgus.jiudge.core.elevation.DemElevation
 import io.github.nexgus.jiudge.core.elevation.RunningTotals
 import io.github.nexgus.jiudge.core.location.GpsSource
 import io.github.nexgus.jiudge.core.paths.PathStore
-import io.github.nexgus.jiudge.core.paths.PhotoStore
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.PhotoAlbum
 import io.github.nexgus.jiudge.core.storage.ErrorCode
-import io.github.nexgus.jiudge.core.storage.JiudgeDirs
-import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.ProcessStartup
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
@@ -136,10 +135,9 @@ class RecordingService : Service() {
     private fun createWork(): RecordingServiceWork {
         val dispatcher = Executors.newSingleThreadExecutor { Thread(it, "recording") }.asCoroutineDispatcher()
         val job = SupervisorJob()
-        // 停止後仍在寫入的照片複本須先寫完.
+        // 停止後的工作仍須在這個執行緒上結束.
         job.invokeOnCompletion { dispatcher.close() }
         val scope = CoroutineScope(job + dispatcher + reportUnexpected)
-        val photoStore = PhotoStore(this)
         return RecordingServiceWork(
             scope = scope,
             host = Host(),
@@ -148,15 +146,10 @@ class RecordingService : Service() {
                 RecordingSession(
                     store = PathStore(),
                     newTotals = { RunningTotals(DemElevation()) },
-                    listPhotos = {
-                        if (!JiudgeDirs.hasAccess(this)) throw JiudgeException(ErrorCode.NO_ACCESS)
-                        photoStore.list(it)
-                    },
-                    removePhoto = photoStore::remove,
                     onWriteFailed = onWriteFailed,
                 )
             },
-            newPhotos = { onAdded -> PhotoWatcher(this, scope, onAdded) },
+            newPhotos = { onAdded -> PhotoWatcher(PhotoAlbum(this), scope, onAdded = onAdded) },
             awaitStartup = ProcessStartup::await,
         )
     }
@@ -170,10 +163,15 @@ class RecordingService : Service() {
             ACTION_SAVE -> intent.getStringExtra(EXTRA_NAME)?.let(RecordingServiceCommand::Save)
             ACTION_DISCARD -> RecordingServiceCommand.Discard
             ACTION_RECOVER -> RecordingServiceCommand.Recover
-            ACTION_PHOTO_REMOVED -> intent.getStringExtra(EXTRA_FILE)?.let(RecordingServiceCommand::PhotoRemoved)
+            ACTION_DESCRIBE_PHOTO ->
+                photoOf(intent)?.let { RecordingServiceCommand.DescribePhoto(it, intent.getStringExtra(EXTRA_TEXT)) }
+            ACTION_REMOVE_PHOTO -> photoOf(intent)?.let(RecordingServiceCommand::RemovePhoto)
             ACTION_CHECK_PHOTOS -> RecordingServiceCommand.CheckPhotos
             else -> null
         }
+
+    private fun photoOf(intent: Intent): PhotoKey? =
+        intent.getStringExtra(EXTRA_FILE)?.let { PhotoKey(it, intent.getLongExtra(EXTRA_TAKEN_AT, 0)) }
 
     /** 命令皆處理完而沒有錄製時結束服務. */
     private fun leaveIfIdle() {
@@ -299,10 +297,13 @@ class RecordingService : Service() {
         private const val ACTION_SAVE = ACTION_PREFIX + "SAVE_RECORDING"
         private const val ACTION_DISCARD = ACTION_PREFIX + "DISCARD_RECORDING"
         private const val ACTION_RECOVER = ACTION_PREFIX + "RECOVER_RECORDING"
-        private const val ACTION_PHOTO_REMOVED = ACTION_PREFIX + "PHOTO_REMOVED"
+        private const val ACTION_DESCRIBE_PHOTO = ACTION_PREFIX + "DESCRIBE_PHOTO"
+        private const val ACTION_REMOVE_PHOTO = ACTION_PREFIX + "REMOVE_PHOTO"
         private const val ACTION_CHECK_PHOTOS = ACTION_PREFIX + "CHECK_PHOTOS"
         private const val EXTRA_FILE = "file"
         private const val EXTRA_NAME = "name"
+        private const val EXTRA_TAKEN_AT = "takenAt"
+        private const val EXTRA_TEXT = "text"
 
         /** 開始新錄製. 只在主 Activity 位於前景且權限已取得時呼叫. */
         fun startNew(context: Context) {
@@ -342,12 +343,29 @@ class RecordingService : Service() {
             send(context, intent(context, ACTION_RECOVER))
         }
 
-        /** 照片複本 [file] 已刪除. */
-        fun photoRemoved(
+        /** 以 [text] 作為本次錄製的 [photo] 的描述, null 為沒有描述. 結果為 [RecordingStatus.photoEdit]. */
+        fun describePhoto(
             context: Context,
-            file: String,
+            photo: PhotoKey,
+            text: String?,
+        ) = editPhoto(context, intent(context, ACTION_DESCRIBE_PHOTO).putExtra(EXTRA_TEXT, text), photo, isRemoval = false)
+
+        /** 從本次錄製移除 [photo]. 結果為 [RecordingStatus.photoEdit]. */
+        fun removePhoto(
+            context: Context,
+            photo: PhotoKey,
+        ) = editPhoto(context, intent(context, ACTION_REMOVE_PHOTO), photo, isRemoval = true)
+
+        /** 命令無法送出時同樣回報結果, 因為畫面等待它. */
+        private fun editPhoto(
+            context: Context,
+            intent: Intent,
+            photo: PhotoKey,
+            isRemoval: Boolean,
         ) {
-            send(context, intent(context, ACTION_PHOTO_REMOVED).putExtra(EXTRA_FILE, file))
+            if (!send(context, intent.putExtra(EXTRA_FILE, photo.file).putExtra(EXTRA_TAKEN_AT, photo.takenAt))) {
+                RecordingStatus.mutablePhotoEdit.value = PhotoEdit(photo, isRemoval, ErrorCode.IO_ERROR)
+            }
         }
 
         fun checkPhotos(context: Context) {
@@ -369,14 +387,15 @@ class RecordingService : Service() {
             intent: Intent,
         ) = ignoringBackground { ContextCompat.startForegroundService(context, intent) }
 
-        /** 主 Activity 在呼叫的同時進入背景時, 系統不允許啟動服務. 該命令不執行, 狀態不變. */
-        private fun ignoringBackground(send: () -> Unit) {
+        /** 主 Activity 在呼叫的同時進入背景時, 系統不允許啟動服務. 該命令不執行, 狀態不變, 回傳 false. */
+        private fun ignoringBackground(send: () -> Unit): Boolean =
             try {
                 send()
+                true
             } catch (e: IllegalStateException) {
                 Log.w(TAG, "command ignored in background", e)
+                false
             }
-        }
 
         private fun logUnexpected(error: Throwable) {
             Log.e(TAG, "unexpected failure", error)

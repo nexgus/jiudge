@@ -3,10 +3,14 @@ package io.github.nexgus.jiudge.service.recording
 import io.github.nexgus.jiudge.core.elevation.RunningTotals
 import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.paths.PathStore
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.FakeMedia
+import io.github.nexgus.jiudge.core.photos.PhotoAlbum
 import io.github.nexgus.jiudge.core.storage.AppPaths
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.StorageRule
+import io.github.nexgus.jiudge.feature.transfer.QueuedDispatcher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -25,7 +29,6 @@ import org.junit.Test
 import java.io.RandomAccessFile
 import io.github.nexgus.jiudge.service.recording.RecordingServiceCommand as Command
 
-private const val CAMERA = "camera"
 private const val M_PER_DEG_LAT = 110_765.0
 
 /** 自北緯 24 度往北 [northM] m 處的衛星定位. */
@@ -37,38 +40,6 @@ private fun fix(
 class RecordingServiceWorkTest {
     @get:Rule
     val dirs = StorageRule()
-
-    /** 照片檔在 [isWritten] 之前大小為 0. */
-    private class Album : PhotoAlbum {
-        val photos = mutableListOf<AlbumPhoto>()
-        val copied = mutableListOf<Long>()
-        var isWritten = true
-        var observers = 0
-
-        override fun latestId() = photos.maxOfOrNull { it.id } ?: 0
-
-        override fun photosAfter(id: Long) = photos.filter { it.id > id }
-
-        override fun cameraApps() = setOf(CAMERA)
-
-        override fun size(id: Long) = if (isWritten) 100L else 0L
-
-        override fun exif(id: Long) = PhotoExif("Google", "Pixel", null, null)
-
-        override fun copy(
-            recId: String,
-            id: Long,
-            takenAt: Long,
-        ): String {
-            copied += id
-            return "$id.jpg"
-        }
-
-        override fun observe(onChange: () -> Unit): () -> Unit {
-            observers++
-            return { observers-- }
-        }
-    }
 
     private class Host : RecordingServiceHost {
         var isPrecise = true
@@ -107,7 +78,10 @@ class RecordingServiceWorkTest {
     }
 
     private val time = RecordingAlertsTime()
-    private val album = Album()
+    private val media = FakeMedia()
+
+    /** 查詢相簿的執行緒. 暫停時, 查詢不會完成. */
+    private val albumIo = QueuedDispatcher()
     private val host = Host()
     private val every = MutableSharedFlow<LocationFix>(extraBufferCapacity = 64)
     private val serviceEnabled = MutableStateFlow(true)
@@ -149,14 +123,12 @@ class RecordingServiceWorkTest {
                 RecordingSession(
                     store = store,
                     newTotals = { if (isTotalsFailing) error("totals") else RunningTotals(::hills) },
-                    listPhotos = { emptyList() },
-                    removePhoto = { _, _ -> },
                     onWriteFailed = onWriteFailed,
                     journal = RecordingJournal(::write),
                     clock = { T0 + time.now },
                 )
             },
-            newPhotos = { onAdded -> PhotoWatcher(album, scope, time, {}, onAdded) },
+            newPhotos = { onAdded -> PhotoWatcher(PhotoAlbum(media), scope, albumIo, onAdded) },
             awaitStartup = startup::await,
             newAlerts = { RecordingAlerts(scope, { time.now }, it) },
         )
@@ -186,8 +158,10 @@ class RecordingServiceWorkTest {
     private var northM = 0
 
     private fun takePhoto(id: Long) {
-        album.photos += AlbumPhoto(id, CAMERA, "DCIM/Camera/", T0 + time.now, T0 + time.now)
+        media.put(id, dateTaken = T0 + time.now)
     }
+
+    private fun photoFiles() = RecordingStatus.photos.value.map { it.photo.key.file }
 
     private fun startRecording(seconds: Int = 5) {
         send(Command.StartNew)
@@ -226,7 +200,8 @@ class RecordingServiceWorkTest {
                 Command.Resume,
                 Command.Save("a"),
                 Command.Discard,
-                Command.PhotoRemoved("1.jpg"),
+                Command.DescribePhoto(PhotoKey("1.jpg", 1), "x"),
+                Command.RemovePhoto(PhotoKey("1.jpg", 1)),
                 Command.CheckPhotos,
             )
         for (command in commands) assertTrue("$command", send(command).isCompleted)
@@ -239,12 +214,12 @@ class RecordingServiceWorkTest {
     @Test
     fun `starting again during a recording is ignored`() {
         startRecording()
-        val recId = RecordingStatus.recId.value
+        val name = RecordingStatus.name.value
         send(Command.StartNew)
         send(Command.StartContinuation("none.jsonl"))
-        assertEquals(recId, RecordingStatus.recId.value)
+        assertEquals(name, RecordingStatus.name.value)
         assertNull(outcome)
-        assertEquals(1, album.observers)
+        assertEquals(1, media.observerCount)
     }
 
     @Test
@@ -252,7 +227,7 @@ class RecordingServiceWorkTest {
         send(Command.StartContinuation("none.jsonl"))
         assertEquals(RecOutcome.StartFailed(ErrorCode.NOT_FOUND), outcome)
         assertTrue(work.isIdle)
-        assertEquals(0, album.observers)
+        assertEquals(0, media.observerCount)
     }
 
     @Test
@@ -292,22 +267,35 @@ class RecordingServiceWorkTest {
         takePhoto(3)
         send(Command.CheckPhotos)
         time.runFor(1_000)
-        assertEquals(listOf("2.jpg"), RecordingStatus.photos.value.map { it.file })
+        assertEquals(listOf("2.jpg"), photoFiles())
         send(Command.Resume)
         walk(2)
         takePhoto(4)
         send(Command.CheckPhotos)
         time.runFor(1_000)
-        assertEquals(listOf("2.jpg", "4.jpg"), RecordingStatus.photos.value.map { it.file })
-        send(Command.PhotoRemoved("2.jpg"))
-        assertEquals(listOf("4.jpg"), RecordingStatus.photos.value.map { it.file })
+        assertEquals(listOf("2.jpg", "4.jpg"), photoFiles())
+        val (second, fourth) = RecordingStatus.photos.value.map { it.photo.key }
+        send(Command.RemovePhoto(second))
+        assertEquals(listOf("4.jpg"), photoFiles())
+        assertEquals(PhotoEdit(second, isRemoval = true, null), RecordingStatus.photoEdit.value)
+        send(Command.DescribePhoto(fourth, "描述"))
+        assertEquals(
+            "描述",
+            RecordingStatus.photos.value
+                .single()
+                .photo.description,
+        )
+        assertEquals(PhotoEdit(fourth, isRemoval = false, null), RecordingStatus.photoEdit.value)
+        // 已移除的照片仍在相簿中, 不再加入.
+        send(Command.CheckPhotos)
+        assertEquals(listOf("4.jpg"), photoFiles())
     }
 
     @Test
-    fun `saving waits for the photo while fixes and commands go on`() {
+    fun `saving waits for the last query while fixes and commands go on`() {
         startRecording()
         takePhoto(1)
-        album.isWritten = false
+        albumIo.isPaused = true
         val saved = send(Command.Save("a"))
         val again = send(Command.Save("b"))
         assertTrue(again.isCompleted)
@@ -316,16 +304,16 @@ class RecordingServiceWorkTest {
         send(Command.Pause)
         assertEquals(RecState.PAUSED, state)
         assertFalse(saved.isCompleted)
-        album.isWritten = true
-        time.runFor(2_000)
+        albumIo.runAll()
+        time.runFor(0)
         assertTrue(saved.isCompleted)
         val file = (outcome as RecOutcome.Saved).file
         val path = store.load(file)
         assertEquals("a", path.name)
         assertEquals(7, path.sections.sumOf { it.points.size })
-        assertEquals(listOf(1L), album.copied)
+        assertEquals(listOf("1.jpg"), path.photos.map { it.key.file })
         assertTrue(work.isIdle)
-        assertEquals(0, album.observers)
+        assertEquals(0, media.observerCount)
         assertEquals(RecState.IDLE, host.states.last())
     }
 
@@ -333,7 +321,7 @@ class RecordingServiceWorkTest {
     fun `discarding while a save waits wins and nothing is saved`() {
         startRecording()
         takePhoto(1)
-        album.isWritten = false
+        albumIo.isPaused = true
         val saved = send(Command.Save("a"))
         send(Command.Discard)
         time.runFor(1_000)
@@ -342,7 +330,7 @@ class RecordingServiceWorkTest {
         assertEquals(emptyMap<String, Any>(), store.scan(emptyMap()))
         assertTrue(work.isIdle)
         // 之後的錄製可以再儲存.
-        album.isWritten = true
+        albumIo.runAll()
         startRecording()
         send(Command.Save("b"))
         time.runFor(2_000)
@@ -358,7 +346,7 @@ class RecordingServiceWorkTest {
         assertTrue(failed.isCompleted)
         assertEquals(RecOutcome.SaveFailed(ErrorCode.DUPLICATE_NAME, "a"), outcome)
         assertEquals(RecState.RECORDING, state)
-        assertEquals(1, album.observers)
+        assertEquals(1, media.observerCount)
         send(Command.Save("b"))
         assertEquals("b", (outcome as RecOutcome.Saved).name)
     }
@@ -452,7 +440,7 @@ class RecordingServiceWorkTest {
         assertEquals(1, host.entered)
         assertNull(RecordingStatus.recovered.value)
         time.runFor(5_000)
-        assertEquals(emptyList<Long>(), album.copied)
+        assertEquals(emptyList<String>(), photoFiles())
     }
 
     @Test
@@ -486,7 +474,7 @@ class RecordingServiceWorkTest {
         startRecording()
         work.close()
         time.runFor(0)
-        assertEquals(0, album.observers)
+        assertEquals(0, media.observerCount)
         walk(2)
         assertEquals(5, pointCount)
     }

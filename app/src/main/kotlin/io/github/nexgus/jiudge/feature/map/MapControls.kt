@@ -2,6 +2,7 @@ package io.github.nexgus.jiudge.feature.map
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -26,7 +27,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -50,6 +51,7 @@ import io.github.nexgus.jiudge.ui.IconSize
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeIcon
 import io.github.nexgus.jiudge.ui.JiudgeIcons
+import io.github.nexgus.jiudge.ui.MenuItem
 import io.github.nexgus.jiudge.ui.Messages
 
 /** 停用的按鍵的不透明度 (M3). */
@@ -57,6 +59,21 @@ internal const val DISABLED_ALPHA = 0.38f
 
 /** 卡片可用的高度低於此值時, 按鍵與內容一起捲動, 使字級放大時仍看得到內容. */
 private val COMPACT_SHEET_HEIGHT = 220.dp
+
+/** 卡片按鍵之間的距離. */
+private val BUTTON_SPACING = 4.dp
+
+/** 卡片按鍵左右的內距. */
+private val BUTTON_PADDING = 8.dp
+
+/** 卡片按鍵的圖示與文字的距離. */
+private val BUTTON_ICON_GAP = 6.dp
+
+/** M3 按鍵的最小寬度. */
+private val BUTTON_MIN_WIDTH = 58.dp
+
+/** "更多" 鍵的寬度, 即 M3 的最小點選範圍. */
+private val MORE_BUTTON_WIDTH = 48.dp
 
 /** 地圖畫面避開的範圍. 不含輸入法, 使地圖的版面不隨搜尋檢視的鍵盤改變. */
 internal val mapInsets: WindowInsets
@@ -133,24 +150,11 @@ private fun MainMenu(
     actions: MapActions,
 ) {
     DropdownMenu(expanded = isOpen, onDismissRequest = actions::closeMenu) {
-        MenuItem(JiudgeIcons.PLAYLIST_ADD_CHECK, Messages.MainMenu.PREFLIGHT, actions::openPreflight)
-        MenuItem(JiudgeIcons.SETTINGS, Messages.MainMenu.SETTINGS) { actions.openDialog(MapDialog.SETTINGS) }
-        MenuItem(JiudgeIcons.UPDATE, Messages.MainMenu.MAP_UPDATE, actions::openMapUpdate)
-        MenuItem(JiudgeIcons.INFO, Messages.MainMenu.ABOUT) { actions.openDialog(MapDialog.ABOUT) }
+        MenuItem(Messages.MainMenu.PREFLIGHT, JiudgeIcons.PLAYLIST_ADD_CHECK, onClick = actions::openPreflight)
+        MenuItem(Messages.MainMenu.SETTINGS, JiudgeIcons.SETTINGS) { actions.openDialog(MapDialog.SETTINGS) }
+        MenuItem(Messages.MainMenu.MAP_UPDATE, JiudgeIcons.UPDATE, onClick = actions::openMapUpdate)
+        MenuItem(Messages.MainMenu.ABOUT, JiudgeIcons.INFO) { actions.openDialog(MapDialog.ABOUT) }
     }
-}
-
-@Composable
-private fun MenuItem(
-    icon: JiudgeIcons,
-    label: String,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(label, style = Jiudge.textStyles.body) },
-        leadingIcon = { JiudgeIcon(icon, contentDescription = null) },
-        onClick = onClick,
-    )
 }
 
 /** 右下角的照片, 里程, 坡度與步道在上開關, 方向鍵與定位鍵. 高度不足時分為數欄, 定位鍵維持在最右下方. */
@@ -229,11 +233,51 @@ internal fun MapSheet(
 private fun SheetButtons(buttons: @Composable () -> Unit) {
     FlowRow(
         Modifier.fillMaxWidth().padding(top = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+        horizontalArrangement = Arrangement.spacedBy(BUTTON_SPACING, Alignment.End),
     ) { buttons() }
 }
 
-/** 卡片的按鍵. [isPrimary] 為填色的主要按鍵, 其圖示取填色上的文字色. */
+/**
+ * 末端為 "更多" 鍵的按鍵列.
+ *
+ * 一列放不下, 而省略圖示即放得下時, 按鍵只顯示文字, 使卡片不因 "更多" 鍵而變高 (PIS §6.7).
+ *
+ * @param labels [buttons] 各按鍵的文字.
+ * @param buttons 各按鍵. 引數為是否顯示圖示.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ButtonsWithMore(
+    labels: List<String>,
+    more: @Composable () -> Unit,
+    buttons: @Composable (hasIcon: Boolean) -> Unit,
+) {
+    val measurer = rememberTextMeasurer()
+    val style = Jiudge.textStyles.button
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val density = LocalDensity.current
+        val textWidths =
+            labels.map {
+                val measured = measurer.measure(it, style, maxLines = 1)
+                with(density) { measured.size.width.toDp() }
+            }
+
+        fun rowWidth(iconWidth: Dp): Dp =
+            textWidths.fold(MORE_BUTTON_WIDTH) { sum, text ->
+                sum + BUTTON_SPACING + max(BUTTON_MIN_WIDTH, text + iconWidth + BUTTON_PADDING * 2)
+            }
+        val hasIcon = rowWidth(IconSize.SMALL.dp + BUTTON_ICON_GAP) <= maxWidth || rowWidth(0.dp) > maxWidth
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(BUTTON_SPACING, Alignment.End),
+        ) {
+            buttons(hasIcon)
+            more()
+        }
+    }
+}
+
+/** 卡片的按鍵. [isPrimary] 為填色的主要按鍵, 其圖示取填色上的文字色. [hasIcon] 為 false 時只顯示文字. */
 @Composable
 internal fun CardButton(
     icon: JiudgeIcons,
@@ -241,23 +285,26 @@ internal fun CardButton(
     isEnabled: Boolean = true,
     isRecord: Boolean = false,
     isPrimary: Boolean = false,
+    hasIcon: Boolean = true,
     onClick: () -> Unit,
 ) {
     val content: @Composable RowScope.() -> Unit = {
-        JiudgeIcon(
-            icon,
-            contentDescription = null,
-            filled = isRecord,
-            size = IconSize.SMALL,
-            tint = if (isRecord && isEnabled && !isPrimary) Jiudge.extendedColors.record else LocalContentColor.current,
-        )
-        Spacer(Modifier.width(6.dp))
+        if (hasIcon) {
+            JiudgeIcon(
+                icon,
+                contentDescription = null,
+                filled = isRecord,
+                size = IconSize.SMALL,
+                tint = if (isRecord && isEnabled && !isPrimary) Jiudge.extendedColors.record else LocalContentColor.current,
+            )
+            Spacer(Modifier.width(BUTTON_ICON_GAP))
+        }
         Text(label, style = Jiudge.textStyles.button)
     }
     if (isPrimary) {
         Button(onClick, enabled = isEnabled, contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp), content = content)
     } else {
-        TextButton(onClick, enabled = isEnabled, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp), content = content)
+        TextButton(onClick, enabled = isEnabled, contentPadding = PaddingValues(BUTTON_PADDING, 8.dp), content = content)
     }
 }
 

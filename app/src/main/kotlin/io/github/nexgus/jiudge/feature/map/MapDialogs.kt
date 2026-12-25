@@ -112,6 +112,7 @@ internal fun AboutDialog(
                 Messages.MainMenu.SOURCE_MAP_DATA,
                 Messages.MainMenu.SOURCE_ROUTING,
                 Messages.MainMenu.SOURCE_ELEVATION,
+                Messages.MainMenu.SOURCE_ELEVATION_ISLETS,
                 Messages.MainMenu.SOURCE_STYLE,
             )
         }

@@ -68,7 +68,6 @@ internal class RecordingSnapshot(
     /** 供統計使用的路線. [original] 為原檔的內容, 用於來源與先前移除的地點. */
     fun toPath(original: SavedPath?): SavedPath =
         SavedPath(
-            recId = null,
             name = Messages.Stats.RECORDING_TITLE,
             createdAt = 0,
             // 接續匯入的軌跡時, 儲存後的來源仍為匯入.
@@ -77,6 +76,18 @@ internal class RecordingSnapshot(
             sections = sections.mapIndexed { i, points -> TrackSection(points, ends.getOrNull(i)) },
             hidden = original?.hidden.orEmpty(),
         )
+}
+
+/** [path] 的統計, 供統計畫面與存成的圖片共用. 會讀取高程資料, 不可在主執行緒呼叫. */
+internal fun statsOf(path: SavedPath): TraceStats {
+    val times = path.statsTimes()
+    return TraceStatsCalculator.compute(
+        parts = path.parts(),
+        times = times,
+        sectionEnds = times?.let { path.sections.map { it.endedAt } },
+        // 每次建立新的 DemElevation, 因為已取消的計算可能仍在執行, 而它不可由多個執行緒同時使用.
+        dem = DemElevation(),
+    )
 }
 
 /** @param editingPlan 編輯中的規劃路線目前的內容. 新規劃的名稱為空字串. */
@@ -110,16 +121,7 @@ internal class StoredStatsSource(
         saved: String,
     ) = if (saved == file) opened.reload(file) else opened.renamed(file, saved)
 
-    // 每次建立新的 DemElevation, 因為已取消的計算可能仍在執行, 而它不可由多個執行緒同時使用.
-    override fun compute(path: SavedPath): TraceStats {
-        val times = path.statsTimes()
-        return TraceStatsCalculator.compute(
-            parts = path.parts(),
-            times = times,
-            sectionEnds = times?.let { path.sections.map { it.endedAt } },
-            dem = DemElevation(),
-        )
-    }
+    override fun compute(path: SavedPath): TraceStats = statsOf(path)
 
     override fun places(): List<Place>? = PlaceIndex.places()
 }

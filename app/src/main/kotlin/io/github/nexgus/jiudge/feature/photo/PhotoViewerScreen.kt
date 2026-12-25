@@ -1,7 +1,6 @@
 package io.github.nexgus.jiudge.feature.photo
 
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -15,9 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,8 +22,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -34,6 +29,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -51,12 +48,15 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -65,9 +65,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import io.github.nexgus.jiudge.core.paths.PhotoFiles
-import io.github.nexgus.jiudge.core.paths.sampleSize
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.AlbumPhoto
+import io.github.nexgus.jiudge.core.photos.PhotoReader
 import io.github.nexgus.jiudge.core.storage.ErrorCode
+import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.ui.DangerConfirmDialog
 import io.github.nexgus.jiudge.ui.FailureDialog
 import io.github.nexgus.jiudge.ui.IconSize
@@ -77,7 +79,6 @@ import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -93,14 +94,15 @@ private const val DISABLED_CONTAINER_ALPHA = 0.12f
 private val DATE: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
 private val TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
 
-/** 讀取照片, 長邊取樣至不低於 `maxSide` 像素. 無法讀取時為 null. 在背景執行緒呼叫. */
-internal typealias PhotoLoader = (recId: String, file: String, maxSide: Int) -> Bitmap?
+/** 讀取轉正的照片, 長邊取樣至不低於 `maxSide` 像素, 見 `PhotoReader.load`. 無法讀取時拋出 [JiudgeException]. 在背景執行緒呼叫. */
+internal typealias PhotoLoader = (photo: AlbumPhoto, maxSide: Int) -> Bitmap
 
 /** 照片檢視畫面的操作. */
 internal class PhotoViewerActions(
     val onClose: () -> Unit,
-    val onShow: (String) -> Unit,
-    val onRemove: (String) -> Unit,
+    val onShow: (PhotoKey) -> Unit,
+    val onDescribe: (PhotoKey) -> Unit,
+    val onRemove: (PhotoKey) -> Unit,
     val onConfirmRemove: () -> Unit,
     val onCancelRemove: () -> Unit,
     val onDismissFailure: () -> Unit,
@@ -110,6 +112,7 @@ internal class PhotoViewerActions(
 @Composable
 fun PhotoViewerScreen(
     state: PhotoViewerState,
+    reader: PhotoReader,
     onClose: () -> Unit,
 ) {
     val ui by state.ui.collectAsStateWithLifecycle()
@@ -118,52 +121,45 @@ fun PhotoViewerScreen(
             PhotoViewerActions(
                 onClose = onClose,
                 onShow = state::showPhoto,
+                onDescribe = state::describe,
                 onRemove = state::requestRemove,
                 onConfirmRemove = state::confirmRemove,
                 onCancelRemove = state::cancelRemove,
                 onDismissFailure = state::dismissFailure,
             )
         }
-    PhotoViewerContent(ui, actions, ::loadPhoto)
+    PhotoViewerContent(ui, actions, reader::load)
     PhotoViewerDialogs(ui, actions)
 }
 
-private fun loadPhoto(
-    recId: String,
-    file: String,
-    maxSide: Int,
-): Bitmap? =
-    try {
-        val path = File(PhotoFiles.dir(recId), file).path
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeFile(path, bounds)
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(maxOf(bounds.outWidth, bounds.outHeight), maxSide) }
-        BitmapFactory.decodeFile(path, options)
-    } catch (_: OutOfMemoryError) {
-        null
-    }
-
 @Composable
-private fun PhotoViewerDialogs(
+internal fun PhotoViewerDialogs(
     ui: PhotoViewerUi,
     actions: PhotoViewerActions,
 ) {
     if (ui.confirming != null) {
         DangerConfirmDialog(
             title = Messages.Photos.REMOVE_TITLE,
-            message = Messages.Photos.REMOVE_BODY,
+            message =
+                if (ui.photos.any { it.key == ui.confirming && it.description != null }) {
+                    Messages.Photos.REMOVE_BODY + Messages.Photos.REMOVE_DESCRIPTION
+                } else {
+                    Messages.Photos.REMOVE_BODY
+                },
             confirmLabel = Messages.Photos.REMOVE_CONFIRM,
             dismissLabel = Messages.Photos.CANCEL,
             onConfirm = actions.onConfirmRemove,
             onDismiss = actions.onCancelRemove,
         )
     }
-    ui.failure?.let { FailureDialog(title = it.title, message = it.reason, onDismiss = actions.onDismissFailure) }
+    ui.failure?.let { FailureDialog(title = Messages.Photos.REMOVE_FAILED_TITLE, message = it, onDismiss = actions.onDismissFailure) }
 }
 
 /**
- * 直式由上而下為關閉鍵與拍攝時刻及第幾張, 照片, "從軌跡移除"; 橫式照片在左, 其餘在右側的窄欄.
+ * 直式由上而下為關閉鍵與拍攝時刻及第幾張, 照片, 描述, "編輯描述" 與 "從軌跡移除"; 橫式照片在左, 其餘在右側的窄欄
+ * (PIS §6.12). 描述在照片之外, 不遮住照片.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PhotoViewerContent(
     ui: PhotoViewerUi,
@@ -174,7 +170,7 @@ internal fun PhotoViewerContent(
     val pager = rememberPagerState(initialPage = ui.index) { count }
     val photos by rememberUpdatedState(ui.photos)
     LaunchedEffect(pager) {
-        snapshotFlow { pager.settledPage }.collect { page -> photos.getOrNull(page)?.let { actions.onShow(it.file) } }
+        snapshotFlow { pager.settledPage }.collect { page -> photos.getOrNull(page)?.let { actions.onShow(it.key) } }
     }
     // 清單在讀取完成前為空, 之後須移到所點選的照片; 移除照片後亦同.
     LaunchedEffect(count) { if (ui.index < count && pager.currentPage != ui.index) pager.scrollToPage(ui.index) }
@@ -182,7 +178,7 @@ internal fun PhotoViewerContent(
     val page = pager.currentPage.coerceIn(0, maxOf(count - 1, 0))
     val current = ui.photos.getOrNull(page)
     // 只保存目前照片的縮放, 切換照片後自然回到完整顯示.
-    var zoom by remember(ui.photos.getOrNull(pager.settledPage)?.file) { mutableStateOf(PhotoZoom()) }
+    var zoom by remember(ui.photos.getOrNull(pager.settledPage)?.key) { mutableStateOf(PhotoZoom()) }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.scrim)) {
         val isWide = constraints.maxWidth > constraints.maxHeight
@@ -194,13 +190,12 @@ internal fun PhotoViewerContent(
                 modifier = modifier,
                 beyondViewportPageCount = 1,
                 userScrollEnabled = !zoom.isZoomed,
-                key = { ui.photos.getOrNull(it)?.file ?: it },
+                key = { page -> ui.photos.getOrNull(page)?.let { "${it.key.takenAt}/${it.key.file}" } ?: page },
             ) { index ->
                 val photo = ui.photos.getOrNull(index) ?: return@HorizontalPager
                 val isShown = index == pager.settledPage
                 ZoomablePhoto(
-                    recId = ui.recId,
-                    photo = photo,
+                    photo = photo.album,
                     maxSide = maxSide,
                     load = load,
                     zoom = if (isShown) zoom else PhotoZoom(),
@@ -210,14 +205,19 @@ internal fun PhotoViewerContent(
                     },
                 )
             }
-            if (count == 0 && ui.failure == null) Loading(modifier)
+            if (count == 0) Loading(modifier)
         }
         // 直橫式切換時移到另一個位置而不重建, 使照片不重新讀取.
         val latestPager by rememberUpdatedState(photoPager)
         val movablePager = remember { movableContentOf { latestPager(Modifier.fillMaxSize()) } }
-        val removeButton: @Composable () -> Unit = {
+        val editButton: @Composable (Modifier) -> Unit = { modifier ->
             if (current != null) {
-                RemoveButton(enabled = current.removable && !ui.isRemoving, onClick = { actions.onRemove(current.file) })
+                EditButton(current.isEditable && !ui.isRemoving, { actions.onDescribe(current.key) }, modifier)
+            }
+        }
+        val removeButton: @Composable (Modifier) -> Unit = { modifier ->
+            if (current != null) {
+                RemoveButton(current.isEditable && !ui.isRemoving, { actions.onRemove(current.key) }, modifier)
             }
         }
         val counter = if (count > 1) Messages.Photos.position(page + 1, count) else null
@@ -225,34 +225,132 @@ internal fun PhotoViewerContent(
         if (isWide) {
             Row(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Box(Modifier.weight(1f).fillMaxHeight()) { movablePager() }
-                // 寬度隨內容, 字級放大時日期不在中途換行.
-                Column(
-                    Modifier
-                        .widthIn(min = 184.dp)
-                        .width(IntrinsicSize.Max)
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(start = 8.dp, end = 8.dp, bottom = 8.dp),
-                ) {
-                    CloseButton(actions.onClose)
-                    Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        if (current != null) {
-                            Text(timeText(current.takenAt, "\n"), style = Jiudge.textStyles.cardTitle, color = OnScrim)
-                        }
-                        if (counter != null) Text(counter, style = Jiudge.textStyles.secondary, color = OnScrim)
-                    }
-                    Spacer(Modifier.weight(1f))
-                    removeButton()
+                BoxWithConstraints(Modifier.fillMaxHeight()) {
+                    SideBar(
+                        height = constraints.maxHeight,
+                        header = {
+                            Column {
+                                CloseButton(actions.onClose)
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    if (current != null) {
+                                        Text(timeText(current.key.takenAt, "\n"), style = Jiudge.textStyles.cardTitle, color = OnScrim)
+                                    }
+                                    if (counter != null) Text(counter, style = Jiudge.textStyles.secondary, color = OnScrim)
+                                }
+                            }
+                        },
+                        description = {
+                            current?.description?.let {
+                                Description(current.key, it, TextAlign.Start, Modifier)
+                            }
+                        },
+                        buttons = {
+                            Column {
+                                editButton(Modifier.fillMaxWidth())
+                                removeButton(Modifier.fillMaxWidth().padding(top = 8.dp))
+                            }
+                        },
+                    )
                 }
             }
         } else {
+            val maxDescription = maxHeight / 4
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                TopBar(current?.let { timeText(it.takenAt, " ") }, counter, actions.onClose)
+                TopBar(current?.let { timeText(it.key.takenAt, " ") }, counter, actions.onClose)
                 Box(Modifier.weight(1f).fillMaxWidth()) { movablePager() }
-                Box(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(16.dp), contentAlignment = Alignment.Center) {
-                    removeButton()
+                current?.description?.let {
+                    Description(current.key, it, TextAlign.Center, Modifier.fillMaxWidth().heightIn(max = maxDescription))
+                }
+                FlowRow(
+                    Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+                ) {
+                    editButton(Modifier)
+                    removeButton(Modifier)
                 }
             }
+        }
+    }
+}
+
+/** 目前照片的描述, 超過可用的高度時捲動, 下緣以分隔線表示還有內容. 在此捲動不切換照片. */
+@Composable
+private fun Description(
+    photo: PhotoKey,
+    text: String,
+    align: TextAlign,
+    modifier: Modifier,
+) {
+    val scroll = key(photo) { rememberScrollState() }
+    Column(modifier) {
+        Text(
+            text,
+            style = Jiudge.textStyles.body,
+            color = OnScrim,
+            textAlign = align,
+            modifier =
+                Modifier
+                    .weight(1f, fill = false)
+                    .fillMaxWidth()
+                    .verticalScroll(scroll)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        if (scroll.canScrollForward || scroll.canScrollBackward) {
+            HorizontalDivider(color = OnScrim.copy(alpha = DISABLED_CONTENT_ALPHA))
+        }
+    }
+}
+
+/**
+ * 橫式的側欄. [header] 在上, [description] 其下, [buttons] 在底部. 寬度只依 [header] 與 [buttons] 決定, 描述在其中換行.
+ * 按鍵以上可供描述的高度不足 72 dp 時, 整個側欄一起捲動, 下緣以分隔線表示還有內容.
+ *
+ * @param height 側欄可見的高度, 像素.
+ */
+@Composable
+private fun SideBar(
+    height: Int,
+    header: @Composable () -> Unit,
+    description: @Composable () -> Unit,
+    buttons: @Composable () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    Layout(
+        contents = listOf(header, description, buttons),
+        modifier =
+            Modifier
+                .fillMaxHeight()
+                .drawWithContent {
+                    drawContent()
+                    if (scroll.canScrollForward) {
+                        val y = size.height - 0.5.dp.toPx()
+                        drawLine(OnScrim.copy(alpha = DISABLED_CONTENT_ALPHA), Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+                    }
+                }.verticalScroll(scroll)
+                .padding(horizontal = 8.dp),
+    ) { (headers, descriptions, buttonRows), constraints ->
+        val top = headers.single()
+        val bottom = buttonRows.single()
+        // 寬度隨內容, 字級放大時日期不在中途換行.
+        val width =
+            maxOf(168.dp.roundToPx(), top.maxIntrinsicWidth(Constraints.Infinity), bottom.maxIntrinsicWidth(Constraints.Infinity))
+                .coerceAtMost(constraints.maxWidth)
+        val fixedWidth = Constraints(minWidth = width, maxWidth = width)
+        val placedTop = top.measure(fixedWidth)
+        val placedBottom = bottom.measure(fixedWidth)
+        val margin = 8.dp.roundToPx()
+        val room = height - placedTop.height - placedBottom.height - margin
+        val middle =
+            descriptions.firstOrNull()?.let {
+                val limit = if (room >= 72.dp.roundToPx()) room else it.maxIntrinsicHeight(width)
+                it.measure(fixedWidth.copy(maxHeight = limit))
+            }
+        val total = maxOf(height, placedTop.height + (middle?.height ?: 0) + placedBottom.height + margin)
+        layout(width, total) {
+            placedTop.place(0, 0)
+            middle?.place(0, placedTop.height)
+            placedBottom.place(0, total - margin - placedBottom.height)
         }
     }
 }
@@ -261,7 +359,7 @@ private const val PAGE_SETTLED = 0.01f
 
 private fun longerSide(constraints: Constraints): Int = maxOf(constraints.maxWidth, constraints.maxHeight)
 
-private fun timeText(
+internal fun timeText(
     takenAt: Long,
     separator: String,
 ): String {
@@ -306,17 +404,29 @@ private fun CloseButton(onClick: () -> Unit) {
 }
 
 @Composable
+private fun EditButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    FilledTonalButton(onClick = onClick, modifier = modifier, enabled = enabled, colors = buttonColors()) {
+        JiudgeIcon(
+            JiudgeIcons.EDIT_NOTE,
+            contentDescription = null,
+            modifier = Modifier.size(IconSize.STANDARD.dp),
+            dark = !enabled || Jiudge.isDarkTheme,
+        )
+        Text(Messages.Photos.EDIT_DESCRIPTION, style = Jiudge.textStyles.button, modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+@Composable
 private fun RemoveButton(
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier,
 ) {
-    // 底色為黑色, 停用樣式以白色取代表面上的文字色.
-    val colors =
-        ButtonDefaults.filledTonalButtonColors(
-            disabledContainerColor = OnScrim.copy(alpha = DISABLED_CONTAINER_ALPHA),
-            disabledContentColor = OnScrim.copy(alpha = DISABLED_CONTENT_ALPHA),
-        )
-    FilledTonalButton(onClick = onClick, enabled = enabled, colors = colors) {
+    FilledTonalButton(onClick = onClick, modifier = modifier, enabled = enabled, colors = buttonColors()) {
         JiudgeIcon(
             JiudgeIcons.DELETE,
             contentDescription = null,
@@ -328,21 +438,40 @@ private fun RemoveButton(
     }
 }
 
+/** 底色為黑色, 停用樣式以白色取代表面上的文字色. */
+@Composable
+private fun buttonColors() =
+    ButtonDefaults.filledTonalButtonColors(
+        disabledContainerColor = OnScrim.copy(alpha = DISABLED_CONTAINER_ALPHA),
+        disabledContentColor = OnScrim.copy(alpha = DISABLED_CONTENT_ALPHA),
+    )
+
 @Composable
 private fun Loading(modifier: Modifier) {
     Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator(color = OnScrim) }
 }
 
-/** 讀取一張照片的結果. [image] 為 null 時無法讀取. */
+/** 讀取一張照片的結果. [image] 為 null 時無法讀取, 原因為 [error]. */
 private class Decoded(
     val image: Bitmap?,
+    val error: ErrorCode? = null,
 )
+
+private fun decode(
+    load: PhotoLoader,
+    photo: AlbumPhoto,
+    maxSide: Int,
+): Decoded =
+    try {
+        Decoded(load(photo, maxSide))
+    } catch (e: JiudgeException) {
+        Decoded(null, e.code)
+    }
 
 /** 單指滑動交給外層切換照片; 雙指縮放, 放大時單指拖曳. */
 @Composable
 private fun ZoomablePhoto(
-    recId: String?,
-    photo: ViewedPhoto,
+    photo: AlbumPhoto,
     maxSide: Int,
     load: PhotoLoader,
     zoom: PhotoZoom,
@@ -350,9 +479,8 @@ private fun ZoomablePhoto(
 ) {
     val isPreview = LocalInspectionMode.current
 
-    fun decode() = Decoded(recId?.let { load(it, photo.file, maxSide) })
-    val decoded by produceState(if (isPreview) decode() else null, recId, photo.file, maxSide) {
-        if (!isPreview) value = withContext(Dispatchers.IO) { decode() }
+    val decoded by produceState(if (isPreview) decode(load, photo, maxSide) else null, photo, maxSide) {
+        if (!isPreview) value = withContext(Dispatchers.IO) { decode(load, photo, maxSide) }
     }
     val image = decoded?.image
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds()) {
@@ -362,7 +490,7 @@ private fun ZoomablePhoto(
         val currentArea by rememberUpdatedState(area)
         val currentZoom by rememberUpdatedState(zoom)
         val currentOnZoom by rememberUpdatedState(onZoom)
-        val description = Messages.Accessibility.photoMark(1, timeText(photo.takenAt, " "))
+        val description = Messages.Accessibility.photoMark(1, timeText(photo.key.takenAt, " "))
         Box(
             Modifier
                 .fillMaxSize()
@@ -414,18 +542,18 @@ private fun ZoomablePhoto(
                     )
                 }
                 decoded == null -> CircularProgressIndicator(color = OnScrim)
-                else -> Unreadable()
+                else -> Unreadable(decoded?.error ?: ErrorCode.SOURCE_UNREADABLE)
             }
         }
     }
 }
 
 @Composable
-private fun Unreadable() {
+private fun Unreadable(error: ErrorCode) {
     Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         JiudgeIcon(JiudgeIcons.ERROR, contentDescription = null, size = IconSize.STANDARD, dark = true, tint = OnScrim)
         Text(
-            ErrorCode.SOURCE_UNREADABLE.reason,
+            Messages.Photos.unreadable(error.reason),
             style = Jiudge.textStyles.body,
             color = OnScrim,
             textAlign = TextAlign.Center,

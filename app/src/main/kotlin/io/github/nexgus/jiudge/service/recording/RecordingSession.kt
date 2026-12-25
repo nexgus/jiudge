@@ -4,21 +4,23 @@ import io.github.nexgus.jiudge.core.elevation.RunningTotals
 import io.github.nexgus.jiudge.core.elevation.timedRange
 import io.github.nexgus.jiudge.core.location.LocationFix
 import io.github.nexgus.jiudge.core.paths.PathName
+import io.github.nexgus.jiudge.core.paths.PathPhoto
 import io.github.nexgus.jiudge.core.paths.PathStore
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.TraceCodec.Header
 import io.github.nexgus.jiudge.core.paths.TraceCodec.Parsed
 import io.github.nexgus.jiudge.core.paths.TraceCodec.Record
 import io.github.nexgus.jiudge.core.paths.TrackPoint
 import io.github.nexgus.jiudge.core.paths.TrackSection
+import io.github.nexgus.jiudge.core.paths.descriptionOf
 import io.github.nexgus.jiudge.core.paths.photoPosition
+import io.github.nexgus.jiudge.core.paths.photos
 import io.github.nexgus.jiudge.core.paths.toRecords
 import io.github.nexgus.jiudge.core.paths.toSavedPath
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
 import io.github.nexgus.jiudge.core.storage.PathKind
-import io.github.nexgus.jiudge.core.storage.RecordingId
 import kotlinx.coroutines.flow.update
 import org.mapsforge.core.model.LatLong
 import java.time.Instant
@@ -32,15 +34,11 @@ import java.util.Locale
  * 全部的函數須在同一個執行緒依序呼叫, 且會讀寫檔案. 狀態不符的呼叫沒有作用.
  *
  * @param newTotals 每次錄製開始時建立一個.
- * @param listPhotos 錄製識別碼的照片複本. 沒有檔案存取權時須拋出 [JiudgeException], 使照片不致被誤認為已移除.
- * @param removePhoto 刪除錄製識別碼的一張照片複本.
  * @param onWriteFailed 錄製中或繼續錄製時寫入失敗. 呼叫時狀態已為已暫停.
  */
 class RecordingSession(
     private val store: PathStore,
     private val newTotals: () -> RunningTotals,
-    private val listPhotos: (recId: String) -> List<String>,
-    private val removePhoto: (recId: String, file: String) -> Unit,
     private val onWriteFailed: () -> Unit,
     private val journal: RecordingJournal = RecordingJournal(),
     private val clock: () -> Long = System::currentTimeMillis,
@@ -51,11 +49,11 @@ class RecordingSession(
     // 未錄製時為 null.
     private var track: Track? = null
 
-    /** 錄製識別碼, 供寫入照片複本. 未錄製時為 null. */
-    val recId: String? get() = track?.recId
+    /** 錄製中或已暫停. */
+    val isActive: Boolean get() = track != null
 
     /**
-     * 本次錄製於本行程中錄製中的期間 (PIS §5.4), 含兩端. 進行中的期間以 [Long.MAX_VALUE] 結束.
+     * 本次錄製於本行程中錄製中的期間 (PIS §5.4.2), 含兩端. 進行中的期間以 [Long.MAX_VALUE] 結束.
      * 開始時刻未捨去不足一秒的部分.
      */
     val recordingIntervals: List<LongRange> get() = intervals.toList()
@@ -68,7 +66,6 @@ class RecordingSession(
             Header(
                 name = NAME_TIME.format(Instant.ofEpochMilli(now).atZone(ZoneId.systemDefault())),
                 origin = SavedPath.ORIGIN_JIUDGE,
-                recId = RecordingId.create(now),
                 startedAt = now,
             )
         try {
@@ -96,14 +93,14 @@ class RecordingSession(
                         name = source.name,
                         createdAt = source.createdAt,
                         origin = source.origin,
-                        recId = source.recId ?: RecordingId.create(now),
                         startedAt = now,
                         source = file,
                         sourcePoints = source.sections.sumOf { it.points.size },
+                        sourcePhotos = source.photos.size,
                     )
                 journal.create(header, source.toRecords() + Record.Section)
                 Track(header, source, newTotals()).apply {
-                    source.photos.forEach { add(Photo(it.file, it.takenAt, fromSource = true)) }
+                    source.photos.forEach { add(it.copy(fromSource = true)) }
                 }
             } catch (e: JiudgeException) {
                 store.unlock(file)
@@ -192,35 +189,72 @@ class RecordingSession(
         }
     }
 
-    /** 加入已寫入照片複本的照片. 錄製期間皆可呼叫, 因為照片可能在暫停之後才處理完成. */
-    fun addPhoto(
-        file: String,
-        takenAt: Long,
-    ) {
+    /** 加入 [photos], 已有的紀錄略過. 錄製期間皆可呼叫, 因為照片可能在暫停之後才查得. */
+    fun addPhotos(photos: List<PhotoKey>) {
         val track = track ?: return
-        track.add(Photo(file, takenAt, fromSource = false))
-        RecordingStatus.mutablePhotos.value = track.marks()
+        val added = photos.distinct().filter { track.photo(it) == null }
+        if (added.isEmpty()) return
+        added.forEach { track.add(PathPhoto(it)) }
+        publishPhotos(track)
         try {
-            journal.append(Record.Photo(file, takenAt))
+            journal.append(added.map { Record.Photo(it) })
         } catch (e: JiudgeException) {
-            // 已暫停時, 寫入失敗不改變狀態也不告知 (PES 表 9-2). 紀錄保留於記憶體.
+            // 已暫停時, 寫入失敗不改變狀態也不告知 (PIS 表 7-2). 紀錄保留於記憶體.
             if (state != RecState.RECORDING) return
             stopRecording()
             reportWriteFailed(e.code)
         }
     }
 
-    /** 照片複本 [file] 已刪除. */
-    fun photoRemoved(file: String) {
+    /** 以 [text] 作為 [photo] 的描述, null 為沒有描述. 結果為 [RecordingStatus.photoEdit], 失敗時描述不變. */
+    fun describePhoto(
+        photo: PhotoKey,
+        text: String?,
+    ) {
         val track = track ?: return
-        track.photos.removeAll { it.file == file }
-        RecordingStatus.mutablePhotos.value = track.marks()
+        val description = descriptionOf(text)
+        val error =
+            changePhoto(track.photo(photo), ErrorCode.NOT_FOUND, Record.Photo(photo, description)) {
+                track.describe(photo, description)
+            }
+        RecordingStatus.mutablePhotoEdit.value = PhotoEdit(photo, isRemoval = false, error)
+    }
+
+    /** 移除 [photo] 與它的描述. 已不在清單中時視為成功. 結果為 [RecordingStatus.photoEdit], 失敗時照片不變. */
+    fun removePhoto(photo: PhotoKey) {
+        val track = track ?: return
+        val error = changePhoto(track.photo(photo), null, Record.PhotoRemoved(photo)) { track.remove(photo) }
+        RecordingStatus.mutablePhotoEdit.value = PhotoEdit(photo, isRemoval = true, error)
+    }
+
+    /**
+     * 先附加 [record], 成功後才以 [change] 改變清單 (PIS §2.2). 附加失敗不影響錄製的狀態, 因為沒有遺失任何點.
+     *
+     * @param photo 清單中的照片. 沒有時不附加, 結果為 [missing].
+     * @return 失敗的原因, 成功時為 null.
+     */
+    private fun changePhoto(
+        photo: PathPhoto?,
+        missing: ErrorCode?,
+        record: Record,
+        change: () -> Unit,
+    ): ErrorCode? {
+        if (photo == null) return missing
+        if (photo.fromSource) return ErrorCode.LOCKED
+        try {
+            journal.changePhoto(record)
+        } catch (e: JiudgeException) {
+            return e.code
+        }
+        change()
+        track?.let(::publishPhotos)
+        return null
     }
 
     /**
      * 以 [name] 儲存 (PIS §2.2). 結果為 [RecOutcome.Saved] 或 [RecOutcome.SaveFailed], 後者的狀態不變.
      *
-     * 呼叫者須先等待照片處理完成. 少於 2 點時沒有作用, 這時畫面上的 "儲存" 已停用.
+     * 呼叫者須先完成照片的最後一次查詢. 少於 2 點時沒有作用, 這時畫面上的 "儲存" 已停用.
      */
     fun save(name: String) {
         val track = track ?: return
@@ -235,10 +269,9 @@ class RecordingSession(
         finish(RecOutcome.Saved(file, PathName.trim(name), track.source))
     }
 
-    /** 不儲存. 刪除本次新增的照片複本與錄製暫存檔, 刪除失敗時仍轉為未錄製. 呼叫者須先停止照片的監看. */
+    /** 不儲存. 刪除錄製暫存檔, 刪除失敗時仍轉為未錄製. 相簿中的照片不受影響. 呼叫者須先停止照片的監看. */
     fun discard() {
         val track = track ?: return
-        for (photo in track.photos) if (!photo.fromSource) runCatching { removePhoto(track.recId, photo.file) }
         finish(RecOutcome.Discarded(track.source))
     }
 
@@ -318,7 +351,6 @@ class RecordingSession(
             store.delete(source)
         } catch (e: JiudgeException) {
             store.lock(source)
-            // 不經 PathStore.delete, 它會一併刪除本次新增的照片複本.
             store.withdraw(file)
             throw e
         }
@@ -339,7 +371,6 @@ class RecordingSession(
         RecordingStatus.mutableParts.value = emptyList()
         RecordingStatus.mutableEnds.value = emptyList()
         RecordingStatus.mutablePhotos.value = emptyList()
-        RecordingStatus.mutableRecId.value = null
         RecordingStatus.mutableInfo.value = RecInfo()
         clearWaiting()
         RecordingStatus.mutableOutcome.value = outcome
@@ -358,38 +389,13 @@ class RecordingSession(
 
     private fun trackOf(content: Parsed): Track {
         val header = content.header.copy(source = content.header.source?.let { store.referenceOf(it) })
-        val path = content.toSavedPath(PathKind.TRACK, header.createdAt ?: 0, emptySet())
-        val track = Track(header, path, newTotals())
-        val records = content.records
-        val copies =
-            if (records.any { it is Record.Photo }) {
-                try {
-                    listPhotos(track.recId).toSet()
-                } catch (_: JiudgeException) {
-                    // 無從得知時全部保留. 寫成路線檔案時, PathStore 再次確認照片複本是否存在.
-                    null
-                }
-            } else {
-                null
-            }
-        // 原檔的紀錄止於它最後一點之後的第一個 sec.
-        var points = 0
-        var fromSource = track.sourcePoints > 0
-        for (record in records) {
-            when (record) {
-                is Record.Point -> points++
-                Record.Section -> if (points >= track.sourcePoints) fromSource = false
-                is Record.Photo -> if (copies == null || record.file in copies) track.add(Photo(record.file, record.takenAt, fromSource))
-                else -> Unit
-            }
-        }
-        return track
+        val path = content.toSavedPath(PathKind.TRACK, header.createdAt ?: 0)
+        return Track(header, path, newTotals()).apply { content.photos().forEach(::add) }
     }
 
     /** 內容先於狀態, 使畫面看到錄製期間的狀態時內容已備妥. */
     private fun publishAll(state: RecState) {
         val track = track ?: return
-        RecordingStatus.mutableRecId.value = track.recId
         RecordingStatus.mutableName.value = track.name
         RecordingStatus.mutableSourceFile.value = track.source
         RecordingStatus.mutableSourcePoints.value = track.sourcePoints
@@ -399,8 +405,12 @@ class RecordingSession(
 
     private fun publishPoints(track: Track) {
         RecordingStatus.mutableParts.value = track.parts()
-        RecordingStatus.mutablePhotos.value = track.marks()
+        publishPhotos(track)
         publishInfo(track)
+    }
+
+    private fun publishPhotos(track: Track) {
+        RecordingStatus.mutablePhotos.value = track.recordedPhotos()
     }
 
     private fun publishInfo(track: Track) {
@@ -420,15 +430,6 @@ class RecordingSession(
         RecordingStatus.mutableIsLocating.value = false
     }
 
-    private class Photo(
-        val file: String,
-        val takenAt: Long,
-        val fromSource: Boolean,
-    ) {
-        /** 尚無任何點時為 null. */
-        var at: LatLong? = null
-    }
-
     /** 本次錄製的內容. [base] 為原檔或恢復的內容, 其錄製區段皆已結束. */
     private class Track(
         private val header: Header,
@@ -436,14 +437,13 @@ class RecordingSession(
         val totals: RunningTotals,
     ) {
         val name: String = header.name.orEmpty()
-        val recId: String = header.recId!!
         val startedAt: Long = header.startedAt!!
         val createdAt: Long? = header.createdAt
         val source: String? = header.source
         val sourcePoints: Int = header.sourcePoints ?: 0
 
         /** 依拍攝時刻排列. */
-        val photos = mutableListOf<Photo>()
+        private val photos = mutableListOf<RecordedPhoto>()
 
         /** 目前的錄製區段的點. 已暫停時為空. */
         var current = mutableListOf<TrackPoint>()
@@ -479,7 +479,7 @@ class RecordingSession(
             lastPoint = point
             pointCount++
             totals.add(LatLong(point.lat, point.lon))
-            for (photo in photos) if (photo.takenAt >= changedFrom) locate(photo)
+            photos.replaceAll { if (it.photo.key.takenAt >= changedFrom) located(it.photo) else it }
         }
 
         /** [endedAt] 為 null 時, 該區段止於最後一點. */
@@ -491,9 +491,19 @@ class RecordingSession(
             current = mutableListOf()
         }
 
-        fun add(photo: Photo) {
-            locate(photo)
-            photos.add(photos.indexOfLast { it.takenAt <= photo.takenAt } + 1, photo)
+        fun photo(key: PhotoKey): PathPhoto? = photos.firstOrNull { it.photo.key == key }?.photo
+
+        fun add(photo: PathPhoto) {
+            photos.add(photos.indexOfLast { it.photo.key.takenAt <= photo.key.takenAt } + 1, located(photo))
+        }
+
+        fun describe(
+            key: PhotoKey,
+            description: String?,
+        ) = photos.replaceAll { if (it.photo.key == key) it.copy(photo = it.photo.copy(description = description)) else it }
+
+        fun remove(key: PhotoKey) {
+            photos.removeAll { it.photo.key == key }
         }
 
         /** 只複製進行中的區段, 已結束者不再改變. */
@@ -502,11 +512,7 @@ class RecordingSession(
         /** [parts] 各區段結束的時刻. */
         fun ends(): List<Long?> = finished.map { it.endedAt } + listOfNotNull(current.takeIf { it.isNotEmpty() }).map { null }
 
-        /** 尚無任何點時為空 (PES §9.8). */
-        fun marks(): List<PhotoMark> =
-            photos.mapNotNull { photo ->
-                photo.at?.let { PhotoMark(photo.file, photo.takenAt, it, photo.fromSource) }
-            }
+        fun recordedPhotos(): List<RecordedPhoto> = photos.toList()
 
         /**
          * 儲存的內容. [endedAt] 為進行中的錄製區段的結束時刻.
@@ -522,9 +528,8 @@ class RecordingSession(
             kind = PathKind.TRACK,
             createdAt = createdAt,
             origin = base?.origin ?: SavedPath.ORIGIN_JIUDGE,
-            recId = recId,
             sections = sections(endedAt),
-            photos = marks(),
+            photos = photos.map { it.photo },
             hidden = base?.hidden.orEmpty(),
             unknown = base?.unknown.orEmpty(),
         )
@@ -532,9 +537,7 @@ class RecordingSession(
         private fun sections(endedAt: Long? = null): List<TrackSection> =
             if (current.isEmpty()) finished else finished + TrackSection(current, endedAt)
 
-        private fun locate(photo: Photo) {
-            photo.at = photoPosition(sections(), photo.takenAt)
-        }
+        private fun located(photo: PathPhoto) = RecordedPhoto(photo, photoPosition(sections(), photo.key.takenAt))
 
         /** 與統計的總時間相同. */
         private fun durationMs(section: TrackSection): Long =

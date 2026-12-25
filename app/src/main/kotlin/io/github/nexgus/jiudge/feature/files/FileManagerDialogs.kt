@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import io.github.nexgus.jiudge.ui.DangerConfirmDialog
 import io.github.nexgus.jiudge.ui.FailureDialog
 import io.github.nexgus.jiudge.ui.JiudgeTheme
@@ -15,7 +16,26 @@ import io.github.nexgus.jiudge.ui.NameDialog
 @Composable
 fun FileManagerDialogs(state: FileManagerState) {
     val dialog by state.dialog.collectAsState()
-    FileManagerDialog(dialog, onRename = state::rename, onDelete = state::delete, onDismiss = state::dismissDialog)
+    val shown = dialog
+    if (shown is FileDialog.Video) {
+        val actions =
+            remember(state) {
+                VideoActions(
+                    onLength = state::setVideoLength,
+                    onToggle = state::toggleVideoPhoto,
+                    onSelectAll = state::selectAllVideoPhotos,
+                    onSelectNone = state::selectNoVideoPhotos,
+                    onDescribe = state::describeVideoPhoto,
+                    onStart = state::startVideo,
+                    onCancel = state::dismissDialog,
+                )
+            }
+        VideoDialog(shown, actions, state::thumbnail)
+    } else if (shown is FileDialog.SearchPhotos) {
+        SearchPhotosDialog(shown.isSearching, state::searchPhotos, state::skipPhotoSearch, state::dismissDialog)
+    } else {
+        FileManagerDialog(shown, onRename = state::rename, onDelete = state::delete, onDismiss = state::dismissDialog)
+    }
 }
 
 @Composable
@@ -26,7 +46,7 @@ private fun FileManagerDialog(
     onDismiss: () -> Unit,
 ) {
     when (dialog) {
-        null -> Unit
+        null, is FileDialog.Video, is FileDialog.SearchPhotos -> Unit
         is FileDialog.Rename ->
             key(dialog.file) {
                 NameDialog(
@@ -59,7 +79,6 @@ internal fun FileDialog.Delete.message(): String =
     buildString {
         append(Messages.Files.deleteBody(name))
         if (isOpened) append(Messages.Files.DELETE_ON_MAP)
-        if (hasPhotos) append(Messages.Files.DELETE_PHOTOS)
     }
 
 @LightDarkPreview
@@ -71,7 +90,7 @@ private fun RenameDuplicatePreview() {
 @LightDarkPreview
 @Composable
 private fun DeletePreview() {
-    JiudgeTheme { FileManagerDialog(FileDialog.Delete("a", "燦光寮古道-本山-貂山古道", isOpened = true, hasPhotos = true), {}, {}, {}) }
+    JiudgeTheme { FileManagerDialog(FileDialog.Delete("a", "燦光寮古道-本山-貂山古道", isOpened = true), {}, {}, {}) }
 }
 
 @LightDarkPreview

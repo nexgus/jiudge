@@ -200,8 +200,12 @@ private fun CursorInfo(
     DisposableEffect(Unit) { onDispose { report(true) } }
     Box(
         Modifier.layout { measurable, constraints ->
-            val placeable = measurable.measure(Constraints(maxWidth = layout.infoArea.width.toInt()))
-            val at = layout.infoPosition(Size(placeable.width.toFloat(), placeable.height.toFloat()), cursor, shown.at)
+            val maxWidth = layout.infoArea.width.toInt()
+            // 寬度超過可放置的範圍時不壓縮內容, 視為放不下.
+            val isTooWide = measurable.maxIntrinsicWidth(Constraints.Infinity) > maxWidth
+            val placeable = measurable.measure(Constraints(maxWidth = maxWidth))
+            val size = Size(placeable.width.toFloat(), placeable.height.toFloat())
+            val at = if (isTooWide) null else layout.infoPosition(size, cursor, shown.at)
             shown.at = at
             fits = at != null
             layout(constraints.maxWidth, constraints.maxHeight) {

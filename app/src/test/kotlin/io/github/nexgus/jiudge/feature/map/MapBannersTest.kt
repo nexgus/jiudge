@@ -7,6 +7,7 @@ import io.github.nexgus.jiudge.service.download.JobState
 import io.github.nexgus.jiudge.service.download.Phase
 import io.github.nexgus.jiudge.service.recording.RecAlert
 import io.github.nexgus.jiudge.service.recording.RecState
+import io.github.nexgus.jiudge.service.video.VideoState
 import io.github.nexgus.jiudge.ui.Messages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,6 +79,25 @@ class MapBannersTest {
         )
         assertEquals(listOf(MapBannerKind.NOTIFICATIONS, MapBannerKind.LOCATION_ACCESS), kinds(RecState.PAUSED))
         assertEquals(listOf(MapBannerKind.LOCATION_ACCESS), kinds(RecState.IDLE))
+    }
+
+    @Test
+    fun videoProgressComesAfterTheMapUpdate() {
+        val banners =
+            mapBanners(
+                LocationAccess.PRECISE,
+                PlaceIndexState.Ready,
+                JobState.Idle,
+                true,
+                MapMode.SYMBOL,
+                video = VideoState.Running("tracks/a", 40),
+            )
+        assertEquals(
+            listOf(MapBannerKind.UPDATE_READY, MapBannerKind.VIDEO_PROGRESS, MapBannerKind.IDENTIFY_HINT),
+            banners.map { it.kind },
+        )
+        assertEquals("正在製作影片…40%", banners[1].text)
+        assertEquals(40, banners[1].percent)
     }
 
     /** 前一次的新版尚未套用而再次更新時, 只顯示進度. */

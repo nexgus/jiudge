@@ -35,13 +35,13 @@ class GpxExporterTest {
 
     @Test
     fun `a track writes one segment per section with times and no private data`() {
-        val path = track(listOf(0, 1), listOf(5), recId = REC_ID, photos = listOf(PhotoMark("a.jpg", at(0), ll(24.0, 121.0))))
+        val path = track(listOf(0, 1), listOf(5), photos = listOf(photo("a.jpg", 0, "登山口")))
         val text = export(path.copy(sections = path.sections + TrackSection(listOf(TrackPoint(1.0, -0.5, CREATED + 9_120)))))
         assertEquals(1, Regex("<trk>").findAll(text).count())
         assertEquals(3, Regex("<trkseg>").findAll(text).count())
         assertTrue("""<trkpt lat="24.0001000" lon="121.0000000"><time>2025-12-19T02:40:01Z</time></trkpt>""" in text)
         assertTrue("""<trkpt lat="1.0000000" lon="-0.5000000"><time>2025-12-19T02:40:09.120Z</time></trkpt>""" in text)
-        assertFalse(REC_ID in text || "a.jpg" in text)
+        assertFalse("登山口" in text || "a.jpg" in text)
     }
 
     @Test

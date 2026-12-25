@@ -8,8 +8,8 @@ import org.mapsforge.core.model.LatLong
  *
  * @property kind 由檔案所在的子資料夾決定, 不記於檔案內.
  * @property origin `jiudge` 或 `import`.
- * @property recId 錄製識別碼. 未曾錄製者為 null.
  * @property sections 各不相連的部分.
+ * @property photos 全部的照片紀錄, 不論照片是否仍在相簿中.
  * @property unknown 未知種類的紀錄的原文, 重新寫入時照原樣寫回.
  */
 data class SavedPath(
@@ -17,9 +17,8 @@ data class SavedPath(
     val kind: PathKind,
     val createdAt: Long,
     val origin: String,
-    val recId: String? = null,
     val sections: List<TrackSection> = emptyList(),
-    val photos: List<PhotoMark> = emptyList(),
+    val photos: List<PathPhoto> = emptyList(),
     val hidden: List<HiddenPlace> = emptyList(),
     val unknown: List<String> = emptyList(),
 ) {
@@ -58,14 +57,6 @@ data class TrackPoint(
 ) {
     val at: LatLong get() = LatLong(lat, lon)
 }
-
-/** 路線的一張照片. [at] 由拍攝時刻內插, 不存入檔案. [fromSource] 表示它來自接續錄製的原檔 (PIS §5.4). */
-data class PhotoMark(
-    val file: String,
-    val takenAt: Long,
-    val at: LatLong,
-    val fromSource: Boolean = false,
-)
 
 /** 使用者由剖面圖移除的地點. [kind] 為地點索引的類別代碼. */
 data class HiddenPlace(

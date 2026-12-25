@@ -28,7 +28,8 @@ object JiudgeDirs {
     /** 先前版本放置兩種路線檔案的資料夾, 只供搬移其中的檔案使用. */
     fun paths(): File = pathsIn(root())
 
-    fun photos(): File = photosIn(root())
+    /** 先前版本存放照片複本的資料夾, 只供刪除. */
+    fun legacyPhotos(): File = File(root(), "photos")
 
     fun exports(): File = exportsIn(root())
 
@@ -59,8 +60,6 @@ object JiudgeDirs {
     internal fun tracksIn(root: File): File = File(root, "tracks")
 
     internal fun pathsIn(root: File): File = File(root, "paths")
-
-    internal fun photosIn(root: File): File = File(root, "photos")
 
     internal fun exportsIn(root: File): File = File(root, "exports")
 

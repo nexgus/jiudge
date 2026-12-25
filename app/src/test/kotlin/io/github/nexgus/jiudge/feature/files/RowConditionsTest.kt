@@ -35,4 +35,10 @@ class RowConditionsTest {
 
     @Test
     fun `one export at a time`() = assertFalse(RowConditions(isExporting = true).canExport)
+
+    @Test
+    fun `only one video is made at a time`() {
+        assertTrue(RowConditions().canMakeVideo)
+        assertFalse(RowConditions(isMakingVideo = true).canMakeVideo)
+    }
 }

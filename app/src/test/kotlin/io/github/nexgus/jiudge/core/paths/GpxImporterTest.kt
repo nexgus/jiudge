@@ -162,7 +162,6 @@ class GpxImporterTest {
         assertEquals(listOf(1.0, 1.0, 2.0) + straight.map { it.first }, track.sections.flatMap { s -> s.points.map { it.lat } })
         assertEquals(SavedPath.ORIGIN_IMPORT to 9L, track.origin to track.createdAt)
         assertTrue(track.sections.all { s -> s.endedAt == null && s.points.all { it.mark == null } })
-        assertNull(track.recId)
         assertEquals(track, pathOf(*written(track, "a").toTypedArray()))
     }
 

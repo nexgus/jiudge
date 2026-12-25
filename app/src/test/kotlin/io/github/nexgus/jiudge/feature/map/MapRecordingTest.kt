@@ -3,7 +3,8 @@ package io.github.nexgus.jiudge.feature.map
 import io.github.nexgus.jiudge.app.StatsTarget
 import io.github.nexgus.jiudge.core.overlay.PathStyleKind
 import io.github.nexgus.jiudge.core.overlay.ProvisionalLink
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.paths.PathPhoto
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import io.github.nexgus.jiudge.core.paths.PlanSegment
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.TrackSection
@@ -13,6 +14,7 @@ import io.github.nexgus.jiudge.core.storage.put
 import io.github.nexgus.jiudge.feature.transfer.MapMode
 import io.github.nexgus.jiudge.service.recording.RecInfo
 import io.github.nexgus.jiudge.service.recording.RecState
+import io.github.nexgus.jiudge.service.recording.RecordedPhoto
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import io.github.nexgus.jiudge.service.recording.RecoveryInfo
 import kotlinx.coroutines.runBlocking
@@ -37,23 +39,24 @@ internal class MapRecordingTest : MapScreenFixture() {
 
     private fun openTrack(
         name: String,
-        photos: List<PhotoMark> = emptyList(),
-    ): OpenedPath {
-        photos.forEach { dirs.jiudge.put("photos/$REC_ID/${it.file}", "x") }
-        return open(name, track(name, photos))
-    }
+        photos: List<PhotoKey> = emptyList(),
+    ): OpenedPath = open(name, track(name, photos))
+
+    /** 拍攝於路線起點, 且在相簿中的照片. */
+    private fun taken(number: Int) = photo(number).also { media.put(it) }
+
+    private fun photo(number: Int) = PhotoKey("$number.jpg", number.toLong())
 
     private fun track(
         name: String,
-        photos: List<PhotoMark>,
+        photos: List<PhotoKey>,
     ) = SavedPath(
         name,
         PathKind.TRACK,
         1,
         SavedPath.ORIGIN_JIUDGE,
-        recId = REC_ID,
         sections = listOf(TrackSection(section(24.0 to 121.0, 24.002 to 121.0), 5000)),
-        photos = photos,
+        photos = photos.map { PathPhoto(it) },
     )
 
     private fun open(
@@ -254,7 +257,7 @@ internal class MapRecordingTest : MapScreenFixture() {
         settle()
         openPlan("a")
         assertFalse(state.hasPhotos.value)
-        openTrack("b", listOf(PhotoMark("1.jpg", 1, here), PhotoMark("2.jpg", 2, here)))
+        openTrack("b", listOf(taken(1), taken(2)))
         assertTrue(state.hasPhotos.value)
         assertEquals(1, map.paths.sumOf { it.photos.size })
         state.onPhotosKey()
@@ -270,7 +273,7 @@ internal class MapRecordingTest : MapScreenFixture() {
     fun `tapping a photo mark opens the photos and keeps the keys hidden`() {
         settings.showPhotoMarkers = true
         settle()
-        val path = openTrack("a", listOf(PhotoMark("1.jpg", 1, here), PhotoMark("2.jpg", 2, here)))
+        val path = openTrack("a", listOf(taken(1), taken(2)))
         state.closeCard()
         drag(here)
         map.hits = { emptyList() }
@@ -279,18 +282,21 @@ internal class MapRecordingTest : MapScreenFixture() {
         val spot = state.photoSpots.value.single()
         assertEquals(2, spot.count)
         state.onTap(spot.at.x.toFloat(), spot.at.y.toFloat())
-        assertEquals(listOf(path.file to listOf("1.jpg", "2.jpg")), host.photos)
+        assertEquals(listOf(path.file to listOf(photo(1), photo(2))), host.photos)
         assertTrue(ui.isHidden)
     }
 
     @Test
-    fun `the photos of the current recording need its id`() {
+    fun `the photos of the current recording appear when they are in the album`() {
         settings.showPhotoMarkers = true
         settle()
-        RecordingStatus.mutablePhotos.value = listOf(PhotoMark("1.jpg", 1, here))
+        RecordingStatus.mutablePhotos.value = listOf(RecordedPhoto(PathPhoto(photo(1)), here))
         record(24.0 to 121.0, 24.001 to 121.0)
         assertEquals(0, map.paths.sumOf { it.photos.size })
-        RecordingStatus.mutableRecId.value = REC_ID
+        assertFalse(state.hasPhotos.value)
+        taken(1)
+        state.photos.refresh()
+        assertTrue(state.hasPhotos.value)
         assertEquals(
             1,
             map.paths
@@ -300,10 +306,23 @@ internal class MapRecordingTest : MapScreenFixture() {
         drag(here)
         val spot = state.photoSpots.value.single()
         state.onTap(spot.at.x.toFloat(), spot.at.y.toFloat())
-        assertEquals(listOf(null to listOf("1.jpg")), host.photos)
+        assertEquals(listOf(null to listOf(photo(1))), host.photos)
     }
 
-    private companion object {
-        const val REC_ID = "20261223-080000-abcd"
+    @Test
+    fun `photos that are not in the album have neither a mark nor the key`() {
+        settings.showPhotoMarkers = true
+        settle()
+        val path = openTrack("a", listOf(photo(1), photo(2)))
+        assertFalse(state.hasPhotos.value)
+        taken(2)
+        state.photos.refresh()
+        assertTrue(state.hasPhotos.value)
+        assertEquals(
+            listOf(photo(2)),
+            state.photos.opened.value[path.file]!!
+                .map { it.photo.key },
+        )
+        assertEquals(1, map.paths.sumOf { it.photos.size })
     }
 }

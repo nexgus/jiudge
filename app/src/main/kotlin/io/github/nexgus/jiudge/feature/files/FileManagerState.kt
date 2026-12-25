@@ -1,11 +1,16 @@
 package io.github.nexgus.jiudge.feature.files
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.lazy.LazyListState
 import io.github.nexgus.jiudge.app.Screen
 import io.github.nexgus.jiudge.app.ScreenNavigator
 import io.github.nexgus.jiudge.app.StatsTarget
 import io.github.nexgus.jiudge.core.paths.Listing
+import io.github.nexgus.jiudge.core.paths.PathPhoto
 import io.github.nexgus.jiudge.core.paths.PathStore
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.AlbumPhoto
+import io.github.nexgus.jiudge.core.photos.PhotoReader
 import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.ErrorCode
 import io.github.nexgus.jiudge.core.storage.JiudgeException
@@ -15,7 +20,13 @@ import io.github.nexgus.jiudge.core.storage.PathSummary
 import io.github.nexgus.jiudge.core.storage.PathSummaryCache
 import io.github.nexgus.jiudge.core.storage.Summary
 import io.github.nexgus.jiudge.feature.map.OpenedPaths
+import io.github.nexgus.jiudge.feature.photo.PhotoDescriptionEditor
+import io.github.nexgus.jiudge.feature.photo.SavedDescription
+import io.github.nexgus.jiudge.feature.transfer.PhotoSearchResult
+import io.github.nexgus.jiudge.feature.transfer.VideoPhoto
+import io.github.nexgus.jiudge.feature.transfer.VideoPhotos
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
+import io.github.nexgus.jiudge.service.video.VideoTimeline
 import io.github.nexgus.jiudge.ui.Messages
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -30,6 +41,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** 影片長度的預設值與級距, 單位為秒. */
+internal const val DEFAULT_VIDEO_LENGTH_S = 45
+internal const val VIDEO_LENGTH_STEP_S = 5
+
 /** 檔案管理畫面的對話框, 由 [FileManagerDialogs] 顯示. [Rename] 與 [Delete] 的 `isBusy` 為進行中. */
 sealed interface FileDialog {
     /** [isError] 為 true 時, [name] 為與其他路線重複的名稱. */
@@ -40,19 +55,46 @@ sealed interface FileDialog {
         val isBusy: Boolean = false,
     ) : FileDialog
 
-    /** [isOpened] 為已開啟的路線, [hasPhotos] 為有照片複本隨之刪除. */
+    /** [isOpened] 為已開啟的路線. */
     data class Delete(
         val file: String,
         val name: String,
         val isOpened: Boolean,
-        val hasPhotos: Boolean,
         val isBusy: Boolean = false,
     ) : FileDialog
 
+    /** [next] 為關閉後接著顯示的對話框. */
     data class Failed(
         val title: String,
         val message: String,
+        val next: Video? = null,
     ) : FileDialog
+
+    /** "搜尋照片" 對話框, 詢問是否在製作影片前搜尋照片. [isSearching] 為搜尋中, 這時不能關閉. */
+    data class SearchPhotos(
+        val file: String,
+        val isSearching: Boolean = false,
+    ) : FileDialog
+
+    /**
+     * "製作影片" 對話框.
+     *
+     * @property photos 可以放入影片的照片, 依拍攝時刻排列.
+     * @property canDescribe 可以編輯照片的描述. 接續錄製中的原檔為 false.
+     * @property found 搜尋後加入的照片張數, 沒有找到時為 0. 沒有搜尋時為 null.
+     * @property selected 已選取的照片.
+     */
+    data class Video(
+        val file: String,
+        val photos: List<VideoPhoto>,
+        val canDescribe: Boolean = true,
+        val found: Int? = null,
+        val lengthSec: Int = DEFAULT_VIDEO_LENGTH_S,
+        val selected: Set<PhotoKey> = photos.mapTo(mutableSetOf()) { it.album.key },
+    ) : FileDialog {
+        /** 加上照片後的影片全長. */
+        val totalSec: Int get() = VideoTimeline.totalSeconds(lengthSec, photos.filter { it.album.key in selected }.map { it.description })
+    }
 }
 
 /**
@@ -68,14 +110,20 @@ class FileManagerState(
     private val store: PathStore,
     private val opened: OpenedPaths,
     private val showMessage: (String) -> Unit,
+    private val onRenamed: suspend (old: String, new: String) -> Unit,
+    private val descriptions: PhotoDescriptionEditor,
+    private val reader: PhotoReader,
+    private val videoPhotos: suspend (file: String) -> VideoPhotos?,
+    private val searchPhotos: suspend (file: String) -> PhotoSearchResult,
+    private val makeVideo: (file: String, lengthSec: Int, photos: List<PhotoKey>) -> Unit,
     private val io: CoroutineDispatcher = Dispatchers.IO,
-    private val onRenamed: suspend (old: String, new: String) -> Unit = { _, _ -> },
 ) {
     private var listing: Listing? = null
     private var failure: String? = null
     private var entries: Map<String, Summary>? = null
     private val scanning = Mutex()
     private var isOpening = false
+    private var isAskingVideo = false
 
     private val _list = MutableStateFlow(fileListOf(null, null, settings.managerKind, settings.managerSort, ""))
     private val _dialog = MutableStateFlow<FileDialog?>(null)
@@ -87,6 +135,7 @@ class FileManagerState(
     internal val scroll = LazyListState()
 
     init {
+        scope.launch { descriptions.saved.collect(::described) }
         scope.launch {
             var isOpen = false
             navigator.stack
@@ -111,6 +160,22 @@ class FileManagerState(
     /** 其他畫面改變了路線檔案. 畫面未開啟時不掃描, 因為開啟時會重新掃描. */
     fun filesChanged() {
         if (Screen.Files in navigator.stack.value) scope.launch { rescan() }
+    }
+
+    /** 照片的寫入使路線檔案的指稱由 [old] 改為 [new] (PIS §4.2.7). */
+    fun renamed(
+        old: String,
+        new: String,
+    ) {
+        fun FileDialog.Video.follow() = if (file == old) copy(file = new) else this
+        _dialog.value =
+            when (val shown = _dialog.value) {
+                is FileDialog.Video -> shown.follow()
+                is FileDialog.SearchPhotos -> if (shown.file == old) shown.copy(file = new) else shown
+                is FileDialog.Failed -> shown.copy(next = shown.next?.follow())
+                is FileDialog.Rename, is FileDialog.Delete, null -> shown
+            }
+        filesChanged()
     }
 
     fun search(query: String) = show(query = query)
@@ -174,16 +239,8 @@ class FileManagerState(
     }
 
     fun askDelete(path: PathSummary) {
-        scope.launch {
-            try {
-                val hasPhotos = withContext(io) { store.exclusivePhotos(path.file).isNotEmpty() }
-                if (navigator.current != Screen.Files || _dialog.value != null) return@launch
-                val isOpened = opened.paths.value.any { it.file == path.file }
-                _dialog.value = FileDialog.Delete(path.file, path.name, isOpened, hasPhotos)
-            } catch (e: JiudgeException) {
-                fail(Messages.Files.DELETE_FAILED_TITLE, e)
-            }
-        }
+        val isOpened = opened.paths.value.any { it.file == path.file }
+        _dialog.value = FileDialog.Delete(path.file, path.name, isOpened)
     }
 
     fun delete() {
@@ -203,9 +260,120 @@ class FileManagerState(
         }
     }
 
-    /** 關閉對話框. 改名或刪除進行中時沒有作用. */
+    /**
+     * 讀取錄製軌跡 [file] 的照片後顯示 "製作影片" 對話框, 沒有照片而可以搜尋時先詢問 (PIS §5.4.6).
+     * 期間離開畫面或開啟其他對話框時不顯示.
+     *
+     * 地圖畫面的路線卡同樣由此顯示對話框 (PES §10.4).
+     */
+    fun askVideo(file: String) {
+        if (isAskingVideo) return
+        isAskingVideo = true
+        val screen = navigator.current
+        scope.launch {
+            try {
+                val found = videoPhotos(file) ?: return@launch
+                if (navigator.current != screen || _dialog.value != null) return@launch
+                val video = FileDialog.Video(file, found.photos, found.canDescribe)
+                _dialog.value =
+                    when {
+                        found.albumError != null ->
+                            FileDialog.Failed(Messages.MakeVideo.SEARCH_FAILED_TITLE, found.albumError.reason, next = video)
+                        found.canSearch -> FileDialog.SearchPhotos(file)
+                        else -> video
+                    }
+            } catch (e: JiudgeException) {
+                fail(Messages.MakeVideo.FAILED_TITLE, e)
+            } finally {
+                isAskingVideo = false
+            }
+        }
+    }
+
+    /** "搜尋照片" 對話框的 "搜尋". 對話框維持開啟, 直到得知可以放入影片的照片. */
+    fun searchPhotos() {
+        val shown = _dialog.value as? FileDialog.SearchPhotos ?: return
+        if (shown.isSearching) return
+        _dialog.value = shown.copy(isSearching = true)
+        scope.launch {
+            when (val result = searchPhotos(shown.file)) {
+                is PhotoSearchResult.Added -> showFound(result)
+                is PhotoSearchResult.SearchFailed ->
+                    _dialog.value =
+                        FileDialog.Failed(Messages.MakeVideo.SEARCH_FAILED_TITLE, result.error.reason, next = withoutPhotos(shown.file))
+                is PhotoSearchResult.SaveFailed -> {
+                    val message = Messages.Common.saveFailedBody(result.error.reason)
+                    _dialog.value = FileDialog.Failed(Messages.Common.SAVE_FAILED_TITLE, message, next = withoutPhotos(shown.file))
+                    filesChanged()
+                }
+            }
+        }
+    }
+
+    /** 搜尋已成功, 因此不再詢問, 這次相簿無法查詢時也不告知. */
+    private suspend fun showFound(result: PhotoSearchResult.Added) {
+        if (result.count > 0) filesChanged()
+        try {
+            val found = videoPhotos(result.file)
+            _dialog.value = found?.let { FileDialog.Video(result.file, it.photos, it.canDescribe, found = result.count) }
+        } catch (e: JiudgeException) {
+            fail(Messages.MakeVideo.FAILED_TITLE, e)
+        }
+    }
+
+    /** "搜尋照片" 對話框的 "不搜尋". */
+    fun skipPhotoSearch() {
+        val shown = _dialog.value as? FileDialog.SearchPhotos ?: return
+        if (!shown.isSearching) _dialog.value = withoutPhotos(shown.file)
+    }
+
+    private fun withoutPhotos(file: String) = FileDialog.Video(file, emptyList())
+
+    fun setVideoLength(seconds: Int) = changeVideo { it.copy(lengthSec = seconds) }
+
+    fun toggleVideoPhoto(photo: PhotoKey) =
+        changeVideo { it.copy(selected = if (photo in it.selected) it.selected - photo else it.selected + photo) }
+
+    fun selectAllVideoPhotos() = changeVideo { shown -> shown.copy(selected = shown.photos.mapTo(mutableSetOf()) { it.album.key }) }
+
+    fun selectNoVideoPhotos() = changeVideo { it.copy(selected = emptySet()) }
+
+    /** 開啟 [photo] 的 "照片描述" 對話框. 不能編輯時沒有作用. */
+    fun describeVideoPhoto(photo: PhotoKey) {
+        val shown = _dialog.value as? FileDialog.Video ?: return
+        if (!shown.canDescribe) return
+        val described = shown.photos.find { it.album.key == photo } ?: return
+        descriptions.open(shown.file, PathPhoto(photo, described.description))
+    }
+
+    private fun described(saved: SavedDescription) =
+        changeVideo { shown ->
+            if (shown.file != saved.file) return@changeVideo shown
+            shown.copy(photos = shown.photos.map { if (it.album.key == saved.photo) it.copy(description = saved.text) else it })
+        }
+
+    /** 照片的縮圖, 見 [PhotoReader.thumbnail]. 不可在主執行緒呼叫. */
+    internal fun thumbnail(
+        photo: AlbumPhoto,
+        px: Int,
+    ): Bitmap = reader.thumbnail(photo, px)
+
+    /** 關閉 "製作影片" 對話框並開始製作. */
+    fun startVideo() {
+        val shown = _dialog.value as? FileDialog.Video ?: return
+        _dialog.value = null
+        makeVideo(shown.file, shown.lengthSec, shown.photos.map { it.album.key }.filter { it in shown.selected })
+    }
+
+    private fun changeVideo(change: (FileDialog.Video) -> FileDialog.Video) {
+        val shown = _dialog.value as? FileDialog.Video ?: return
+        _dialog.value = change(shown)
+    }
+
+    /** 關閉對話框, 接著顯示的對話框見 [FileDialog.Failed.next]. 改名, 刪除或搜尋照片進行中時沒有作用. */
     fun dismissDialog() {
-        if (!_dialog.value.isBusy()) _dialog.value = null
+        val shown = _dialog.value
+        if (!shown.isBusy()) _dialog.value = (shown as? FileDialog.Failed)?.next
     }
 
     private fun reset() {
@@ -219,16 +387,17 @@ class FileManagerState(
         when (this) {
             is FileDialog.Rename -> isBusy
             is FileDialog.Delete -> isBusy
-            is FileDialog.Failed, null -> false
+            is FileDialog.SearchPhotos -> isSearching
+            is FileDialog.Failed, is FileDialog.Video, null -> false
         }
 
     /** 失敗的原因可能是檔案已被其他 App 移走, 因此重新掃描. */
-    private suspend fun fail(
+    private fun fail(
         title: String,
         e: JiudgeException,
     ) {
         _dialog.value = FileDialog.Failed(title, e.code.reason)
-        rescan()
+        filesChanged()
     }
 
     /** 未改變的檔案採用前次的摘要, 因此改名或刪除之後只讀取受影響的檔案. */

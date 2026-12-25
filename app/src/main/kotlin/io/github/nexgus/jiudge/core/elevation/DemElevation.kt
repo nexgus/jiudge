@@ -28,6 +28,74 @@ class DemElevation {
             row: Int,
             column: Int,
         ): Float? = data.getShort((row * side + column) * Short.SIZE_BYTES).takeIf { it != VOID }?.toFloat()
+
+        /** 把由北往南第 [row] 列讀入 [into], 沒有資料的格點為 [VOID]. */
+        fun read(
+            row: Int,
+            into: ShortArray,
+        ) {
+            val shorts = data.asShortBuffer()
+            shorts.position(row * side)
+            shorts.get(into, 0, side)
+        }
+    }
+
+    /** 批次查詢時, [grid] 中上下相鄰的兩列. */
+    private class RowPair(
+        private val grid: Grid,
+    ) {
+        private var loaded = NOT_LOADED
+        private var upper = ShortArray(grid.side)
+        private var lower = ShortArray(grid.side)
+
+        fun load(row: Int) {
+            if (row == loaded) return
+            if (loaded != NOT_LOADED && row == loaded + 1) {
+                upper = lower.also { lower = upper }
+            } else {
+                grid.read(row, upper)
+            }
+            grid.read(row + 1, lower)
+            loaded = row
+        }
+
+        /** 第 [column] 行與下一行之間比例 [dx], 兩列之間比例 [dy] 處的海拔. 四個格點皆沒有資料時為 0. */
+        fun interpolate(
+            column: Int,
+            dx: Double,
+            dy: Double,
+        ): Float {
+            var a = upper[column]
+            var b = upper[column + 1]
+            var c = lower[column]
+            var d = lower[column + 1]
+            if (a == VOID || b == VOID || c == VOID || d == VOID) {
+                val substitute = nearestValid(a, b, c, d, dx, dy) ?: return 0f
+                if (a == VOID) a = substitute
+                if (b == VOID) b = substitute
+                if (c == VOID) c = substitute
+                if (d == VOID) d = substitute
+            }
+            return ((a * (1 - dx) + b * dx) * (1 - dy) + (c * (1 - dx) + d * dx) * dy).toFloat()
+        }
+
+        private fun nearestValid(
+            a: Short,
+            b: Short,
+            c: Short,
+            d: Short,
+            dx: Double,
+            dy: Double,
+        ): Short? {
+            val east = 1 - dx
+            val south = 1 - dy
+            return listOf(
+                a to dx * dx + dy * dy,
+                b to east * east + dy * dy,
+                c to dx * dx + south * south,
+                d to east * east + south * south,
+            ).filter { it.first != VOID }.minByOrNull { it.second }?.first
+        }
     }
 
     private data object Missing : Cell
@@ -56,6 +124,50 @@ class DemElevation {
             Missing -> Elevation.OutOfCoverage
             Broken -> Elevation.Unreadable
         }
+    }
+
+    /**
+     * 查詢規則網格上的海拔, 寫入 [out], 結果與逐點呼叫 [elevationAt] 相同, 涵蓋範圍外為 0.
+     *
+     * [latitudes] 為各列的緯度, [longitudes] 為各行的經度. 網格上任何一點的高程資料無法讀取時為 false.
+     */
+    internal fun readGrid(
+        latitudes: DoubleArray,
+        longitudes: DoubleArray,
+        out: FloatArray,
+    ): Boolean {
+        reopenIfChanged()
+        val rows = HashMap<Grid, RowPair>()
+        val wests = IntArray(longitudes.size) { floor(longitudes[it]).toInt() }
+        for (i in latitudes.indices) {
+            val south = floor(latitudes[i]).toInt()
+            var from = 0
+            while (from < longitudes.size) {
+                val west = wests[from]
+                var to = from + 1
+                while (to < longitudes.size && wests[to] == west) to++
+                val name = cellName(south, west)
+                val start = i * longitudes.size
+                when (val cell = cells.getOrPut(name) { open(name) }) {
+                    is Grid -> {
+                        val last = cell.side - 1
+                        val y = (1 - (latitudes[i] - south)) * last
+                        val row = floor(y).toInt().coerceAtMost(last - 1)
+                        val pair = rows.getOrPut(cell) { RowPair(cell) }
+                        pair.load(row)
+                        for (k in from until to) {
+                            val x = (longitudes[k] - west) * last
+                            val column = floor(x).toInt().coerceAtMost(last - 1)
+                            out[start + k] = pair.interpolate(column, x - column, y - row)
+                        }
+                    }
+                    Missing -> out.fill(0f, start + from, start + to)
+                    Broken -> return false
+                }
+                from = to
+            }
+        }
+        return true
     }
 
     private fun reopenIfChanged() {
@@ -122,6 +234,7 @@ class DemElevation {
         const val MAX_OPEN = 8
         const val LOAD_FACTOR = 0.75f
         const val VOID: Short = -32768
+        const val NOT_LOADED = -1
         val SIDES = listOf(3601, 1201)
 
         /** 以西南角命名的檔名, 例如 N24E121.HGT. */

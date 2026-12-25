@@ -31,16 +31,6 @@ private val LIGHT =
         cursor = 0xFF181D18.toInt(),
         halo = 0xFFF6FBF2.toInt(),
         junction = 0xFF717970.toInt(),
-        dark = false,
-    )
-private val DARK =
-    ChartColors(
-        grid = 0xFF414941.toInt(),
-        label = 0xFFC1C9BE.toInt(),
-        cursor = 0xFFDFE4DC.toInt(),
-        halo = 0xFF101510.toInt(),
-        junction = 0xFF8B9389.toInt(),
-        dark = true,
     )
 
 private const val POINTS = 160
@@ -121,7 +111,7 @@ private fun DistanceLightPreview() = ChartPreview(LIGHT, Axis.DISTANCE)
 
 @ChartPreviews
 @Composable
-private fun DistanceDarkPreview() = ChartPreview(DARK, Axis.DISTANCE, cursor = 70)
+private fun CursorPreview() = ChartPreview(LIGHT, Axis.DISTANCE, cursor = 70)
 
 @ChartPreviews
 @Composable
@@ -129,7 +119,7 @@ private fun TimeLightPreview() = ChartPreview(LIGHT, Axis.TIME, cursor = 70)
 
 @ChartPreviews
 @Composable
-private fun TimeDarkPreview() = ChartPreview(DARK, Axis.TIME)
+private fun PlainTimePreview() = ChartPreview(LIGHT, Axis.TIME)
 
 @Preview(name = "沒有地點", widthDp = 412, heightDp = 300)
 @Composable

@@ -115,7 +115,7 @@ internal class ChartPens(
                 run.points.forEachIndexed { i, point ->
                     if (i == 0) path.moveTo(point.x, point.y) else path.lineTo(point.x, point.y)
                 }
-                path to if (colors.dark) SlopeScale.darkColor(run.slope) else SlopeScale.lightColor(run.slope)
+                path to SlopeScale.color(run.slope)
             }
         withClip(plot.left, 0f, plot.right, plot.bottom + dp(ChartDp.AXIS_GAP)) {
             for (cap in arrayOf(Paint.Cap.ROUND, Paint.Cap.BUTT)) {

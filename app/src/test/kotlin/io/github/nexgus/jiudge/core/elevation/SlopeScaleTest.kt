@@ -20,4 +20,10 @@ class SlopeScaleTest {
             )
         assertEquals(expected, expected.map { (slope, _) -> slope to SlopeScale.classOf(slope) })
     }
+
+    @Test
+    fun `colors match UX table 3-4`() {
+        val expected = listOf(0xFF8D2A0E, 0xFFE65100, 0xFF8A8F94, 0xFF2F6FDB, 0xFF1A237E).map { it.toInt() }
+        assertEquals(expected, SlopeClass.entries.map(SlopeScale::color))
+    }
 }

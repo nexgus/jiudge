@@ -70,6 +70,12 @@ internal interface MapActions {
 
     fun nextPass()
 
+    /** 把路線卡所說明的路線存成圖片. */
+    fun saveRouteImage()
+
+    /** 把路線卡所說明的錄製軌跡製作成影片. */
+    fun makeRouteVideo()
+
     fun editRoute()
 
     /** 接續路線卡所說明的錄製軌跡. */
@@ -86,6 +92,8 @@ internal interface MapActions {
 
     /** 點選整條 banner. */
     fun onBanner(kind: MapBannerKind)
+
+    fun cancelVideo()
 
     fun cancelUpdate()
 }

@@ -5,7 +5,6 @@ import io.github.nexgus.jiudge.core.paths.HiddenPlace
 import io.github.nexgus.jiudge.core.paths.PathStore
 import io.github.nexgus.jiudge.core.paths.PlanDraft
 import io.github.nexgus.jiudge.core.paths.PlanSegment
-import io.github.nexgus.jiudge.core.paths.REC_ID
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.paths.WaypointMark
 import io.github.nexgus.jiudge.core.paths.everything
@@ -483,7 +482,6 @@ class PlanEditorTest {
 
     /** 儲存並編輯一條具備每一種資料的規劃路線, 例如由錄製軌跡的目錄移入者. */
     private fun editEverything(): String {
-        dirs.jiudge.put("photos/$REC_ID/a.jpg")
         val file = store.saveNew(everything(PathKind.PLAN), "全部")
         runBlocking { opened.open(file) }
         editor.startEdit(file)

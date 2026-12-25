@@ -31,8 +31,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
@@ -67,6 +65,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.nexgus.jiudge.app.StatsTarget
 import io.github.nexgus.jiudge.core.paths.Listing
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.storage.JiudgeDirs
@@ -78,13 +77,17 @@ import io.github.nexgus.jiudge.feature.transfer.ImportCoordinator
 import io.github.nexgus.jiudge.feature.transfer.ImportDialog
 import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
+import io.github.nexgus.jiudge.service.video.VideoState
+import io.github.nexgus.jiudge.service.video.VideoStatus
 import io.github.nexgus.jiudge.ui.IconSize
 import io.github.nexgus.jiudge.ui.Jiudge
 import io.github.nexgus.jiudge.ui.JiudgeIcon
 import io.github.nexgus.jiudge.ui.JiudgeIcons
 import io.github.nexgus.jiudge.ui.JiudgeTheme
 import io.github.nexgus.jiudge.ui.LightDarkPreview
+import io.github.nexgus.jiudge.ui.MenuItem
 import io.github.nexgus.jiudge.ui.Messages
+import io.github.nexgus.jiudge.ui.MoreMenu
 import io.github.nexgus.jiudge.ui.distanceText
 
 /** 高度低於此值時縮小標題列, 並使資料夾的位置隨清單捲動 (橫式手機). */
@@ -93,7 +96,6 @@ private val COMPACT_HEIGHT = 520.dp
 /** 寬度達到此值時, 搜尋欄與排序並排. */
 private val WIDE_WIDTH = 600.dp
 private val MAX_CONTENT_WIDTH = 720.dp
-private const val DISABLED_ALPHA = 0.38f
 
 /** 字級放大到此倍數時, 排序的兩個選項需要全部的寬度. */
 private const val LARGE_FONT_SCALE = 1.5f
@@ -106,6 +108,8 @@ private class RowActions(
     val onRename: (PathSummary) -> Unit = {},
     val onExport: (PathSummary) -> Unit = {},
     val onShare: (PathSummary) -> Unit = {},
+    val onSaveImage: (PathSummary) -> Unit = {},
+    val onMakeVideo: (PathSummary) -> Unit = {},
     val onDelete: (PathSummary) -> Unit = {},
 )
 
@@ -136,6 +140,7 @@ fun FileManagerScreen(
     val isExporting by exporter.busy.collectAsState()
     val recordingState by RecordingStatus.state.collectAsState()
     val recordingSource by RecordingStatus.sourceFile.collectAsState()
+    val videoState by VideoStatus.state.collectAsState()
     val listActions = remember(state) { ListActions(state::search, state::selectKind, state::selectSort) }
     val rowActions =
         remember(state, exporter, onContinue) {
@@ -146,6 +151,8 @@ fun FileManagerScreen(
                 onRename = state::askRename,
                 onExport = { exporter.exportGpx(it.file) },
                 onShare = { exporter.shareGpx(it.file) },
+                onSaveImage = { exporter.saveImage(StatsTarget.Saved(it.file)) },
+                onMakeVideo = { state.askVideo(it.file) },
                 onDelete = state::askDelete,
             )
         }
@@ -154,7 +161,7 @@ fun FileManagerScreen(
         location = JiudgeDirs.displayPath(null),
         scroll = state.scroll,
         canImport = importDialog != ImportDialog.Reading,
-        rows = RowConditions(isExporting, recordingState, recordingSource),
+        rows = RowConditions(isExporting, recordingState, recordingSource, videoState is VideoState.Running),
         listActions = listActions,
         rowActions = rowActions,
         onImport = onImport,
@@ -419,7 +426,7 @@ private fun PathRow(
             )
             PathDetails(path, sort, conditions.isRecording(path))
         }
-        MoreButton(path, conditions, actions)
+        MoreMenu { onChoose -> MoreMenuItems(path, conditions, actions) { action -> onChoose { action(path) } } }
     }
 }
 
@@ -474,31 +481,6 @@ private fun RecordingTag(modifier: Modifier) {
     }
 }
 
-@Composable
-private fun MoreButton(
-    path: PathSummary,
-    conditions: RowConditions,
-    actions: RowActions,
-) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { isOpen = true }) {
-            JiudgeIcon(
-                JiudgeIcons.MORE_VERT,
-                contentDescription = Messages.Accessibility.MORE,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
-            val onChoose = { action: (PathSummary) -> Unit ->
-                isOpen = false
-                action(path)
-            }
-            MoreMenuItems(path, conditions, actions, onChoose)
-        }
-    }
-}
-
 /** "更多" 選單的各項 (PES 表 11-7). */
 @Composable
 private fun MoreMenuItems(
@@ -520,30 +502,13 @@ private fun MoreMenuItems(
     MenuItem(Messages.Files.RENAME, JiudgeIcons.RENAME, enabled = conditions.canChange(path)) { onChoose(actions.onRename) }
     MenuItem(Messages.Files.EXPORT_GPX, JiudgeIcons.DOWNLOAD, enabled = conditions.canExport) { onChoose(actions.onExport) }
     MenuItem(Messages.Files.SHARE_GPX, JiudgeIcons.SHARE, enabled = conditions.canExport) { onChoose(actions.onShare) }
-    MenuItem(Messages.Files.SAVE_IMAGE, JiudgeIcons.IMAGE, enabled = false) {}
-    if (path.kind == PathKind.TRACK) MenuItem(Messages.Files.MAKE_VIDEO, JiudgeIcons.MOVIE, enabled = false) {}
+    MenuItem(Messages.Files.SAVE_IMAGE, JiudgeIcons.IMAGE, enabled = conditions.canExport) { onChoose(actions.onSaveImage) }
+    if (path.kind == PathKind.TRACK) {
+        MenuItem(Messages.Files.MAKE_VIDEO, JiudgeIcons.MOVIE, enabled = conditions.canMakeVideo) { onChoose(actions.onMakeVideo) }
+    }
     MenuItem(Messages.Files.DELETE, JiudgeIcons.DELETE, enabled = conditions.canChange(path), textColor = danger, iconColor = danger) {
         onChoose(actions.onDelete)
     }
-}
-
-@Composable
-private fun MenuItem(
-    text: String,
-    icon: JiudgeIcons,
-    enabled: Boolean = true,
-    isFilled: Boolean = false,
-    textColor: Color = MaterialTheme.colorScheme.onSurface,
-    iconColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    onClick: () -> Unit,
-) {
-    val alpha = if (enabled) 1f else DISABLED_ALPHA
-    DropdownMenuItem(
-        text = { Text(text, style = Jiudge.textStyles.body, color = textColor.copy(alpha = alpha)) },
-        onClick = onClick,
-        leadingIcon = { JiudgeIcon(icon, contentDescription = null, filled = isFilled, tint = iconColor.copy(alpha = alpha)) },
-        enabled = enabled,
-    )
 }
 
 /** 清單沒有任何項目時的說明. [text] 為 null 時為掃描中. */

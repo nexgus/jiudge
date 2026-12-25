@@ -8,17 +8,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
-import java.time.ZoneId
-import kotlin.random.Random
 
 class LegacyRecordingTest {
     @get:Rule
     val dirs = StorageRule()
 
     private val start = 1_766_112_000_000L
-    private val zone = ZoneId.of("Asia/Taipei")
 
-    private fun convert() = LegacyRecording.convert(dirs.jiudge, AppPaths.journal, zone, Random(1))
+    private fun convert() = LegacyRecording.convert(dirs.jiudge, AppPaths.journal)
 
     private fun install(
         createdAt: Long,
@@ -45,12 +42,11 @@ class LegacyRecordingTest {
         assertTrue(convert())
 
         val header = journalHeader()
-        assertEquals(setOf("v", "name", "origin", "recId", "startedAt"), header.keys().asSequence().toSet())
+        assertEquals(setOf("v", "name", "origin", "startedAt"), header.keys().asSequence().toSet())
         assertEquals(3, header.getInt("v"))
         assertEquals("2025-12-19 上午", header.getString("name"))
         assertEquals("jiudge", header.getString("origin"))
         assertEquals(start, header.getLong("startedAt"))
-        assertTrue(header.getString("recId").matches(Regex("20251219-104000-[0-9a-f]{4}")))
         assertEquals("sec", JSONObject(journal()[1]).getString("k"))
         assertEquals(points, journal().drop(2))
         assertTrue(AppPaths.journal.readText().endsWith("\n"))

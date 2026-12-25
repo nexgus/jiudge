@@ -8,6 +8,7 @@ import io.github.nexgus.jiudge.service.download.mapDataItemName
 import io.github.nexgus.jiudge.service.download.shownPercent
 import io.github.nexgus.jiudge.service.recording.RecAlert
 import io.github.nexgus.jiudge.service.recording.RecState
+import io.github.nexgus.jiudge.service.video.VideoState
 import io.github.nexgus.jiudge.ui.BannerLevel
 import io.github.nexgus.jiudge.ui.Messages
 
@@ -19,6 +20,7 @@ internal enum class MapBannerKind {
     PLACE_INDEX,
     UPDATE_PROGRESS,
     UPDATE_READY,
+    VIDEO_PROGRESS,
     IDENTIFY_HINT,
 }
 
@@ -44,6 +46,7 @@ internal fun mapBanners(
     recording: RecState = RecState.IDLE,
     alerts: Set<RecAlert> = emptySet(),
     hasNotifications: Boolean = true,
+    video: VideoState = VideoState.Idle,
 ): List<MapBanner> =
     buildList {
         if (recording == RecState.RECORDING) {
@@ -79,6 +82,10 @@ internal fun mapBanners(
             add(MapBanner(MapBannerKind.UPDATE_PROGRESS, BannerLevel.INFO, text, percent))
         } else if (isUpdateReady) {
             add(MapBanner(MapBannerKind.UPDATE_READY, BannerLevel.INFO, Messages.MapUpdate.DOWNLOADED_BANNER))
+        }
+        if (video is VideoState.Running) {
+            val text = Messages.MakeVideo.progress(video.percent)
+            add(MapBanner(MapBannerKind.VIDEO_PROGRESS, BannerLevel.INFO, text, video.percent))
         }
         if (mode == MapMode.SYMBOL) add(MapBanner(MapBannerKind.IDENTIFY_HINT, BannerLevel.INFO, Messages.Identify.HINT))
     }.sortedBy { it.level }

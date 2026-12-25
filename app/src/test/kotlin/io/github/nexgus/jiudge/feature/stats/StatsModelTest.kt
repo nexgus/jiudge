@@ -102,6 +102,9 @@ class StatsModelTest {
         assertEquals(setOf("--"), (values - "距離").values.toSet())
         assertEquals(listOf("3.42 km", "--", "--"), summaryItems(unreadable).map { it.value })
         assertFalse(StatsUi(stats = unreadable).hasElevation)
+        assertFalse(unreadable.isElevationReadable)
+        val fromElevation = statGroups(unreadable, zone).flatMap { it.items }.filter { it.isFromElevation }
+        assertEquals(values.keys - "距離", fromElevation.map { it.label }.toSet())
         assertEquals(listOf("--", "--", "--"), summaryItems(null).map { it.value })
     }
 

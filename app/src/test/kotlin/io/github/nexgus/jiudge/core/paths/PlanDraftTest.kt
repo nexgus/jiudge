@@ -44,9 +44,9 @@ class PlanDraftTest {
     }
 
     @Test
-    fun `times, sources, ends, photos and the recording id of an edited track survive`() {
+    fun `times, sources, ends, photos and descriptions of an edited track survive`() {
         val base =
-            track(listOf(0, 10), listOf(20), recId = REC_ID, photos = listOf(PhotoMark("a.jpg", at(0), ll(24.0, 121.0))), createdAt = 0)
+            track(listOf(0, 10), listOf(20), photos = listOf(photo("a.jpg", 0, "登山口"), photo("b.jpg", 3)), createdAt = 0)
         val sections =
             listOf(
                 TrackSection(base.sections[0].points.map { it.copy(network = true) }, endedAt = at(12)),
@@ -83,7 +83,7 @@ class PlanDraftTest {
     fun `a draft without points or with an invalid header is rejected`() {
         val header = """{"v":4,"name":""}"""
         assertNull(PlanDraft.read(header.reader()))
-        assertNull(PlanDraft.read("""{"v":5,"name":""}""".plus("\n{\"k\":\"wpt\",\"i\":0,\"lat\":1.0,\"lon\":1.0}").reader()))
+        assertNull(PlanDraft.read("""{"v":6,"name":""}""".plus("\n{\"k\":\"wpt\",\"i\":0,\"lat\":1.0,\"lon\":1.0}").reader()))
         assertNull(PlanDraft.read("".reader()))
     }
 }

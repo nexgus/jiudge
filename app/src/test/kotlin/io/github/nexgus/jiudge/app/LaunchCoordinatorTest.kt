@@ -37,6 +37,7 @@ class LaunchCoordinatorTest {
     private var draftAnswer: CompletableDeferred<Unit>? = null
     private var recoveryAnswer: CompletableDeferred<Unit>? = null
     private var hasLegacy = true
+    private var deletion: CompletableDeferred<Unit>? = null
     private var location = LocationAccess.PRECISE
     private val bound = mutableListOf<Boolean>()
 
@@ -67,10 +68,14 @@ class LaunchCoordinatorTest {
                 events += "recovered"
                 recoveryAnswer?.await()
             },
-            tellPhotoFailures = { events += "photos" },
+            tellVideoResult = { events += "video" },
             convertLegacyRecording = {
                 events += "convert"
                 hasLegacy
+            },
+            deletePhotoCopies = {
+                events += "delete copies"
+                deletion?.await()
             },
             restorePaths = { events += "restore" },
             offerDraft = {
@@ -147,7 +152,7 @@ class LaunchCoordinatorTest {
             resume(filesGranted = false)
             assertTrue(events.isEmpty())
             resume(filesGranted = true)
-            assertEquals(listOf("convert", "recover", "restore"), events)
+            assertEquals(listOf("convert", "recover", "restore"), events - "delete copies")
         }
 
     @Test
@@ -155,12 +160,12 @@ class LaunchCoordinatorTest {
         runBlocking {
             hasLegacy = false
             resume(filesGranted = true)
-            assertEquals("nothing to recover", listOf("convert", "restore"), events)
+            assertEquals("nothing to recover", listOf("convert", "restore"), events - "delete copies")
             events.clear()
             RecordingStatus.mutableState.value = RecState.RECORDING
             RecordingStatus.mutableForeground.value = true
             resume(filesGranted = true)
-            assertEquals(listOf("restore"), events)
+            assertEquals(listOf("restore"), events - "delete copies")
         }
 
     @Test
@@ -196,14 +201,25 @@ class LaunchCoordinatorTest {
         location = LocationAccess.DENIED
         scope.launch { resume(filesGranted = false) }
         scope.launch { resume(filesGranted = true) }
-        assertEquals(listOf("recover", "recover"), events)
+        assertEquals(listOf("recover", "recover"), events - "delete copies")
         events.clear()
         hasLegacy = false
         RecordingStatus.mutableRecoveryChecked.value = true
-        assertEquals(setOf("recovered", "draft", "import", "photos", "convert", "restore"), events.toSet())
+        assertEquals(setOf("recovered", "draft", "import", "video", "convert", "restore"), events.toSet())
         events.clear()
         runBlocking { resume(filesGranted = false) }
         assertTrue(events.isEmpty())
+    }
+
+    @Test
+    fun `the photo copies are deleted with access, whatever the recording, without delaying the rest`() {
+        deletion = CompletableDeferred()
+        RecordingStatus.mutableState.value = RecState.RECORDING
+        RecordingStatus.mutableForeground.value = true
+        scope.launch { resume(filesGranted = false) }
+        assertFalse("delete copies" in events)
+        scope.launch { resume(filesGranted = true) }
+        assertEquals(setOf("delete copies", "restore"), events.toSet() - "recover")
     }
 
     @Test
@@ -215,7 +231,7 @@ class LaunchCoordinatorTest {
     }
 
     @Test
-    fun `failed photos are told on start after the first entry`() {
+    fun `a video finished in the background is told on start after the first entry`() {
         launch.onStart()
         assertTrue(events.isEmpty())
         navigator.reset(Screen.Map)
@@ -223,7 +239,18 @@ class LaunchCoordinatorTest {
         events.clear()
         RecordingStatus.mutableState.value = RecState.RECORDING
         launch.onStart()
-        assertEquals(listOf("check photos", "photos"), events)
+        assertEquals(listOf("check photos", "video"), events)
+    }
+
+    @Test
+    fun `a finished video is told only after the first entry`() {
+        launch.onVideoFinished()
+        assertTrue(events.isEmpty())
+        navigator.reset(Screen.Map)
+        scope.launch { launch.followMap() }
+        events.clear()
+        launch.onVideoFinished()
+        assertEquals(listOf("video"), events)
     }
 
     @Test
@@ -246,7 +273,7 @@ class LaunchCoordinatorTest {
         scope.launch { launch.followMap() }
         assertEquals(listOf("recovered"), events)
         recoveryAnswer!!.complete(Unit)
-        assertEquals(listOf("recovered", "draft", "import", "photos"), events)
+        assertEquals(listOf("recovered", "draft", "import", "video"), events)
     }
 
     @Test
@@ -259,10 +286,10 @@ class LaunchCoordinatorTest {
         navigator.close()
         assertEquals(listOf("recovered", "draft"), events)
         draftAnswer!!.complete(Unit)
-        assertEquals(listOf("recovered", "draft", "import", "photos"), events)
+        assertEquals(listOf("recovered", "draft", "import", "video"), events)
         navigator.open(Screen.Files)
         navigator.close()
-        assertEquals("only once", listOf("recovered", "draft", "import", "photos"), events)
+        assertEquals("only once", listOf("recovered", "draft", "import", "video"), events)
     }
 
     @Test

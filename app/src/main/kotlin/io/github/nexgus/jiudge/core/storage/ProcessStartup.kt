@@ -17,9 +17,14 @@ private const val TAG = "ProcessStartup"
  */
 object ProcessStartup {
     private val gate = StartupGate()
+    private val copies = LegacyPhotoCopies(MediaScan::notify)
 
-    /** 由 JiudgeApp 在背景執行緒呼叫一次. 任何一項失敗皆不拋出, 未完成者於下次行程啟動時重新進行. */
-    fun run(context: Context) =
+    /**
+     * 由 JiudgeApp 在背景執行緒呼叫一次. 任何一項失敗皆不拋出, 未完成者於下次行程啟動時重新進行.
+     *
+     * 照片複本於放行其他模組之後才刪除, 使大量的檔案不延後啟動.
+     */
+    fun run(context: Context) {
         gate.open {
             StartupWork(
                 app = AppPaths.root,
@@ -28,6 +33,8 @@ object ProcessStartup {
                 openAsset = context.assets::open,
             ).run()
         }
+        deleteCopies(context)
+    }
 
     /** 等待 [run] 結束, 不論其結果. */
     suspend fun await() = gate.await()
@@ -43,6 +50,20 @@ object ProcessStartup {
             JiudgeDirs.hasAccess(context) &&
                 attempt { LegacyRecording.convert(JiudgeDirs.root(), AppPaths.journal) } == true
         }
+    }
+
+    /**
+     * 刪除先前版本的照片複本 (PIS §3.1). 失敗時不告知. 沒有檔案存取權, 資料夾不存在或本行程已嘗試過時沒有作用.
+     *
+     * 行程啟動時沒有檔案存取權者, 於主 Activity 進入 onResume 時呼叫.
+     */
+    suspend fun deletePhotoCopies(context: Context) {
+        await()
+        withContext(Dispatchers.IO) { deleteCopies(context) }
+    }
+
+    private fun deleteCopies(context: Context) {
+        attempt { copies.delete { JiudgeDirs.legacyPhotos().takeIf { JiudgeDirs.hasAccess(context) } } }
     }
 }
 

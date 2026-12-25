@@ -45,12 +45,17 @@ fun ImportDialogs(importer: ImportCoordinator) {
     )
 }
 
-/** 顯示匯出的失敗, 以及檔名已存在時的選擇. 放在主 Activity 的最上層, 只放一份. */
+/** 顯示匯出與影片製作的失敗, 以及檔名已存在時的選擇. 放在主 Activity 的最上層, 只放一份. */
 @Composable
 fun ExportDialogs(exporter: ExportCoordinator) {
     val failure by exporter.failure.collectAsState()
     val dialog by exporter.dialog.collectAsState()
-    failure?.let { FailureDialog(Messages.Export.FAILED_TITLE, it, exporter::dismissFailure) }
+    val videoFailure by exporter.videoFailure.collectAsState()
+    videoFailure?.let { FailureDialog(Messages.MakeVideo.FAILED_TITLE, it, exporter::dismissVideoFailure) }
+    failure?.let {
+        val title = if (it.isSharing) Messages.Export.SHARE_FAILED_TITLE else Messages.Export.FAILED_TITLE
+        FailureDialog(title, it.reason, exporter::dismissFailure)
+    }
     when (val shown = dialog) {
         null -> Unit
         is ExportDialog.Exists ->

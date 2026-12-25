@@ -46,14 +46,14 @@ class RecordingJournal internal constructor(
             val file: String,
         ) : Restored
 
-        /** 檔頭的 `startedAt` 與 `recId` 必有值. */
+        /** 檔頭的 `startedAt` 必有值. */
         data class Unfinished(
             val content: Parsed,
         ) : Restored
     }
 
     private val unwritten = mutableListOf<Record>()
-    private var recId: String? = null
+    private var startedAt: Long? = null
     private var file: RandomAccessFile? = null
 
     // 已確實寫入的長度. 其後的內容屬於失敗的寫入, 下一次寫入時截去.
@@ -66,7 +66,7 @@ class RecordingJournal internal constructor(
     ) {
         close()
         SafeWrite.write(AppPaths.journal) { TraceCodec.write(it.bufferedWriter(), header, records) }
-        recId = header.recId
+        startedAt = header.startedAt
         abandoned = null
     }
 
@@ -77,6 +77,9 @@ class RecordingJournal internal constructor(
     }
 
     fun append(record: Record) = append(listOf(record))
+
+    /** 附加照片的描述或移除 (PIS §2.2). 失敗時不保留它, 因為照片維持原狀. */
+    fun changePhoto(record: Record) = flush(listOf(record))
 
     /** 附加一個錄製區段的開始. 失敗時不保留它, 因為錄製維持已暫停. */
     fun beginSection() = flush(listOf(Record.Section))
@@ -93,9 +96,9 @@ class RecordingJournal internal constructor(
         try {
             deleteFile(AppPaths.journal)
         } catch (_: JiudgeException) {
-            abandoned = recId
+            abandoned = startedAt
         }
-        recId = null
+        startedAt = null
     }
 
     /**
@@ -113,12 +116,12 @@ class RecordingJournal internal constructor(
                 null
             }
         val header = content?.header
-        if (header?.startedAt == null || header.recId == null) {
+        if (header?.startedAt == null) {
             AppPaths.journal.renameTo(AppPaths.brokenJournal)
             return Restored.Broken
         }
-        if (header.recId == abandoned) return Restored.Nothing
-        recId = header.recId
+        if (header.startedAt == abandoned) return Restored.Nothing
+        startedAt = header.startedAt
         val commit = content.records.lastOrNull() as? Record.Commit
         val saved = commit?.let { findRev(it.file, it.rev) } ?: return Restored.Unfinished(content)
         return Restored.Saved(header.source.takeIf { it != commit.file }, header.createdAt, saved)
@@ -164,8 +167,8 @@ class RecordingJournal internal constructor(
     }
 
     private companion object {
-        // 已結束而無法刪除其錄製暫存檔的錄製識別碼. 屬於行程, 因為錄製服務可能於同一個行程中重新建立.
+        // 已結束而無法刪除其錄製暫存檔的錄製, 以開始的時刻辨識. 屬於行程, 因為錄製服務可能於同一個行程中重新建立.
         @Volatile
-        var abandoned: String? = null
+        var abandoned: Long? = null
     }
 }

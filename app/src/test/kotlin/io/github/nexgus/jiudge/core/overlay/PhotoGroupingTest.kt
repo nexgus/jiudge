@@ -1,6 +1,6 @@
 package io.github.nexgus.jiudge.core.overlay
 
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.photos.photoMark
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -10,8 +10,13 @@ class PhotoGroupingTest {
         metersPerPixel: Double = 1.0,
         rotation: Float = 0f,
     ): List<List<Int>> {
-        val photos = places.mapIndexed { i, (east, north) -> PhotoMark("$i", i.toLong(), ground(east, north)) }
-        return groupPhotos(photos, viewOf(metersPerPixel, rotation = rotation), 1f).map { group -> group.map { it.file.toInt() } }
+        val photos = places.mapIndexed { i, (east, north) -> photoMark("$i", i.toLong(), ground(east, north)) }
+        return groupPhotos(photos, viewOf(metersPerPixel, rotation = rotation), 1f).map { group ->
+            group.map {
+                it.photo.key.file
+                    .toInt()
+            }
+        }
     }
 
     @Test

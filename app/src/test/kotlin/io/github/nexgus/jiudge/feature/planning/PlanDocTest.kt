@@ -130,7 +130,7 @@ class PlanDocTest {
         )
     }
 
-    private fun TraceCodec.Parsed.toSections() = toSavedPath(PathKind.PLAN, CREATED, emptySet())!!.sections
+    private fun TraceCodec.Parsed.toSections() = toSavedPath(PathKind.PLAN, CREATED)!!.sections
 
     private fun assertSame(
         old: OldPlanDoc,

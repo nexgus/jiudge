@@ -280,7 +280,7 @@ class StatsScreenStateTest {
     fun `the title is shown while calculating`() {
         source.loadGate = CompletableDeferred()
         open()
-        assertEquals(StatsUi(), ui)
+        assertEquals(StatsUi(isSaved = true), ui)
         source.loadGate!!.complete(Unit)
         assertEquals("a", ui.title)
     }
@@ -427,6 +427,23 @@ class StatsScreenStateTest {
         undo()
         assertEquals(listOf("大屯山"), saved("b.jsonl").hidden.map { it.name })
         assertNull(state.placeFailure.value)
+    }
+
+    @Test
+    fun `only a saved path can become an image`() {
+        source.index = listOf(summit)
+        source.edited = plan("新規劃")
+        state.show(StatsTarget.Editing)
+        assertFalse(ui.isSaved)
+        assertNull(state.savedTarget)
+        open()
+        assertTrue(ui.isSaved)
+        assertEquals(StatsTarget.Saved("a.jsonl"), state.savedTarget)
+        source.movedTo = "b.jsonl"
+        remove("大屯山")
+        assertEquals(StatsTarget.Saved("b.jsonl"), state.savedTarget)
+        state.show(null)
+        assertNull(state.savedTarget)
     }
 
     @Test

@@ -1,7 +1,7 @@
 package io.github.nexgus.jiudge.feature.map
 
-import io.github.nexgus.jiudge.core.paths.PhotoMark
 import io.github.nexgus.jiudge.core.paths.TrackPoint
+import io.github.nexgus.jiudge.core.photos.PhotoMark
 import io.github.nexgus.jiudge.service.recording.RecAlert
 import io.github.nexgus.jiudge.service.recording.RecInfo
 import io.github.nexgus.jiudge.service.recording.RecState
@@ -19,6 +19,7 @@ internal const val MIN_TRACK_POINTS = 2
  * @property isLocating 仍在等待精度足夠的定位.
  * @property accuracyM 定位中的精度. 尚未收到定位, 或 [hasAlert] 使最後的精度過時時為 null.
  * @property hasAlert 定位功能關閉或定位訊號中斷.
+ * @property photoCount 在相簿中找到的照片數.
  */
 internal data class RecordingView(
     val isPaused: Boolean = false,
@@ -61,17 +62,18 @@ internal fun recordingView(
 }
 
 /** 目前的內容. 供 [recordingViews] 的第一個值到達之前使用. */
-internal fun currentRecordingView(): RecordingView? =
+internal fun currentRecordingView(photos: List<PhotoMark>): RecordingView? =
     with(RecordingStatus) {
-        recordingView(state.value, isLocating.value, accuracyM.value, alerts.value, info.value, parts.value, photos.value)
+        recordingView(state.value, isLocating.value, accuracyM.value, alerts.value, info.value, parts.value, photos)
     }
 
-internal fun recordingViews(): Flow<RecordingView?> =
+/** @param photos 本次錄製的照片中, 在相簿找得到者. */
+internal fun recordingViews(photos: Flow<List<PhotoMark>>): Flow<RecordingView?> =
     combine(
         combine(RecordingStatus.state, RecordingStatus.alerts, ::Pair),
         combine(RecordingStatus.isLocating, RecordingStatus.accuracyM, ::Pair),
         combine(RecordingStatus.info, RecordingStatus.parts, ::Pair),
-        RecordingStatus.photos,
-    ) { (state, alerts), (isLocating, accuracyM), (info, parts), photos ->
-        recordingView(state, isLocating, accuracyM, alerts, info, parts, photos)
+        photos,
+    ) { (state, alerts), (isLocating, accuracyM), (info, parts), found ->
+        recordingView(state, isLocating, accuracyM, alerts, info, parts, found)
     }

@@ -14,7 +14,9 @@ import io.github.nexgus.jiudge.core.overlay.PathPoint
 import io.github.nexgus.jiudge.core.overlay.PathStyleKind
 import io.github.nexgus.jiudge.core.overlay.PhotoGroup
 import io.github.nexgus.jiudge.core.overlay.ProvisionalLink
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import io.github.nexgus.jiudge.core.paths.waypoints
+import io.github.nexgus.jiudge.core.photos.AlbumPhoto
 import io.github.nexgus.jiudge.core.places.PlaceKind
 import io.github.nexgus.jiudge.core.storage.AppSettings
 import io.github.nexgus.jiudge.core.storage.MapDataManifest
@@ -68,10 +70,16 @@ internal interface MapScreenHost {
 
     fun openStats(target: StatsTarget)
 
-    /** 開啟照片檢視畫面. [file] 為路線檔案的指稱, 本次錄製時為 null. [photos] 為照片複本的檔名, 自第一張開始檢視. */
+    /** 把路線檔案 [file] 存成圖片. */
+    fun saveImage(file: String)
+
+    /** 顯示 "製作影片" 對話框. [file] 為錄製軌跡的檔案. */
+    fun askVideo(file: String)
+
+    /** 開啟照片檢視畫面. [file] 為路線檔案的指稱, 本次錄製時為 null. 自 [photos] 的第一張開始檢視. */
     fun openPhotos(
         file: String?,
-        photos: List<String>,
+        photos: List<PhotoKey>,
     )
 
     fun openLocationSettings()
@@ -98,7 +106,8 @@ internal data class PlanView(
  * 須在 [opened] 第一次開啟路線之前建立, 才會收到它發出的 [OpenedPaths.shown].
  *
  * @param planEditor 以所給的 [PlanHost] 建立編輯與量測的狀態持有者.
- * @param thumbnail 讀取照片的縮圖, 引數為錄製識別碼, 照片複本的檔名與邊長的像素. 於背景呼叫.
+ * @param photos 已開啟的路線與本次錄製的照片中, 在相簿找得到者.
+ * @param thumbnail 讀取照片的縮圖, 引數為照片與邊長的像素. 於背景呼叫, 無法讀取時拋出例外.
  */
 internal class MapScreenState(
     private val scope: CoroutineScope,
@@ -110,7 +119,8 @@ internal class MapScreenState(
     val recording: RecordingControl,
     private val host: MapScreenHost,
     private val xdpi: Float,
-    thumbnail: (recId: String, file: String, px: Int) -> Bitmap?,
+    val photos: PhotoLookup,
+    thumbnail: (photo: AlbumPhoto, px: Int) -> Bitmap,
     private val claimUnreadableNotice: () -> Boolean = { unreadableNoticeShown.compareAndSet(false, true) },
 ) {
     /** 因開啟卡片, 或開始編輯而須保持看得到的內容 (PIS §5.14). */
@@ -269,9 +279,10 @@ internal class MapScreenState(
         scope.launch { MapDataManifest.generation.collect { onMapDataChanged() } }
         scope.launch { RecordingStatus.state.collect(::onRecordingStateChanged) }
         scope.launch {
-            with(RecordingStatus) { combine(recId, parts, photos, provisional, info) { _, _, _, _, _ -> } }
+            with(RecordingStatus) { combine(parts, provisional, info) { _, _, _ -> } }
                 .collect { onRecordingChanged() }
         }
+        scope.launch { combine(photos.opened, photos.recording) { _, _ -> }.collect { updatePaths() } }
         scope.launch {
             combine(device.fix, device.fixStale, device.serviceEnabled, device.heading, device.headingAccuracyDeg) { _, _, _, _, _ -> }
                 .collect { onDeviceChanged() }
@@ -509,15 +520,11 @@ internal class MapScreenState(
         selected()?.let { opened.nextPass(it.file) }
     }
 
-    fun openRouteStats() {
-        val id = selected()?.id ?: return
-        // 要求權限期間路線可能已改名, 因此之後才取得指稱.
-        withFiles {
-            opened.paths.value
-                .firstOrNull { it.id == id }
-                ?.let { host.openStats(StatsTarget.Saved(it.file)) }
-        }
-    }
+    fun openRouteStats() = withSelectedFile { host.openStats(StatsTarget.Saved(it)) }
+
+    fun saveRouteImage() = withSelectedFile(host::saveImage)
+
+    fun makeRouteVideo() = withSelectedFile(host::askVideo)
 
     fun openFiles() = withFiles(host::openFiles)
 
@@ -729,6 +736,17 @@ internal class MapScreenState(
         opening = scope.launch { if (host.requireFiles()) action() }
     }
 
+    /** 有檔案存取權時, 以路線卡所說明的路線的檔案進行 [action]. */
+    private fun withSelectedFile(action: (file: String) -> Unit) {
+        val id = selected()?.id ?: return
+        // 要求權限期間路線可能已改名, 因此之後才取得指稱.
+        withFiles {
+            opened.paths.value
+                .firstOrNull { it.id == id }
+                ?.let { action(it.file) }
+        }
+    }
+
     private fun updatePaths() {
         val editing = plan.state.value
         val groups = updatePhotoGroups(editing?.editedFile)
@@ -767,22 +785,17 @@ internal class MapScreenState(
     private fun updatePhotoGroups(editedFile: String?): Map<String?, List<PhotoGroup>> {
         val tracks =
             opened.paths.value.filter { it.file != editedFile }.mapNotNull { path ->
-                val recId = path.path.recId
-                if (recId == null || path.path.photos.isEmpty()) null else PhotoTrack(path.file, recId, path.path.photos)
+                photos.opened.value[path.file]
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { PhotoTrack(path.file, it) }
             }
-        val own = RecordingStatus.photos.value
+        val own = photos.recording.value
         _hasPhotos.value = _mode.value == MapMode.MAP && (tracks.isNotEmpty() || own.isNotEmpty())
         val handle = map
         val density = layout?.density
         if (!_showPhotos.value) photoMarkers.clear()
         if (!arePhotosShown() || handle == null || density == null) return emptyMap()
-        val all =
-            tracks +
-                listOfNotNull(
-                    RecordingStatus.recId.value
-                        ?.takeIf { own.isNotEmpty() }
-                        ?.let { PhotoTrack(null, it, own) },
-                )
+        val all = if (own.isEmpty()) tracks else tracks + PhotoTrack(null, own)
         return all.map { it.file }.zip(photoMarkers.update(all, handle.projection, density)).toMap()
     }
 
@@ -801,12 +814,12 @@ internal class MapScreenState(
         val spots =
             painted.flatMap { it.photos }.map { group ->
                 val first = group.photos.first()
-                PhotoSpot(handle.projection.toScreen(first.at), group.photos.size, first.takenAt)
+                PhotoSpot(handle.projection.toScreen(first.at), group.photos.size, first.photo.key.takenAt)
             }
         _photoSpots.value = spots.filter { layout?.shows(it.at) == true }
     }
 
-    private fun openPhotos(hit: PhotoHit) = withFiles { host.openPhotos(hit.file, hit.photos.map { it.file }) }
+    private fun openPhotos(hit: PhotoHit) = withFiles { host.openPhotos(hit.file, hit.photos.map { it.photo.key }) }
 
     private fun showPaths() {
         map?.showPaths(painted, paintOptions())

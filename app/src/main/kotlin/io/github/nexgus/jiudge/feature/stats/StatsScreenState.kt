@@ -61,7 +61,13 @@ internal class StatsScreenState(
     /** 地點寫入失敗的原因. 沒有須告知的失敗時為 null. 畫面關閉後按 "復原" 也可能失敗. */
     val placeFailure: StateFlow<String?> = _placeFailure.asStateFlow()
 
+    /** 最近一次開啟的對象. */
+    private var target: StatsTarget? = null
     private var subject: Subject? = null
+
+    /** 顯示中的已儲存的路線目前的指稱. 對象不是已儲存的路線時為 null. */
+    val savedTarget: StatsTarget.Saved?
+        get() = (target as? StatsTarget.Saved)?.let { StatsTarget.Saved(subject?.file ?: it.file) }
 
     /** 最近一次移除地點的路線, 供畫面關閉後復原. */
     private var undoable: Subject? = null
@@ -82,7 +88,8 @@ internal class StatsScreenState(
     fun show(target: StatsTarget?) {
         opening?.cancel()
         subject = null
-        _ui.value = StatsUi()
+        this.target = target
+        _ui.value = StatsUi(isSaved = target is StatsTarget.Saved)
         when (target) {
             is StatsTarget.Saved -> {
                 // 等待先前的寫入, 使讀取的內容包括它.

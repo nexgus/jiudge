@@ -18,7 +18,6 @@ internal class RecordingStatusRule : ExternalResource() {
             mutableForeground.value = false
             mutableRecoveryChecked.value = false
             mutableName.value = ""
-            mutableRecId.value = null
             mutableSourceFile.value = null
             mutableParts.value = emptyList()
             mutableEnds.value = emptyList()
@@ -28,6 +27,7 @@ internal class RecordingStatusRule : ExternalResource() {
             mutableIsLocating.value = false
             mutableInfo.value = RecInfo()
             mutablePhotos.value = emptyList()
+            mutablePhotoEdit.value = null
             mutableAlerts.value = emptySet()
             mutableRecovered.value = null
             mutableIsJournalBroken.value = false

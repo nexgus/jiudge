@@ -185,7 +185,7 @@ internal fun Figure(
                     if (item.slope == SlopeClass.UP) JiudgeIcons.ARROW_UPWARD else JiudgeIcons.ARROW_DOWNWARD,
                     contentDescription = null,
                     size = IconSize.SMALL,
-                    tint = Color(if (Jiudge.isDarkTheme) SlopeScale.darkColor(item.slope) else SlopeScale.lightColor(item.slope)),
+                    tint = Color(SlopeScale.color(item.slope)),
                 )
                 Spacer(Modifier.width(2.dp))
             }

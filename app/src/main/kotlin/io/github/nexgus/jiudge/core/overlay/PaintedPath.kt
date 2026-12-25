@@ -1,7 +1,7 @@
 package io.github.nexgus.jiudge.core.overlay
 
 import android.graphics.Bitmap
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.photos.PhotoMark
 import org.mapsforge.core.model.LatLong
 
 /** 地圖上路線的種類 (UX 表 5-1). */

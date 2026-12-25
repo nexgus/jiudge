@@ -35,7 +35,7 @@ private fun RecordingPreview(
         LocationKeyIcon.READY,
         switches = MapSwitches(isMileageOn = true, isSlopeOn = false, isTrailsOnTop = false),
         routes = listOf(TRACK_ROUTE, PLAN_ROUTE),
-        card = CardDetails(ascentM = 1_234.0),
+        card = CardDetails(ascentM = 1_234.0, photoCount = 12),
         recordingState = if (recording.isPaused) RecState.PAUSED else RecState.RECORDING,
         isPhotosOn = true,
     ),

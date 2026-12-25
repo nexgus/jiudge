@@ -12,7 +12,6 @@ import io.github.nexgus.jiudge.core.geo.CoordFormat
 import io.github.nexgus.jiudge.core.geo.CoordinateReading
 import io.github.nexgus.jiudge.core.location.SignalRating
 import io.github.nexgus.jiudge.core.map.SymbolCandidate
-import io.github.nexgus.jiudge.core.paths.PhotoMark
 import io.github.nexgus.jiudge.core.paths.SavedPath
 import io.github.nexgus.jiudge.core.places.Place
 import io.github.nexgus.jiudge.core.storage.MapOrientation
@@ -202,12 +201,10 @@ private fun previewRoute(
     val points = listOf(SUMMIT, LatLong(25.18, 121.53))
     val path =
         SavedPath(
-            recId = null,
             name = name,
             createdAt = 0,
             origin = SavedPath.ORIGIN_JIUDGE,
             kind = kind,
-            photos = if (kind == PathKind.TRACK) List(12) { PhotoMark("$it.jpg", 0, SUMMIT) } else emptyList(),
         )
     return OpenedPath(id, name, path, listOf(points), distanceM, passCount)
 }
@@ -225,7 +222,7 @@ private fun RoutesPreview(
         LocationKeyIcon.READY,
         switches = MapSwitches(isMileageOn = true, isSlopeOn = false, isTrailsOnTop = false),
         routes = routes,
-        card = CardDetails(ascentM = 1_234.0),
+        card = CardDetails(ascentM = 1_234.0, photoCount = 12),
     ),
 )
 
@@ -367,6 +364,10 @@ private object NoActions : MapActions {
 
     override fun nextPass() = Unit
 
+    override fun saveRouteImage() = Unit
+
+    override fun makeRouteVideo() = Unit
+
     override fun editRoute() = Unit
 
     override fun closeRoute() = Unit
@@ -378,6 +379,8 @@ private object NoActions : MapActions {
     override fun copyCoordinate(text: String) = Unit
 
     override fun onBanner(kind: MapBannerKind) = Unit
+
+    override fun cancelVideo() = Unit
 
     override fun cancelUpdate() = Unit
 }

@@ -1,5 +1,7 @@
 package io.github.nexgus.jiudge.ui
 
+import io.github.nexgus.jiudge.core.elevation.ElevationSource
+
 /** 畫面與通知的逐字文字 (PIS 表 6-3). */
 object Messages {
     object Common {
@@ -20,7 +22,7 @@ object Messages {
         const val ALL_FILES_BODY =
             "Jiudge 會把規劃路線和錄製軌跡存在「文件／Jiudge」資料夾，這樣即使解除安裝，檔案仍會保留，" +
                 "重新安裝後也能直接讀取。因此需要取得「所有檔案存取權」。" +
-                "Jiudge 只會讀寫這個資料夾，以及讀取錄製時拍的照片。"
+                "Jiudge 只會讀寫這個資料夾，以及讀取相機拍攝的照片。"
         const val GO_TO_SETTINGS = "前往設定"
         const val LATER = "以後再說"
         const val NO_FILE_ACCESS = "沒有檔案存取權，無法讀寫規劃路線和錄製軌跡。"
@@ -41,7 +43,7 @@ object Messages {
         const val NOT_ALLOWED_BANNER = "尚未允許 Jiudge 使用定位，點此允許。"
 
         const val STORAGE_NAME = "檔案存取權"
-        const val STORAGE_PURPOSE = "Jiudge 需要檔案存取權，才能讀寫規劃路線、錄製軌跡和照片"
+        const val STORAGE_PURPOSE = "Jiudge 需要檔案存取權，才能讀寫規劃路線和錄製軌跡，以及讀取相機拍攝的照片"
         const val PRECISE_NAME = "精確定位"
         const val PRECISE_PURPOSE = "Jiudge 需要精確定位，才能顯示現在位置和錄製軌跡"
         const val BACKGROUND_NAME = "背景定位"
@@ -337,8 +339,8 @@ object Messages {
         const val DISCARD = "不儲存"
         const val NOTHING_TO_SAVE = "還沒有錄到軌跡，無法儲存。"
         const val DISCARD_TITLE = "不儲存這次錄製"
-        const val DISCARD_NEW = "這次錄製的軌跡和照片都會刪除，而且無法復原。"
-        const val RECOVERED_TITLE = "有尚未儲存的錄製"
+        const val DISCARD_NEW = "這次錄製的軌跡會刪除，而且無法復原。"
+        const val RECOVERED_TITLE = "未儲存的錄製"
         const val RECOVERED_END = "結束錄製"
         const val RECOVERED_UNREADABLE = "上次未儲存的錄製無法讀取。"
         const val WRITE_FAILED_TITLE = "錄製已暫停"
@@ -355,7 +357,7 @@ object Messages {
 
         fun continueBody(name: String): String = "新的軌跡會接在「$name」的最後面，儲存後會取代原本的檔案。"
 
-        fun discardContinued(name: String): String = "這次新增的軌跡和照片會刪除，「$name」原本的內容不受影響。"
+        fun discardContinued(name: String): String = "這次新增的內容會刪除，「$name」原本的內容不受影響。"
 
         fun recoveredBody(
             startedAt: String,
@@ -381,14 +383,21 @@ object Messages {
         fun alertNoFix(minutes: Int): String = "已經 $minutes 分鐘收不到定位訊號"
     }
 
-    /** 照片檢視畫面與照片的加入 (PES §9.8, §11.7). */
+    /** 照片檢視畫面 (PES §9.8, §11.7). */
     object Photos {
         const val REMOVE = "從軌跡移除"
         const val REMOVE_TITLE = "移除照片"
-        const val REMOVE_BODY = "要把這張照片從軌跡中移除嗎？相簿裡的原始照片不受影響。"
+        const val REMOVE_BODY = "要把這張照片從這條路線中移除嗎？相簿裡的照片不受影響。"
+
+        /** 照片有描述時接在 [REMOVE_BODY] 之後. */
+        const val REMOVE_DESCRIPTION = "照片的描述會一併刪除，而且無法復原。"
         const val REMOVE_CONFIRM = "移除"
         const val REMOVE_FAILED_TITLE = "移除失敗"
         const val CANCEL = "取消"
+        const val EDIT_DESCRIPTION = "編輯描述"
+        const val DESCRIPTION_TITLE = "照片描述"
+        const val DESCRIPTION_FIELD = "描述"
+        const val SAVE = "儲存"
 
         /** 目前為第幾張與總張數. */
         fun position(
@@ -396,10 +405,8 @@ object Messages {
             total: Int,
         ): String = "$index／$total"
 
-        fun notAdded(
-            count: Int,
-            reason: String,
-        ): String = "有 $count 張照片沒有加入軌跡（$reason）。"
+        /** 照片無法讀取時顯示於照片的位置. */
+        fun unreadable(reason: String): String = "$reason。"
     }
 
     object MainMenu {
@@ -415,7 +422,7 @@ object Messages {
         const val ORIENTATION_LANDSCAPE = "橫式"
         const val KEEP_SCREEN_ON = "錄製時螢幕保持開啟"
 
-        const val ABOUT_TITLE = "關於 Jiudge"
+        const val ABOUT_TITLE = "關於"
         const val ABOUT_VERSION = "版本"
         const val ABOUT_MAP_VERSION = "地圖版本"
         const val ABOUT_SOURCES = "資料來源"
@@ -423,8 +430,26 @@ object Messages {
         const val SOURCE_MAP_DATA = "地圖資料：© OpenStreetMap contributors（ODbL）openstreetmap.org/copyright"
         const val SOURCE_ROUTING = "路網資料：BRouter brouter.de"
         const val SOURCE_ELEVATION = "高程：內政部20公尺網格數值地形模型資料，由魯地圖轉換（政府資料開放授權條款-第1版）"
+        const val SOURCE_ELEVATION_ISLETS = "馬祖、烏坵與北方三島的高程：ALOS World 3D - 30m（JAXA），由魯地圖轉換"
         const val SOURCE_STYLE = "樣式：Elevate by Tobias Kühn（CC BY-NC-SA 3.0）"
         const val CLOSE = "關閉"
+    }
+
+    /** 圖片與影片上的來源標示 (PIS §5.11). */
+    object Sources {
+        /** 影片片頭的標題只列地圖資料的來源. */
+        const val MAP_DATA_SHORT = "© OpenStreetMap contributors"
+        private const val ELEVATION_AW3D30 = "高程：ALOS World 3D - 30m（JAXA），由魯地圖轉換"
+
+        /** 每一項一個字串, 依顯示的順序排列. [elevation] 為路線所在地區的高程提供者. */
+        fun lines(elevation: Set<ElevationSource>): List<String> =
+            buildList {
+                add(MainMenu.SOURCE_MAP)
+                add(MainMenu.SOURCE_MAP_DATA)
+                if (ElevationSource.MOI in elevation) add(MainMenu.SOURCE_ELEVATION)
+                if (ElevationSource.AW3D30 in elevation) add(ELEVATION_AW3D30)
+                add(MainMenu.SOURCE_STYLE)
+            }
     }
 
     /** 檔案管理畫面 (PES §11.5). */
@@ -457,7 +482,6 @@ object Messages {
         const val RENAME_FAILED_TITLE = "改名失敗"
         const val DELETE_TITLE = "刪除"
         const val DELETE_ON_MAP = "它會從地圖上移除。"
-        const val DELETE_PHOTOS = "它的照片也會一併刪除。"
         const val DELETE_FAILED_TITLE = "刪除失敗"
 
         fun location(path: String): String = "檔案位置：$path"
@@ -489,6 +513,7 @@ object Messages {
 
     object Export {
         const val FAILED_TITLE = "匯出失敗"
+        const val SHARE_FAILED_TITLE = "分享失敗"
         const val OPEN_LOCATION = "開啟位置"
         const val EXISTS_TITLE = "檔案已經存在"
         const val REPLACE = "取代"
@@ -554,6 +579,61 @@ object Messages {
         fun placeRemoved(name: String): String = "已移除「$name」。"
     }
 
+    /** 製作影片的對話框, 進度與結果 (PES §10.4). */
+    object MakeVideo {
+        const val TITLE = "製作影片"
+        const val LENGTH = "影片長度"
+        const val PICK_PHOTOS = "選擇要放進影片的照片。"
+        const val SELECT_ALL = "全選"
+        const val SELECT_NONE = "全部不選"
+        const val START = "開始製作"
+        const val CANCEL = "取消"
+        const val SEARCH_TITLE = "搜尋照片"
+        const val SEARCH_BODY = "這條錄製軌跡沒有照片。要搜尋手機裡錄製這條軌跡時拍攝的照片嗎？找到的照片會加入這條錄製軌跡。"
+        const val SEARCH = "搜尋"
+        const val SKIP_SEARCH = "不搜尋"
+        const val SEARCHING = "正在搜尋錄製這條軌跡時拍攝的照片…"
+        const val SEARCH_FAILED_TITLE = "搜尋失敗"
+        private const val NOT_FOUND = "找不到錄製這條軌跡時拍攝的照片。"
+
+        const val STARTED = "已開始製作影片，進度顯示在地圖上方。"
+        const val FAILED_TITLE = "影片製作失敗"
+
+        fun seconds(seconds: Int): String = "$seconds 秒"
+
+        /** 搜尋後的結果. [count] 為加入的張數. */
+        fun found(count: Int): String = if (count == 0) NOT_FOUND else "已找到 $count 張照片，並加入這條錄製軌跡。"
+
+        /** [length] 為加上照片後的全長, 寫成 "分:秒". */
+        fun selected(
+            count: Int,
+            total: Int,
+            length: String,
+        ): String = "已選 $count／$total 張，加上照片後全長 $length"
+
+        fun progress(percent: Int): String = "正在製作影片…$percent%"
+
+        fun saved(location: String): String = "影片已存到 $location。"
+    }
+
+    /** 影片與製作影片的通知 (PES §10.4, §11.6). */
+    object Video {
+        const val NOTIFICATION_TITLE = "製作影片"
+        const val CANCEL = "取消"
+        const val DONE_TITLE = "影片已完成"
+        const val FAILED_TITLE = "影片製作失敗"
+
+        const val DISTANCE = "距離"
+        const val CLOCK = "時刻"
+        const val ELEVATION = "海拔"
+        const val TOTAL_TIME = "總時間"
+        const val MAX_ELEVATION = "最高海拔"
+        const val ASCENT = "累計爬升"
+        const val DESCENT = "累計下降"
+        const val METERS = "公尺"
+        const val KILOMETERS = "公里"
+    }
+
     object Preflight {
         const val TITLE = "狀態檢查"
 
@@ -606,8 +686,8 @@ object Messages {
         const val MAIN_MENU = "主選單"
         const val IDENTIFY = "符號說明"
         const val SEARCH = "搜尋地點"
-        const val NORTH_UP = "地圖方向, 北方朝上"
-        const val HEADING_UP = "地圖方向, 行進方向朝上"
+        const val NORTH_UP = "地圖方向，北方朝上"
+        const val HEADING_UP = "地圖方向，行進方向朝上"
         const val MY_LOCATION = "回到現在位置"
         const val PHOTOS = "照片"
         const val SLOPE = "坡度"
@@ -624,14 +704,17 @@ object Messages {
         const val ON = "開啟"
         const val OFF = "關閉"
 
-        const val RECORDING_STATUS = "錄製狀態, 點選開啟錄製面板"
+        const val RECORDING_STATUS = "錄製狀態，點選開啟錄製面板"
 
-        fun placeMark(name: String): String = "地點, $name"
+        fun placeMark(name: String): String = "地點，$name"
 
         /** [takenAt] 為拍攝時刻. 合一的標記為其中最早的一張. */
         fun photoMark(
             count: Int,
             takenAt: String,
-        ): String = if (count == 1) "照片, $takenAt" else "照片 $count 張, $takenAt"
+        ): String = if (count == 1) "照片，$takenAt" else "照片 $count 張，$takenAt"
+
+        /** "製作影片" 對話框中, 拍攝於 [takenAt] 的照片的 "編輯描述" 鍵. */
+        fun editDescription(takenAt: String): String = "${Photos.EDIT_DESCRIPTION}，$takenAt"
     }
 }

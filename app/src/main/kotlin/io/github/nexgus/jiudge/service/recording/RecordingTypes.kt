@@ -1,6 +1,9 @@
 package io.github.nexgus.jiudge.service.recording
 
+import io.github.nexgus.jiudge.core.paths.PathPhoto
+import io.github.nexgus.jiudge.core.paths.PhotoKey
 import io.github.nexgus.jiudge.core.storage.ErrorCode
+import org.mapsforge.core.model.LatLong
 
 /** 錄製的狀態 (PES 表 9-1). 未儲存的錄製於恢復後為 [PAUSED]. */
 enum class RecState { IDLE, RECORDING, PAUSED }
@@ -21,6 +24,19 @@ data class RecInfo(
     /** 於 [now] 的經過時間. 錄製中每秒重新取得. */
     fun elapsedMs(now: Long): Long = finishedMs + (runningSince?.let { (now - it).coerceAtLeast(0) } ?: 0)
 }
+
+/** 本次錄製的一張照片. [at] 為它在路線上的位置, 尚未寫入任何點時為 null. */
+data class RecordedPhoto(
+    val photo: PathPhoto,
+    val at: LatLong?,
+)
+
+/** 編輯 [photo] 的描述或移除它的結果. [error] 在成功時為 null. */
+data class PhotoEdit(
+    val photo: PhotoKey,
+    val isRemoval: Boolean,
+    val error: ErrorCode?,
+)
 
 /** 恢復為已暫停的錄製的開始時刻與距離. */
 data class RecoveryInfo(

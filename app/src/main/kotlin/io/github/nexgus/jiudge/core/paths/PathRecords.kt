@@ -14,19 +14,16 @@ import java.io.Writer
  * 路線的內容. 沒有 `seg` 也沒有 `pt` 時為 null.
  *
  * @param createdAt 加入時間. 錄製暫存檔的檔頭沒有這個欄位, 由呼叫者傳入.
- * @param photoFiles 仍存在的照片複本. 不在其中的 `photo` 紀錄略過.
  */
 fun Parsed.toSavedPath(
     kind: PathKind,
     createdAt: Long,
-    photoFiles: Set<String>,
-): SavedPath? = if (contentKind() == null) null else pathOf(kind, createdAt) { it in photoFiles }
+): SavedPath? = if (contentKind() == null) null else pathOf(kind, createdAt)
 
 /** 至少須有一點, 否則為 null. */
 private fun Parsed.pathOf(
     kind: PathKind,
     createdAt: Long,
-    hasPhoto: (String) -> Boolean,
 ): SavedPath? {
     val sections = legacySections() + trackSections()
     if (sections.isEmpty()) return null
@@ -35,17 +32,39 @@ private fun Parsed.pathOf(
         kind = kind,
         createdAt = createdAt,
         origin = originOf(),
-        recId = header.recId,
         sections = sections,
-        photos =
-            records
-                .filterIsInstance<Record.Photo>()
-                .filter { hasPhoto(it.file) }
-                .map { PhotoMark(it.file, it.takenAt, photoPosition(sections, it.takenAt)!!) }
-                .sortedBy { it.takenAt },
+        photos = photos(),
         hidden = records.filterIsInstance<Record.Hidden>().map { it.place },
         unknown = records.filterIsInstance<Record.Unknown>().map { it.text },
     )
+}
+
+/**
+ * 依序合併 `photo` 與 `unphoto` 紀錄後的照片, 依拍攝時刻排列. 同一張照片只保留最後一筆 (PIS §2.1.2, §2.2).
+ *
+ * 錄製暫存檔中來自原檔的照片, 其 [PathPhoto.fromSource] 為 true.
+ */
+fun Parsed.photos(): List<PathPhoto> {
+    val merged = LinkedHashMap<PhotoKey, PathPhoto>()
+    val sourcePoints = header.sourcePoints ?: 0
+    var points = 0
+    var count = 0
+    // 版本 4 以下沒有 sourcePhotos, 原檔的紀錄止於它最後一點之後的第一個 sec.
+    var isSource = sourcePoints > 0
+    for (record in records) {
+        when (record) {
+            is Record.Point -> points++
+            Record.Section -> if (points >= sourcePoints) isSource = false
+            is Record.Photo -> {
+                val fromSource = merged[record.key]?.fromSource ?: header.sourcePhotos?.let { count < it } ?: isSource
+                count++
+                merged[record.key] = PathPhoto(record.key, record.description, fromSource)
+            }
+            is Record.PhotoRemoved -> merged -= record.key
+            else -> Unit
+        }
+    }
+    return merged.values.sortedBy { it.key.takenAt }
 }
 
 /** 依內容判定的種類. 先前的版本把兩種路線放在同一個資料夾, 內容不同. 沒有任何路段與點時為 null. */
@@ -57,7 +76,7 @@ internal fun Parsed.contentKind(): PathKind? =
     }
 
 /** 路線檔案的檔頭, 不含版次. */
-internal fun SavedPath.toHeader(name: String): Header = Header(name = name, createdAt = createdAt, origin = origin, recId = recId)
+internal fun SavedPath.toHeader(name: String): Header = Header(name = name, createdAt = createdAt, origin = origin)
 
 /** 全部的紀錄, 依 PIS §2.1.2 的順序. */
 fun SavedPath.toRecords(): List<Record> = pointRecords(sections, photos) + hidden.map(Record::Hidden) + unknown.map(Record::Unknown)
@@ -78,8 +97,7 @@ data class PlanDraft(
         /** 草稿無效時為 null. 讀取的錯誤原樣拋出. */
         fun read(input: Reader): PlanDraft? {
             val parsed = TraceCodec.readUnfinished(input) ?: return null
-            // 寫成路線檔案時, PathStore 才確認照片複本是否存在.
-            return parsed.pathOf(PathKind.PLAN, createdAt = 0) { true }?.let { PlanDraft(parsed.header.source, it) }
+            return parsed.pathOf(PathKind.PLAN, createdAt = 0)?.let { PlanDraft(parsed.header.source, it) }
         }
     }
 }
@@ -99,7 +117,7 @@ internal fun SavedPath.toSummary(file: String): PathSummary =
     PathSummary(file, name, kind, origin, createdAt, activityAt, parts().sumOf(GeoMath::length))
 
 /**
- * 拍攝時刻 [takenAt] 在路線上的位置 (PIS §5.4). 沒有任何點時為 null.
+ * 拍攝時刻 [takenAt] 在路線上的位置 (PIS §5.4.3). 沒有任何點時為 null.
  *
  * 只以有時刻的點計算. 早於第一點者取第一點, 晚於最後一點者取最後一點, 落在兩個錄製區段之間者取前一區段的最後一點.
  * 完全沒有時刻時取路線的第一點.
@@ -161,13 +179,13 @@ private fun Parsed.trackSections(): List<TrackSection> {
 /** 照片依拍攝時刻插入點之間, 使紀錄維持時間的順序. */
 private fun pointRecords(
     sections: List<TrackSection>,
-    photos: List<PhotoMark>,
+    photos: List<PathPhoto>,
 ): List<Record> =
     buildList {
-        val waiting = ArrayDeque(photos.sortedBy { it.takenAt })
+        val waiting = ArrayDeque(photos.sortedBy { it.key.takenAt })
 
         fun addPhotosBefore(time: Long) {
-            while (waiting.isNotEmpty() && waiting.first().takenAt < time) add(waiting.removeFirst().toRecord())
+            while (waiting.isNotEmpty() && waiting.first().key.takenAt < time) add(waiting.removeFirst().toRecord())
         }
         sections.filter { it.points.isNotEmpty() }.forEachIndexed { n, section ->
             if (n > 0) section.points.firstNotNullOfOrNull { it.timeMs }?.let(::addPhotosBefore)
@@ -184,4 +202,4 @@ private fun pointRecords(
         waiting.forEach { add(it.toRecord()) }
     }
 
-private fun PhotoMark.toRecord() = Record.Photo(file, takenAt)
+private fun PathPhoto.toRecord() = Record.Photo(key, description)

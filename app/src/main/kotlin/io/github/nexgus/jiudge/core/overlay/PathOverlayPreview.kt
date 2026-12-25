@@ -26,7 +26,10 @@ import io.github.nexgus.jiudge.core.elevation.SlopeProfile
 import io.github.nexgus.jiudge.core.elevation.SlopeSample
 import io.github.nexgus.jiudge.core.map.MapCamera
 import io.github.nexgus.jiudge.core.map.MapProjection
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.paths.PathPhoto
+import io.github.nexgus.jiudge.core.paths.PhotoKey
+import io.github.nexgus.jiudge.core.photos.AlbumPhoto
+import io.github.nexgus.jiudge.core.photos.PhotoMark
 import org.mapsforge.core.model.LatLong
 import kotlin.math.PI
 import kotlin.math.sin
@@ -63,7 +66,11 @@ private class Sketch(
         count: Int,
         color: Int?,
     ) = PhotoGroup(
-        photos = List(count) { PhotoMark("$it", takenAt = it.toLong(), at = at(x, y)) },
+        photos =
+            List(count) {
+                val key = PhotoKey("$it", it.toLong())
+                PhotoMark(PathPhoto(key), AlbumPhoto(key, id = it.toLong(), modifiedAt = 0), at(x, y))
+            },
         thumbnail = color?.let { createBitmap(120, 90).apply { eraseColor(it) } },
     )
 }

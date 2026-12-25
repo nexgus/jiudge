@@ -5,8 +5,6 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.time.ZoneId
-import kotlin.random.Random
 
 /** 先前版本放在 Jiudge 資料夾的錄製暫存檔的轉換 (PIS §3.4). */
 internal object LegacyRecording {
@@ -24,8 +22,6 @@ internal object LegacyRecording {
     fun convert(
         jiudge: File,
         journal: File,
-        zone: ZoneId = ZoneId.systemDefault(),
-        random: Random = Random.Default,
     ): Boolean =
         synchronized(lock) {
             val files =
@@ -45,7 +41,7 @@ internal object LegacyRecording {
                     .firstNotNullOfOrNull { (file, _) -> readHeader(file)?.let { file to it } } ?: return false
             SafeWrite.write(journal) { out ->
                 val writer = out.bufferedWriter()
-                writer.append(newHeader(header, JiudgeDirs.photosIn(jiudge), zone, random).toString()).append('\n')
+                writer.append(newHeader(header).toString()).append('\n')
                 writer.append("""{"k":"sec"}""").append('\n')
                 source.useLines { lines ->
                     for (line in lines) if (isPoint(parse(line))) writer.append(line.trim()).append('\n')
@@ -103,18 +99,10 @@ internal object LegacyRecording {
             null
         }
 
-    private fun newHeader(
-        old: JSONObject,
-        photos: File,
-        zone: ZoneId,
-        random: Random,
-    ): JSONObject {
-        val startedAt = old.getLong("createdAt")
-        return JSONObject()
+    private fun newHeader(old: JSONObject): JSONObject =
+        JSONObject()
             .put("v", FORMAT_VERSION)
             .put("name", old.getString("name"))
             .put("origin", "jiudge")
-            .put("recId", RecordingId.create(startedAt, photos, zone, random))
-            .put("startedAt", startedAt)
-    }
+            .put("startedAt", old.getLong("createdAt"))
 }

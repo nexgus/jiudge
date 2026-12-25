@@ -108,6 +108,12 @@
             android:exported="false"
             android:foregroundServiceType="location" />
 
+        <!-- Android 14 以下沒有 mediaProcessing, 以 dataSync 執行. -->
+        <service
+            android:name=".service.video.VideoService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing|dataSync" />
+
         <!-- 只把分享的檔案逐一授權給接收的 App. -->
         <provider
             android:name=".core.storage.ShareProvider"

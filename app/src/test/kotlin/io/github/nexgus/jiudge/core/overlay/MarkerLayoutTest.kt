@@ -1,6 +1,6 @@
 package io.github.nexgus.jiudge.core.overlay
 
-import io.github.nexgus.jiudge.core.paths.PhotoMark
+import io.github.nexgus.jiudge.core.photos.photoMark
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -30,7 +30,7 @@ class MarkerLayoutTest {
         return MarkerLayout.of(PathScene.of(paths.toList(), view, 1f), ScreenFrame(view, 1.0), 1f, text, hasDistances, hasPhotos)
     }
 
-    private fun photo(at: LatLong) = PhotoGroup(listOf(PhotoMark("a.jpg", 0L, at)), null)
+    private fun photo(at: LatLong) = PhotoGroup(listOf(photoMark("a.jpg", 0L, at)), null)
 
     private fun texts(marks: ItemMarks) = marks.distances.map { it.text }
 

@@ -9,17 +9,20 @@ import io.github.nexgus.jiudge.service.recording.RecState
 import io.github.nexgus.jiudge.service.recording.RecordingStatus
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * 主 Activity 建立時決定第一個畫面 (PIS §7.1), 並依序進行進入地圖畫面時的事項 (PIS §6.5).
  *
  * @param offerRecovered 沒有其他對話框時顯示 "未儲存的錄製" 對話框, 使用者處理完畢後返回. 沒有未儲存的錄製時立即返回.
- * @param tellPhotoFailures 有照片未能加入時以限時訊息告知.
+ * @param tellVideoResult 有尚未告知的影片製作結果時告知.
  * @param convertLegacyRecording 為 [ProcessStartup.convertLegacyRecording].
+ * @param deletePhotoCopies 為 [ProcessStartup.deletePhotoCopies].
  * @param restorePaths 恢復上次已開啟的路線.
  * @param offerDraft 詢問未儲存的規劃, 使用者選擇後返回. 沒有草稿時立即返回.
  * @param importPending 匯入保留的 GPX 檔, 使用者處理完畢後返回. 沒有時立即返回.
@@ -29,8 +32,9 @@ class LaunchCoordinator(
     private val settings: AppSettings,
     private val recording: RecordingLauncher,
     private val offerRecovered: suspend () -> Unit,
-    private val tellPhotoFailures: () -> Unit,
+    private val tellVideoResult: () -> Unit,
     private val convertLegacyRecording: suspend () -> Boolean,
+    private val deletePhotoCopies: suspend () -> Unit,
     private val restorePaths: suspend () -> Unit,
     private val offerDraft: suspend () -> Unit,
     private val importPending: suspend () -> Unit,
@@ -71,7 +75,7 @@ class LaunchCoordinator(
     }
 
     /**
-     * 第一次進入地圖畫面時, 依序處理未儲存的錄製, 未儲存的規劃, 匯入保留的檔案與未能加入的照片.
+     * 第一次進入地圖畫面時, 依序處理未儲存的錄製, 未儲存的規劃, 匯入保留的檔案與影片製作的結果.
      * 每次建立主 Activity 後呼叫一次, 不會返回.
      *
      * 路網資料無法讀取時草稿仍保留, 因此地圖資料改變後再詢問一次.
@@ -84,7 +88,7 @@ class LaunchCoordinator(
         var asked = MapDataManifest.generation.value
         offerDraft()
         importPending()
-        tellPhotoFailures()
+        tellVideoResult()
         hasEntered = true
         MapDataManifest.generation.collect {
             if (it == asked) return@collect
@@ -111,10 +115,15 @@ class LaunchCoordinator(
             .collect(recording::setBound)
     }
 
-    /** 主 Activity 進入 `onStart` 時呼叫. 第一次進入地圖畫面時的各項尚未處理完時, 不告知未能加入的照片. */
+    /** 主 Activity 進入 `onStart` 時呼叫. 第一次進入地圖畫面時的各項尚未處理完時, 不告知影片的結果. */
     fun onStart() {
         if (RecordingStatus.state.value != RecState.IDLE) recording.checkPhotos()
-        if (hasEntered) tellPhotoFailures()
+        if (hasEntered) tellVideoResult()
+    }
+
+    /** 影片製作完成或失敗而主 Activity 在螢幕上時呼叫. 尚未輪到告知結果時沒有作用. */
+    fun onVideoFinished() {
+        if (hasEntered) tellVideoResult()
     }
 
     /** 檢查完成之前, 錄製的狀態一律為未錄製. */
@@ -127,7 +136,7 @@ class LaunchCoordinator(
     }
 
     /**
-     * 主 Activity 進入 `onResume` 時呼叫. 行程啟動時沒有檔案存取權而略過的轉換與恢復, 於取得權限後在此補做 (PIS §3.4).
+     * 主 Activity 進入 `onResume` 時呼叫. 行程啟動時沒有檔案存取權而略過的轉換, 恢復與照片複本的刪除, 於取得權限後在此補做 (PIS §3.1, §3.4).
      * 錄製服務因沒有位置權限而尚未成為前景服務者, 於取得權限後再試一次 (PIS §7.3). 已是前景服務而權限改變時,
      * 使它重新發出通知 (PIS §4.3.2).
      *
@@ -142,8 +151,12 @@ class LaunchCoordinator(
         val isRecording = RecordingStatus.state.value != RecState.IDLE
         if (isRecording && hasNews || !RecordingStatus.recoveryChecked.value) recording.recover()
         if (!permissions.files) return
-        awaitRecoveryCheck()
-        if (RecordingStatus.state.value == RecState.IDLE && convertLegacyRecording()) recording.recover()
-        restorePaths()
+        coroutineScope {
+            // 照片複本可能很多, 刪除的期間其餘的工作照常進行.
+            launch { deletePhotoCopies() }
+            awaitRecoveryCheck()
+            if (RecordingStatus.state.value == RecState.IDLE && convertLegacyRecording()) recording.recover()
+            restorePaths()
+        }
     }
 }

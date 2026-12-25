@@ -49,6 +49,21 @@ internal fun SavedPath.statsTimes(): List<List<Long?>>? =
         TimeRecord.COMPLETE, TimeRecord.PARTIAL -> sections.map { section -> section.points.map { it.timeMs } }
     }
 
+/** 時間與速度不完整或不顯示的原因. 沒有須說明的事項時為 null. */
+internal val TimeRecord.notice: String?
+    get() =
+        when (this) {
+            TimeRecord.NONE, TimeRecord.COMPLETE -> null
+            TimeRecord.PARTIAL -> Messages.Stats.PARTIAL_TIME
+            TimeRecord.REVERSED -> Messages.Stats.REVERSED_TIME
+        }
+
+/** 沒有任何海拔時不顯示剖面圖. */
+internal val TraceStats.hasElevation: Boolean get() = profile.samples.any { it.elevationM != null }
+
+/** 路線經過之處的高程資料可以讀取. 不可讀取時, 依海拔計算的項目皆沒有值. */
+internal val TraceStats.isElevationReadable: Boolean get() = ascentM != null
+
 /** 統計畫面目前的內容. */
 internal data class StatsUi(
     /** 讀取完成之前為空字串. */
@@ -64,23 +79,17 @@ internal data class StatsUi(
     val picked: ProfileMark? = null,
     /** 檔案尚未定案的對象不能移除地點 (PES §8.4). */
     val canRemovePlaces: Boolean = false,
+    /** 對象為已儲存的路線, 可以存成圖片 (PES §11.6). */
+    val isSaved: Boolean = false,
     /** 讀取或計算失敗的原因. */
     val failure: String? = null,
 ) {
-    /** 沒有任何海拔時不顯示剖面圖. */
-    val hasElevation: Boolean = stats?.profile?.samples?.any { it.elevationM != null } == true
+    val hasElevation: Boolean = stats?.hasElevation == true
 
     /** 顯示時間與速度的統計, 以及橫軸的切換鍵. */
     val hasTime: Boolean get() = timeRecord == TimeRecord.COMPLETE || timeRecord == TimeRecord.PARTIAL
 
-    /** 時間與速度不完整或不顯示的原因. 沒有須說明的事項時為 null. */
-    val timeNotice: String?
-        get() =
-            when (timeRecord) {
-                TimeRecord.NONE, TimeRecord.COMPLETE -> null
-                TimeRecord.PARTIAL -> Messages.Stats.PARTIAL_TIME
-                TimeRecord.REVERSED -> Messages.Stats.REVERSED_TIME
-            }
+    val timeNotice: String? get() = timeRecord.notice
 
     /** 總時間為零時不能以時間為橫軸 (PES §8.3). */
     val canSelectTime: Boolean get() = hasElevation && (stats?.time?.totalMs ?: 0) > 0
@@ -95,11 +104,15 @@ internal data class StatsUi(
         }
 }
 
-/** @property slope 項目名稱前的箭頭所表示的坡度. 沒有箭頭時為 null. */
+/**
+ * @property slope 項目名稱前的箭頭所表示的坡度. 沒有箭頭時為 null.
+ * @property isFromElevation 依海拔計算的項目.
+ */
 internal data class StatItem(
     val label: String,
     val value: String,
     val slope: SlopeClass? = null,
+    val isFromElevation: Boolean = false,
 )
 
 internal data class StatGroup(
@@ -127,14 +140,14 @@ internal fun statGroups(
             Messages.Stats.GROUP_DISTANCE,
             listOf(
                 StatItem(Messages.Stats.DISTANCE, distanceText(stats.distanceM)),
-                StatItem(Messages.Stats.ASCENT, metersText(stats.ascentM), SlopeClass.UP),
-                StatItem(Messages.Stats.DESCENT, metersText(stats.descentM), SlopeClass.DOWN),
-                StatItem(Messages.Stats.UPHILL, optionalDistance(stats.uphillM), SlopeClass.UP),
-                StatItem(Messages.Stats.DOWNHILL, optionalDistance(stats.downhillM), SlopeClass.DOWN),
-                StatItem(Messages.Stats.MAX_ELEVATION, metersText(max)),
-                StatItem(Messages.Stats.MIN_ELEVATION, metersText(min)),
+                StatItem(Messages.Stats.ASCENT, metersText(stats.ascentM), SlopeClass.UP, isFromElevation = true),
+                StatItem(Messages.Stats.DESCENT, metersText(stats.descentM), SlopeClass.DOWN, isFromElevation = true),
+                StatItem(Messages.Stats.UPHILL, optionalDistance(stats.uphillM), SlopeClass.UP, isFromElevation = true),
+                StatItem(Messages.Stats.DOWNHILL, optionalDistance(stats.downhillM), SlopeClass.DOWN, isFromElevation = true),
+                StatItem(Messages.Stats.MAX_ELEVATION, metersText(max), isFromElevation = true),
+                StatItem(Messages.Stats.MIN_ELEVATION, metersText(min), isFromElevation = true),
                 // 取畫面上兩個海拔的差, 使三者一致.
-                StatItem(Messages.Stats.ELEVATION_RANGE, metersText(if (max != null && min != null) max - min else null)),
+                StatItem(Messages.Stats.ELEVATION_RANGE, metersText(max?.let { high -> min?.let { high - it } }), isFromElevation = true),
             ),
         )
     val time = stats.time ?: return listOf(distance)

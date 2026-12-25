@@ -140,69 +140,65 @@ class PathStore {
             rewrite(source, path, newName)
         }
 
-    /** 刪除 [file] 時一併刪除的照片複本. [file] 無法讀取時為空. */
-    fun exclusivePhotos(file: String): List<String> {
-        val path =
-            try {
-                load(file)
-            } catch (e: JiudgeException) {
-                if (e.code == ErrorCode.NO_ACCESS) throw e
-                return emptyList()
-            }
-        val recId = path.recId ?: return emptyList()
-        val others = otherUsers(current(file), recId)
-        if (null in others) return emptyList()
-        // 資料夾整個刪除, 其中可能有軌跡沒有列出的照片.
-        if (others.isEmpty()) return PhotoFiles.list(recId)
-        return path.photos
-            .map { it.file }
-            .distinct()
-            .filter { photo -> others.none { photo in it!! } }
-    }
-
-    /** 刪除 [file] 與只有它使用的照片複本. 照片複本刪除失敗時不拋出. */
+    /** 刪除 [file]. 相簿中的照片不受影響. */
     fun delete(file: String) {
         synchronized(LOCK) {
             val reference = current(file)
             checkUnlocked(reference)
-            val source = resolve(reference)
-            if (!source.exists()) return
-            val parsed = runCatching { source.bufferedReader().use(TraceCodec::read) }.getOrNull()
-            val recId = parsed?.header?.recId
-            val others = recId?.let { otherUsers(reference, it) }.orEmpty()
-            deleteFile(source)
-            when {
-                recId == null || null in others -> Unit
-                others.isEmpty() -> PhotoFiles.removeAll(recId)
-                else ->
-                    parsed
-                        .photoFiles()
-                        .filter { photo -> others.none { photo in it!! } }
-                        .forEach { runCatching { PhotoFiles.remove(recId, it) } }
-            }
+            deleteFile(resolve(reference))
         }
     }
 
-    /** 從路線移除照片 [photo]. 其他路線檔案也使用這份複本時, 只移除紀錄. */
+    /** 加入 [photos] 的紀錄. 重複者與已在檔案中者略過, 包括目前在相簿中找不到者. */
+    fun addPhotos(
+        file: String,
+        photos: List<PhotoKey>,
+    ): AddedPhotos {
+        var count = 0
+        val saved =
+            changePhotos(file) { existing ->
+                val added = photos.distinct() - existing.map { it.key }.toSet()
+                count = added.size
+                (existing + added.map { PathPhoto(it) }).sortedBy { it.key.takenAt }
+            }
+        return AddedPhotos(saved, count)
+    }
+
+    /** 以 [text] 作為 [photo] 的描述, 回傳新的指稱. null 與空白的文字皆為沒有描述. */
+    fun describePhoto(
+        file: String,
+        photo: PhotoKey,
+        text: String?,
+    ): String =
+        changePhotos(file) { existing ->
+            if (existing.none { it.key == photo }) throw JiudgeException(ErrorCode.NOT_FOUND)
+            existing.map { if (it.key == photo) it.copy(description = descriptionOf(text)) else it }
+        }
+
+    /** 從路線移除 [photo] 與它的描述, 回傳新的指稱. 相簿中的照片不受影響. 已不在檔案中時沒有作用. */
     fun removePhoto(
         file: String,
-        photo: String,
-    ) {
+        photo: PhotoKey,
+    ): String = changePhotos(file) { existing -> existing.filter { it.key != photo } }
+
+    /**
+     * 重新讀取 [file] 後只改變它的照片紀錄, 使其他操作寫入的內容不致遺失. 沒有改變時不寫入.
+     *
+     * 名稱沒有改變, 因此不檢查重複, 使同名的兩個檔案仍可改變照片.
+     */
+    private fun changePhotos(
+        file: String,
+        change: (List<PathPhoto>) -> List<PathPhoto>,
+    ): String =
         synchronized(LOCK) {
             val source = current(file)
+            checkUnlocked(source)
             val path = read(source)
-            val recId = path.recId
-            if (recId == null || path.photos.none { it.file == photo }) return
-            if (otherUsers(source, recId).any { it == null || photo in it }) {
-                // 名稱沒有改變, 因此不檢查重複, 使同名的兩個檔案仍可移除照片.
-                rewrite(source, path.copy(photos = path.photos.filter { it.file != photo }), path.name)
-            } else {
-                PhotoFiles.remove(recId, photo)
-            }
+            val photos = change(path.photos)
+            if (photos == path.photos) source else rewrite(source, path.copy(photos = photos), path.name)
         }
-    }
 
-    /** 使 [file] 不得改名或刪除, 直到 [unlock]. 進行中的改名或刪除完成後才回傳. */
+    /** 使 [file] 不得改名, 刪除或改變照片, 直到 [unlock]. 進行中的寫入完成後才回傳. */
     fun lock(file: String) {
         synchronized(LOCK) { locked += file }
     }
@@ -263,7 +259,7 @@ class PathStore {
             publishAs(temp)
         }
 
-    /** 刪除剛寫成的 [file] 而保留照片複本, 供無法刪除原檔時恢復原狀. */
+    /** 刪除剛寫成的 [file], 供無法刪除原檔時恢復原狀. */
     fun withdraw(file: String) {
         resolve(file).delete()
     }
@@ -276,16 +272,9 @@ class PathStore {
         val trimmed = PathName.trim(name)
         require(trimmed.isNotEmpty()) { "blank name" }
         require(path.sections.any { it.points.isNotEmpty() }) { "nothing to save" }
-        // 呼叫者持有的內容可能早於照片的移除, 因此寫入時再次確認照片複本仍存在.
-        val existing =
-            path.photos
-                .takeIf { it.isNotEmpty() }
-                ?.let { photoFiles(path.recId) }
-                .orEmpty()
-        val records = path.copy(photos = path.photos.filter { it.file in existing }).toRecords()
         val rev = randomHex(REV_LENGTH)
         val header = path.toHeader(trimmed).copy(rev = rev)
-        val temp = SafeWrite.writeTemp(resolve(target)) { TraceCodec.write(it.bufferedWriter(), header, records) }
+        val temp = SafeWrite.writeTemp(resolve(target)) { TraceCodec.write(it.bufferedWriter(), header, path.toRecords()) }
         return TempFile(temp, target, rev)
     }
 
@@ -342,30 +331,12 @@ class PathStore {
         name: String,
     ): Boolean =
         headerOf(file)?.name?.let { PathName.isSame(it, name) } == true &&
-            runCatching { contentOf(file) { emptySet() } }.getOrNull() != null
-
-    /**
-     * [file] 以外, 錄製識別碼同為 [recId] 的路線檔案各自列出的照片. 無法讀取而無從得知者為 null.
-     */
-    private fun otherUsers(
-        file: String,
-        recId: String,
-    ): List<Set<String>?> =
-        files()
-            .filterKeys { it != file }
-            .values
-            .filter { runCatching { it.bufferedReader().use(TraceCodec::readRecordingId) }.getOrNull() == recId }
-            .map { other ->
-                val parsed = runCatching { other.bufferedReader().use(TraceCodec::read) }.getOrNull()
-                parsed?.takeIf { it.contentKind() != null }?.photoFiles()
-            }
-
-    private fun TraceCodec.Parsed.photoFiles(): Set<String> = records.filterIsInstance<TraceCodec.Record.Photo>().map { it.file }.toSet()
+            runCatching { contentOf(file) }.getOrNull() != null
 
     private fun read(file: String): SavedPath {
         val source = existing(file)
         return try {
-            contentOf(source, ::photoFiles)
+            contentOf(source)
         } catch (e: IOException) {
             if (!source.exists()) throw JiudgeException(ErrorCode.NOT_FOUND, e)
             val code = SafeWrite.toJiudgeException(e).code
@@ -373,18 +344,12 @@ class PathStore {
         } ?: throw JiudgeException(ErrorCode.UNREADABLE)
     }
 
-    /** 不是有效的路線檔案時為 null. [photosOf] 為錄製識別碼的照片複本, 只在檔案列有照片時呼叫. */
-    private fun contentOf(
-        file: File,
-        photosOf: (String?) -> Set<String>,
-    ): SavedPath? {
+    /** 不是有效的路線檔案時為 null. */
+    private fun contentOf(file: File): SavedPath? {
         val parsed = file.bufferedReader().use(TraceCodec::read) ?: return null
-        val photos = if (parsed.photoFiles().isEmpty()) emptySet() else photosOf(parsed.header.recId)
         val kind = PathKind.entries.firstOrNull { dirOf(it).name == file.parentFile!!.name } ?: parsed.contentKind() ?: return null
-        return parsed.toSavedPath(kind, parsed.header.createdAt!!, photos)
+        return parsed.toSavedPath(kind, parsed.header.createdAt!!)
     }
-
-    private fun photoFiles(recId: String?): Set<String> = recId?.let { PhotoFiles.list(it).toSet() }.orEmpty()
 
     private fun summarize(
         name: String,
@@ -393,7 +358,7 @@ class PathStore {
         mtime: Long,
     ): Summary =
         try {
-            Summary(size, mtime, contentOf(file) { emptySet() }?.toSummary(name))
+            Summary(size, mtime, contentOf(file)?.toSummary(name))
         } catch (_: IOException) {
             // 讀取的錯誤可能是一時的. 不會相符的大小使它不被快取採用.
             Summary(UNKNOWN_SIZE, mtime, null)
